@@ -1,0 +1,641 @@
+# Suitup catalog
+#
+# Declarative choices only. Installer keys are opaque identifiers that sibling
+# modules map to real actions; this file never contains an executable command.
+#
+# Resource `from` paths are relative to the setup/ directory. `to` paths are
+# the installed home paths and are kept in sync with the shipped dotfiles.
+#
+# `installer: manual` entries are intentionally visible even though this
+# release has no verified non-Homebrew installer for them. They are never
+# reported as installed and the engine blocks them instead of pretending to
+# succeed.
+version: 1
+
+groups:
+  - id: foundations
+    label: Foundations
+    description: Optional package and shell foundations.
+  - id: shell
+    label: Shell
+    description: Zsh startup files, prompt, and plugin manager.
+  - id: ghostty
+    label: Ghostty
+    description: The terminal app and its independent configuration choices.
+    selectable: false
+  - id: apps
+    label: Apps
+    description: Desktop applications.
+  - id: developer-tools
+    label: Developer tools
+    description: Runtimes and command-line tools.
+  - id: integrations
+    label: Integrations
+    description: Editor commands and commit conventions.
+
+entries:
+  - id: homebrew
+    label: Homebrew
+    description: Optional package manager. Installs Homebrew only; Suitup never uses it to install other software.
+    group: foundations
+    source: homebrew
+    installer: homebrew
+    kind: software
+    defaultOnFresh: true
+
+  - id: zsh-config
+    label: Zsh configuration
+    description: Layered ~/.config/zsh entrypoints and tool loaders.
+    group: shell
+    source: dotfile
+    installer: zsh-config
+    kind: config
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/zshrc.template
+        to: ~/.zshrc
+      - from: dotfiles/zsh/zprofile.template
+        to: ~/.zprofile
+      - from: dotfiles/zsh/zshenv.template
+        to: ~/.zshenv
+      - from: dotfiles/zsh/core/perf.zsh
+        to: ~/.config/zsh/core/perf.zsh
+      - from: dotfiles/zsh/core/env.zsh
+        to: ~/.config/zsh/core/env.zsh
+      - from: dotfiles/zsh/core/paths.zsh
+        to: ~/.config/zsh/core/paths.zsh
+      - from: dotfiles/zsh/core/options.zsh
+        to: ~/.config/zsh/core/options.zsh
+      - from: dotfiles/zsh/shared/tools.zsh
+        to: ~/.config/zsh/shared/tools.zsh
+      - from: dotfiles/zsh/shared/tools/_loader.zsh
+        to: ~/.config/zsh/shared/tools/_loader.zsh
+      - from: dotfiles/zsh/shared/tools/fzf.zsh
+        to: ~/.config/zsh/shared/tools/fzf.zsh
+      - from: dotfiles/zsh/shared/tools/runtime.zsh
+        to: ~/.config/zsh/shared/tools/runtime.zsh
+      - from: dotfiles/zsh/shared/tools/atuin.zsh
+        to: ~/.config/zsh/shared/tools/atuin.zsh
+      - from: dotfiles/zsh/shared/tools/bun.zsh
+        to: ~/.config/zsh/shared/tools/bun.zsh
+      - from: dotfiles/zsh/shared/plugin-manager.zsh
+        to: ~/.config/zsh/shared/plugin-manager.zsh
+      - from: dotfiles/zsh/shared/completion.zsh
+        to: ~/.config/zsh/shared/completion.zsh
+      - from: dotfiles/zsh/shared/highlighting.zsh
+        to: ~/.config/zsh/shared/highlighting.zsh
+      - from: dotfiles/zsh/shared/prompt.zsh
+        to: ~/.config/zsh/shared/prompt.zsh
+      - from: dotfiles/zsh/local/machine.zsh
+        to: ~/.config/zsh/local/machine.zsh
+      - from: dotfiles/zsh/local/aliases.zsh
+        to: ~/.config/zsh/local/aliases.zsh
+
+  - id: aliases
+    label: Shell aliases
+    description: Shared git, search, and file aliases.
+    group: shell
+    source: dotfile
+    installer: aliases
+    kind: config
+    dependsOn: [zsh-config]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/shared/aliases.zsh
+        to: ~/.config/zsh/shared/aliases.zsh
+
+  - id: p10k
+    label: Powerlevel10k
+    description: Recommended prompt. First configuration stays manual.
+    group: shell
+    source: dotfile
+    installer: p10k
+    kind: software
+    dependsOn: [zsh-config]
+    defaultOnFresh: true
+    targets:
+      - ~/.config/zsh/shared/prompt.zsh
+      - ~/.config/zsh/shared/plugins.zsh
+
+  - id: zinit
+    label: Zinit
+    description: Plugin manager for the shared Zsh configuration.
+    group: shell
+    source: git
+    installer: zinit
+    kind: software
+    dependsOn: [zsh-config]
+    conflicts: [oh-my-zsh]
+    defaultOnFresh: true
+    targets:
+      - ~/.config/zsh/shared/plugins.zsh
+      - ~/.config/zsh/shared/plugin-manager.zsh
+    resources:
+      - from: dotfiles/zsh/shared/plugins.zsh
+        to: ~/.config/zsh/shared/plugins.zsh
+
+  - id: oh-my-zsh
+    label: Oh My Zsh
+    description: Alternative plugin framework. Mutually exclusive with Zinit.
+    group: shell
+    source: git
+    installer: oh-my-zsh
+    kind: software
+    dependsOn: [zsh-config]
+    conflicts: [zinit]
+    defaultOnFresh: false
+    targets:
+      - ~/.config/zsh/shared/omz.zsh
+      - ~/.config/zsh/shared/plugin-manager.zsh
+    resources:
+      - from: dotfiles/zsh/shared/omz.zsh
+        to: ~/.config/zsh/shared/omz.zsh
+
+  - id: zsh-autosuggestions
+    label: zsh-autosuggestions
+    description: Standalone history suggestions for shells without Zinit or Oh My Zsh.
+    group: shell
+    source: git
+    installer: zsh-autosuggestions
+    kind: software
+    dependsOn: [zsh-config]
+    defaultOnFresh: false
+    targets:
+      - ~/.config/zsh/shared/plugins-standalone.zsh
+      - ~/.config/zsh/shared/plugins.zsh
+    resources:
+      - from: dotfiles/zsh/shared/plugins-standalone.zsh
+        to: ~/.config/zsh/shared/plugins-standalone.zsh
+
+  - id: zsh-syntax-highlighting
+    label: zsh-syntax-highlighting
+    description: Standalone command highlighting for shells without Zinit or Oh My Zsh.
+    group: shell
+    source: git
+    installer: zsh-syntax-highlighting
+    kind: software
+    dependsOn: [zsh-config]
+    defaultOnFresh: false
+    targets:
+      - ~/.config/zsh/shared/syntax-highlighting.zsh
+      - ~/.config/zsh/shared/plugins.zsh
+    resources:
+      - from: dotfiles/zsh/shared/syntax-highlighting.zsh
+        to: ~/.config/zsh/shared/syntax-highlighting.zsh
+
+  - id: ghostty-app
+    label: Ghostty App
+    description: Terminal emulator. Default checked on first run only.
+    group: ghostty
+    source: official
+    installer: ghostty-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - /Applications/Ghostty.app
+
+  - id: ghostty-config
+    label: Ghostty configuration
+    description: Modular behavior, window, and keybinding files. Independent of the app choice.
+    group: ghostty
+    source: dotfile
+    installer: ghostty-config
+    kind: config
+    defaultOnFresh: false
+    targets:
+      - ~/.config/ghostty/config
+      - ~/.config/ghostty/conf.d/general.conf
+      - ~/.config/ghostty/conf.d/appearance.conf
+      - ~/.config/ghostty/conf.d/window.conf
+      - ~/.config/ghostty/conf.d/keybindings.conf
+
+  - id: ghostty-theme
+    label: Ghostty theme
+    description: Theme preset only. Independent of the app and configuration choices.
+    group: ghostty
+    source: dotfile
+    installer: ghostty-theme
+    kind: config
+    defaultOnFresh: false
+    targets:
+      - ~/.config/ghostty/themes/suitup
+
+  - id: openchamber-desktop
+    label: OpenChamber Desktop
+    description: Primary desktop application, installed from its official GitHub release.
+    group: apps
+    source: official
+    installer: openchamber-desktop
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - /Applications/OpenChamber.app
+
+  - id: vscode-app
+    label: VS Code
+    description: Visual Studio Code application from the official Microsoft download service.
+    group: apps
+    source: official
+    installer: vscode-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - /Applications/Visual Studio Code.app
+
+  - id: chrome-app
+    label: Google Chrome
+    description: Google Chrome from Google's official universal macOS disk image. Prechecked on first run only.
+    group: apps
+    source: official
+    installer: chrome-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - /Applications/Google Chrome.app
+
+  - id: obsidian-app
+    label: Obsidian
+    description: Note-taking app from the official Obsidian GitHub release, as a universal macOS disk image.
+    group: apps
+    source: official
+    installer: obsidian-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - /Applications/Obsidian.app
+
+  - id: alfred-app
+    label: Alfred
+    description: Launcher from the official alfredapp.com universal disk image. Alfred 6 is installed; an existing Alfred app is reused.
+    group: apps
+    source: official
+    installer: alfred-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - /Applications/Alfred 6.app
+
+  - id: raycast
+    label: Raycast
+    description: Raycast from its official download service. Apple Silicon receives Raycast 2 on macOS Tahoe or later and Raycast 1 before Tahoe; Intel receives Raycast 1. Raycast requires macOS 13 or later.
+    group: apps
+    source: official
+    installer: raycast-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - /Applications/Raycast.app
+
+  - id: iina-app
+    label: IINA
+    description: Free, open-source media player from the official IINA disk image. Requires macOS 12 on Apple Silicon and macOS 11 on Intel. Opt-in.
+    group: apps
+    source: official
+    installer: iina-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - /Applications/IINA.app
+
+  - id: keka-app
+    label: Keka
+    description: Free archiver from the official Keka web download. The paid App Store listing is the same app; Suitup uses only the free download. Opt-in.
+    group: apps
+    source: official
+    installer: keka-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - /Applications/Keka.app
+
+  - id: alttab
+    label: AltTab
+    description: Windows-style Option-Tab window switcher for macOS. Installs the free app and Suitup's supplied preferences; existing preferences are left untouched.
+    group: apps
+    source: official
+    installer: alttab-preferences
+    kind: config
+    platforms: [darwin]
+    dependsOn: [alttab-app]
+    defaultOnFresh: false
+    resources:
+      - from: dotfiles/alttab/com.lwouis.alt-tab-macos.plist
+        to: ~/Library/Preferences/com.lwouis.alt-tab-macos.plist
+
+  - id: itsycal
+    label: Itsycal
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: apps
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+    targets:
+      - /Applications/Itsycal.app
+
+  - id: postman
+    label: Postman
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: apps
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+    targets:
+      - /Applications/Postman.app
+
+  - id: paper
+    label: Pap.er
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: apps
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+    targets:
+      - /Applications/Pap.er.app
+
+  - id: font-monaspace
+    label: Monaspace
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: apps
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: font-space-mono
+    label: Space Mono
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: apps
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: fnm-node
+    label: fnm and Node.js
+    description: fnm from its official installer and Node.js LTS. The runtime is separate from the private Node.js Suitup uses to run itself.
+    group: developer-tools
+    source: official
+    installer: fnm-node
+    kind: software
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/fnm
+      - ~/.local/share/fnm/aliases/default/bin/node
+
+  - id: bun
+    label: Bun
+    description: Standalone JavaScript runtime installed from the official Bun release archive.
+    group: developer-tools
+    source: official
+    installer: bun
+    kind: software
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/bun
+      - ~/.bun/bin/bun
+
+  - id: pnpm
+    label: pnpm
+    description: Pinned to 11.21.0. Global npm packages use ~/.local and PNPM_HOME stays independent.
+    group: developer-tools
+    source: npm
+    installer: pnpm
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/pnpm
+
+  - id: bat
+    label: bat
+    description: Installed from the official sharkdp/bat GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: bat
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/bat
+
+  - id: eza
+    label: eza
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: developer-tools
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: fzf
+    label: fzf
+    description: Installed from the official junegunn/fzf GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: fzf
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/fzf
+
+  - id: fd
+    label: fd
+    description: Installed from the official sharkdp/fd GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: fd
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/fd
+
+  - id: atuin
+    label: atuin
+    description: Installed from the official atuinsh/atuin GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: atuin
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/atuin
+
+  - id: zoxide
+    label: zoxide
+    description: Installed from the official ajeetdsouza/zoxide GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: zoxide
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/zoxide
+
+  - id: ripgrep
+    label: ripgrep
+    description: Installed from the official BurntSushi/ripgrep GitHub release archive.
+    group: developer-tools
+    source: official
+    installer: ripgrep
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/rg
+
+  - id: mole
+    label: Mole
+    description: macOS cleanup CLI from its official install script. Installs the command only; Suitup never runs cleanup.
+    group: developer-tools
+    source: official
+    installer: mole
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/mo
+
+  - id: shuttle
+    label: Shuttle
+    description: Free local computer-use runtime for OpenChamber CUA. Installs Shuttle.app and the shuttle command; macOS permissions and MCP registration stay manual.
+    group: developer-tools
+    source: official
+    installer: shuttle
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Loomhand/Shuttle.app
+      - ~/.local/bin/shuttle
+
+  - id: gh
+    label: GitHub CLI
+    description: Official GitHub CLI. Installs the gh command only; signing in and any permissions stay optional and explicit.
+    group: developer-tools
+    source: official
+    installer: github-cli
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/gh
+
+  - id: htop
+    label: htop
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: developer-tools
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: tree
+    label: tree
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: developer-tools
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: jq
+    label: jq
+    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    group: developer-tools
+    source: manual
+    installer: manual
+    kind: software
+    defaultOnFresh: false
+
+  - id: opencode-tui
+    label: OpenCode TUI
+    description: Optional standalone terminal client. Not checked by default and independent of OpenChamber Desktop.
+    group: developer-tools
+    source: npm
+    installer: opencode-tui
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/opencode
+
+  - id: codex
+    label: Codex CLI
+    description: Optional Codex terminal client. Not recommended and not checked by default.
+    group: developer-tools
+    source: npm
+    installer: codex
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/codex
+
+  - id: commitizen
+    label: Commitizen
+    description: Commit convention tooling. Commitizen supplies the git-cz shim; the separate npm git-cz package is not installed.
+    group: integrations
+    source: npm
+    installer: commitizen
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/cz
+      - ~/.local/bin/git-cz
+
+  - id: git-cz
+    label: git-cz
+    description: Commitizen project configuration. Existing ~/.czrc settings are never overwritten.
+    group: integrations
+    source: dotfile
+    installer: git-cz-config
+    kind: config
+    dependsOn: [commitizen]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/commitizen/.czrc
+        to: ~/.czrc
+
+  - id: vscode-code
+    label: VS Code command
+    description: The code command for the installed VS Code app. Same-name commands are not overwritten.
+    group: integrations
+    source: official
+    installer: vscode-code
+    kind: config
+    dependsOn: [vscode-app]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/code
+
+  # Hidden bundle dependency for AltTab. The visible AltTab choice selects the
+  # app and preferences together; this entry is never shown as a checkbox.
+  - id: alttab-app
+    label: AltTab
+    description: AltTab application installed automatically with the AltTab choice.
+    group: apps
+    source: official
+    installer: alttab-app
+    kind: software
+    platforms: [darwin]
+    selectable: false
+    defaultOnFresh: false
+    targets:
+      - /Applications/AltTab.app

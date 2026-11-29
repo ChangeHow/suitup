@@ -6,43 +6,26 @@
 </p>
 
 <p align="center">
-    简体中文 | <a href="README.md">English</a>
+    简体中文 | <a href="README.md">English</a> · <a href="docs/apps.zh-CN.md">应用指南</a>
 </p>
 
 名字取自 [老爸老妈的浪漫史](https://www.themoviedb.org/tv/1100-how-i-met-your-mother) 中 Barney 的口头禅。
 
 ## 特性
 
-- 基于 [@clack/prompts](https://github.com/bombshell-dev/clack) 的交互式终端界面
-- suitup 只支持 zsh；所有命令都需要在 zsh 会话中运行
-- 模块化步骤选择，只安装你需要的内容
-- **追加模式**：向现有 `.zshrc` 追加推荐配置，不强制覆盖
-- **Diff 预览更新**：重复运行时会先展示安全的 suitup 配置增量，再确认应用
-- **PATH 迁移模式**：把 `.zshrc` 里的 PATH / 工具初始化行迁移到 `~/.config/zsh/core/paths.zsh`
-- **验证模式**：检查安装完整性
-- **清理模式**：删除 suitup 生成的配置
-- 提供 `--help`，方便快速查看命令
-- 修改 Shell 启动配置前，会先把现有 zsh 启动文件备份到 `~/.config/zsh/backups/`
-- 个人 alias 保存在 `~/.config/zsh/local/aliases.zsh`，不会被 suitup 更新或 clean/reset 删除
-- Powerlevel10k 为可选项；推荐开启，因为它在大型 Git 仓库里的异步 git 状态会更流畅
+- 交互式终端界面，可选择 Shell、终端、应用和开发工具组件
+- 只有两个公开命令：`suitup setup` 和 `suitup ghostty-theme`
+- 先展示完整解析后的计划，确认前不会安装任何内容
+- 精确保存用户显式选择（包括空选择），后续运行原样复用
+- Clean & Install 会备份并校验 Suitup 自有文件，重建其中已选中的自有文件，并在重建或安装失败、被中断时自动恢复
+- 个人 alias、机器覆盖、密钥和无关配置不会进入重建
+- Ghostty 配置与主题预设相互独立；不会覆盖已有 Ghostty 配置，也不会启动 GUI
+- Powerlevel10k 安装成功后询问 Now/Later，不打断安装流程
+- 成功安装后的可选 `Accounts & access` 阶段：补全缺失的全局 Git 身份字段、发起官方 GitHub CLI 登录、只读统计已有的 SSH 公钥文件，并显示 Shuttle 权限的手动步骤；它不检测 macOS 权限是否已开启，没有你的明确操作也不会登录或授权
+- curl 引导使用已有的 Node.js 22+，或校验过 SHA-256 的固定版本私有 Node.js；引导过程不需要 Homebrew、fnm、Nix 或 sudo
 - 幂等执行，可安全重复运行
-- 不包含私有/公司特定内容
 
-## 用法优先
-
-### 推荐前置准备
-
-Suitup 可以帮你初始化 Zsh 和 Homebrew，但更稳妥的路径仍然是先把它们准备好再继续。
-
-- 推荐：先安装 Zsh，并切到 Zsh 会话里再运行 suitup
-- 推荐：先安装 Homebrew，这样后续包管理和工具安装会更稳定
-- 可选：如果你不想手动准备，也可以保留 `Bootstrap` 步骤，让 suitup 代为安装
-- 如果初始化做到一半中断了，可以运行 `node src/cli.js append` 继续补齐缺失配置、重试安装这些配置依赖的工具，或者切换 prompt 预设，而不必整体重写 `.zshrc`
-- 如果 suitup 检测到本地已经存在 suitup 管理的配置，或者前端工具链已经装好，setup 现在会默认把这些已完成步骤反选掉，方便你只补剩余内容
-
-### 安装并运行
-
-在本地从仓库运行 suitup 时，请使用 zsh 会话。curl 安装脚本可以在全新机器上自动补全缺少的依赖。
+## 安装并运行
 
 ### 通过 curl 快速安装
 
@@ -50,228 +33,194 @@ Suitup 可以帮你初始化 Zsh 和 Homebrew，但更稳妥的路径仍然是�
 curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash
 ```
 
-安装脚本会在必要时自动安装 `zsh` 和 Node.js/npm，临时下载仓库，执行 `npm ci`，然后询问你想要运行交互式 `setup` 还是非交互式 `init`。底层软件包安装命令本身不会重复要求确认。在 Linux 上，Node.js 引导安装现在会使用官方 Node.js 20.x 二进制 tarball，不再依赖某个发行版的软件源。
+引导脚本会：
 
-你也可以直接传入命令来跳过询问：
+- 下载前先确认存在可读写的交互式终端
+- 复用 `PATH` 中兼容的 `node`（22+）和 `npm`，否则在 yes/no 确认后于 `~/.local/share/suitup/runtime/` 安装固定版本官方 Node.js LTS（`26.13.1`，已校验 SHA-256）；拒绝则退出码为 `2`，不做任何改动
+- 在 `~/.local/share/suitup/app/` 安装带生产依赖的 Suitup 应用
+- 在 `~/.local/bin/suitup` 写入使用绝对 node 和应用路径的持久启动器
+- 通过暂存目录原子发布；拒绝覆盖非 Suitup 所有的 `~/.local/bin/suitup`，失败时清理暂存目录
+- 将 npm 缓存和配置放在 `~/.local/share/suitup/npm/`，不读取个人 npm 凭据
+- 不安装 Homebrew、fnm、Nix，不使用 sudo，也不修改 Shell 启动文件或 `PATH`
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- init
-```
-
-`init` 是非交互式初始化路径。该命令会向 setup 引擎传入“推荐默认值”参数，不经询问直接选择推荐步骤和内容：
-
-- 按需安装包管理器和 zsh
-- 安装分层 zsh 配置
-- 安装 zinit + Powerlevel10k 预设
-- 安装推荐的 CLI 工具和前端工具链
-- 在 macOS 上安装推荐的 GUI 应用
-- 写入共享 aliases
-- Powerlevel10k 个性化配置留待之后手动运行 `p10k configure`
-
-你也可以传入其他命令：
+传入 `help` 可查看引导用法；也可以直接运行 `ghostty-theme`：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- clean
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- ghostty-theme
 ```
 
-如果想直接进入 append 模式：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- append
-```
+如果 `~/.local/bin` 不在 `PATH` 中，引导脚本只会打印提示，不会替你修改 Shell 文件。
 
 ### 本地 clone 运行
 
 ```bash
 git clone https://github.com/ChangeHow/suitup.git
 cd suitup
-npm install
-node src/cli.js
+npm ci
+node src/cli.js setup
 ```
 
-### 命令
+## 命令
 
 | 命令 | 说明 |
 |------|------|
-| `node src/cli.js init` | 使用推荐默认值的非交互式初始化 |
-| `node src/cli.js` | 完整交互式安装（默认） |
-| `node src/cli.js setup` | 同上 |
-| `node src/cli.js append` | 追加配置到已有 `.zshrc` |
-| `node src/cli.js migrate-paths` | 将 `.zshrc` 中的 PATH 相关配置迁移到 `~/.config/zsh/core/paths.zsh` |
-| `node src/cli.js verify` | 验证安装完整性 |
-| `node src/cli.js clean` | 删除 suitup 配置文件 |
-| `node src/cli.js --help` | 显示可用命令 |
+| `suitup` | 等同于 `suitup setup` |
+| `suitup setup` | 选择组件、审阅解析后的计划，然后安装 |
+| `suitup ghostty-theme` | 只写入 Suitup Ghostty 主题预设 |
+| `suitup help` / `suitup --help` | 显示用法，不安装任何内容 |
 
-### 模式说明
+公开命令只有 `setup` 和 `ghostty-theme`。已移除的 `init`、`append`、`verify`、`clean`、`migrate-paths` 等命令会以退出码 `2` 拒绝。
 
-### Setup（默认）
+两个公开命令都需要可读写的控制终端。没有终端时，Suitup 会在写入状态或用户配置前以 `2` 退出。不提供公开的非交互或 JSONL 模式。
 
-交互式步骤如下：
+退出码：取消选择或审阅为 `0`，安装中断为 `130`，有任务失败为 `1`，计划被阻止、未知命令或缺少终端为 `2`。
 
-1. **Zsh Config** — 创建 `~/.config/zsh/` 分层结构
-2. **Bootstrap** — 包管理器 + Zsh
-3. **Plugin Manager** — zinit（推荐）或跳过，仅保留原生 zsh
-4. **Prompt Preset** — Powerlevel10k（推荐）或基础 zsh prompt
-5. **CLI Tools** — bat、eza、fzf、fd、zoxide、atuin、ripgrep 等
-6. **GUI Apps** — 可选的 Ghostty、Raycast、VS Code、字体等
-7. **Frontend Tools** — 可选 fnm、通过 fnm 安装的 Node.js、pnpm、Bun、git-cz
-8. **Shell Aliases** — git、eza、fzf 等快捷命令
-9. **SSH Key** — 生成 GitHub SSH 密钥
-10. **Vim Config** — 基础 Vim 配置
-11. **Dock Cleanup** — 清理 macOS Dock
+## Setup
 
-在 suitup 修改 Shell 启动配置前，会先把现有 `.zshrc`、`.zprofile`、`.zshenv`、`.zlogin` 等 zsh 启动文件备份到 `~/.config/zsh/backups/`。
+Setup 展示目录选项，将选择解析成一份计划，并在执行前展示该计划供确认。
 
-当对 suitup 管理的 zsh 文件重复运行 setup 时，suitup 会按行合并新版内置配置中的新增内容。它会渲染 unified diff 预览，并在写入前请求确认。用户自己新增的行会被保留。未标记为 suitup 管理的文件会被跳过并说明原因，因为 suitup 无法可靠地区分哪些行来自内置配置、哪些行属于用户自有配置。
+Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶段标签固定为 `Setup options`、`Review configuration` 和 `Installing`。只有当前阶段会高亮强调；每个阶段替换主体内容，不能返回上一个阶段。重新进入、选择和 Clean & Install 确认都位于第一阶段的主体中；review 和 install 会替换该主体。在 `Review configuration` 按 Esc 会在不写入任何内容的情况下取消。若计划已被阻止，则输出阻止项摘要并以状态 `2` 退出，而不是重新打开选择界面。最终摘要打印前会恢复终端，屏幕上只保留本次运行的摘要。当可选的 `Accounts & access` 阶段适用时，标题栏在该阶段显示期间会增加这第四个标签。该阶段和 Powerlevel10k 的询问都在最终摘要之前。成功的运行会打印 Suitup 品牌像素图（由仓库自有的 `suitup.mini.png` 生成）：终端足够宽时放在摘要右侧，否则放在摘要上方，无色时为 ASCII 版本；随后立即退出、不再等待按键。中断或失败的运行只打印普通诊断。彩色像素图仅在 Terminal.app 做过原生实测；Ghostty 和 Kitty 的内嵌图输出只校验了发送的协议字节，未在这两个终端实机验收。
 
-Prompt / theme 文件不会做行级合并，因为其中常包含生成内容或用户调校状态，无法可靠自动协调。
+尚不存在 Suitup 管理的文件时，第一阶段直接打开选择列表。已存在时，它会改为打开重新进入菜单：Previous selections 直接带着已保存的选择进入 review，Reselect 打开列表并勾选该选择，Clean & Install… 打开下文说明的确认页。
 
-如果你选择 Powerlevel10k，suitup 会保持安装过程非交互；当缺少 `~/.p10k.zsh` 时，会先回退到基础 prompt，等你之后自行运行 `p10k configure` 再启用。
+| 界面 | 按键 |
+|------|------|
+| 重新进入菜单 | `↑`/`↓` 移动，`enter` 选择，`ctrl-c` 取消 |
+| 选择列表 | `↑`/`↓` 移动，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
+| Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
+| `Review configuration` | `↑`/`↓` 移动，`d` 打开或关闭焦点行的目标文件列表（`tab`/`shift+tab` 翻页），`enter` 应用，`esc` 或 `ctrl-c` 取消 |
+| `Installing` | `tab`/`shift+tab` 在同时运行的任务之间切换日志窗格，`ctrl-c` 取消 |
+| `Accounts & access` | `↑`/`↓` 移动，`s` 跳过某项，`f` 或 `esc`/`ctrl-c` 结束；焦点在 Git identity 上显示 `enter edit`，在未登录的 GitHub CLI 上显示 `enter sign in`，已完成、只读或手动的项目不显示 `enter` 提示。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-在 Linux 上，suitup 默认会关闭 zsh 的拼写纠错，避免输入命令时受到 IME 相关误纠正的干扰。
+`Review configuration` 按动作把解析后的行分组——Configuration、Install、Reuse 和 Skipped——排成两列并可换行：标题占 40% 宽度，描述占 60%。Configuration 行显示第一个目标路径，Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
 
-Bootstrap 细节：
+### 界面截图
 
-- macOS：安装 Homebrew，或跳过包管理器初始化
-- Linux：可选 `apt-get`、`dnf`、`yum`、`brew`，或直接跳过这些基于包管理器的步骤（例如安装 `zsh`）
-- Linux：如果你选择 Homebrew 且系统里还没有安装，suitup 会先安装 Homebrew，然后提示你重新运行 setup，再继续后续依赖 brew 的步骤
-- Linux：如果缺少 Node.js 20+，curl 安装脚本可以从官方 Node.js 20.x Linux 压缩包引导安装到 `~/.local/share/suitup/node/`，并只在安装脚本当前会话内使用它
-- Linux：初始化脚本使用的临时 Node 运行时现在会与后续 fnm 管理的 Node 隔离，避免互相抢占
-- 如果 Homebrew 已经安装在非默认位置，suitup 会在 Zsh 启动时自动尝试常见 `shellenv` 路径
-- suitup 也会生成一个精简的 `~/.zshenv`，保证非交互式 shell 也能加载共享环境变量和 PATH
-- 当 fnm 安装 Node.js 后，suitup 会把 `fnm` 自身和该默认 Node 版本一起放进 PATH，确保交互式/非交互式 shell 下的 `fnm`、`node`、`npm` 和全局 CLI 都能正确解析
-- Frontend 工具安装会使用 `~/.local/` 下的用户级 npm prefix，这样安装 `pnpm` 和 `git-cz` 不需要 sudo，也不会写入系统级 npm 目录
-- suitup 会通过 Bun 官方安装器完成安装，并由托管的 PATH 配置加载 `~/.bun/bin`
+所有截图都来自真实 CLI 在 Terminal.app 中运行，尺寸为 100×30，最后一张为 100×32。每次运行都使用隔离的测试 HOME，安装器为离线替身：没有真实安装任何内容，也没有浏览器登录或授权。它们分属几次独立的沙箱运行。窗口标题栏已裁掉。
 
-### Append（追加）
+![Setup options 阶段的重新进入菜单：Previous selections、Reselect 和 Clean & Install](docs/images/setup-reentry.webp)
 
-适用于已有 `.zshrc`，想按需接入 suitup 配置：
+后续运行时的第一阶段，焦点在 Previous selections。
 
-```bash
-node src/cli.js append
-```
+![Setup options 阶段的选择列表，滚动到 Apps 分组](docs/images/setup-selection.webp)
 
-通过幂等标记块（`# >>> suitup/... >>>`）安全追加；如果相关工具缺失，也会一起重试安装：
+另一次沙箱运行中的选择列表，滚动到 Apps 分组。勾选状态只是那次运行的测试清单：AltTab 在这里被勾选，但它是可选项；IINA 和 Keka 未勾选。页脚显示按键和已选数量。
 
-- aliases
-- 用户 alias（`edit-user-alias` 会打开 `~/.config/zsh/local/aliases.zsh`）
-- zinit 插件
-- Powerlevel10k prompt 或基础 prompt 预设（会替换 `~/.config/zsh/shared/prompt.zsh`）
-- 工具初始化（atuin、fzf、zoxide、fnm）
-- Zsh 选项（history/completion）
-- 环境变量
-- 启动性能报告
-- FZF 配置
+![Review configuration 阶段：行按 Configuration、Install、Reuse 分组排成两列](docs/images/setup-review.webp)
 
-启动耗时达到 `100ms` 时才会显示计时表；设置 `SUITUP_STARTUP_REPORT_THRESHOLD_MS=0` 可始终显示。
+六个选择解析为八个任务时的 `Review configuration`。Configuration 行显示第一个目标路径，AltTab 对应的是 Suitup 提供的偏好文件；Reuse 下的 AltTab 行是该选择隐含的隐藏应用依赖。分组下方的行列出焦点行的文件；`d` 打开完整列表。
 
-对于 aliases、zinit plugins 等 suitup 管理的共享配置文件，append 模式也会在应用安全的行级增量前展示 diff 预览。Prompt / theme 文件不会做行级合并，因为其中常包含生成内容或用户调校状态，无法可靠自动协调。
+![Installing 阶段：带状态的任务行、每个运行中任务一个标签页，以及所选任务的日志](docs/images/setup-installing.webp)
 
-### Verify（验证）
+`Installing`，比其他截图早一轮采集。两个任务已完成，两个安装器同时运行，因此日志窗格各有标签页。安装器是离线替身（`[git-double]`、`[fnm-double]`），日志行来自替身。
 
-```bash
-node src/cli.js verify
-```
+![Accounts & access 阶段：Git identity 和 GitHub CLI 需要处理，SSH keys 只读，Shuttle permissions 为手动](docs/images/setup-accounts.webp)
 
-检查配置文件（包含 `~/.zshenv`）、CLI 可用性，以及 zsh 语法。
+可选的第四个阶段，与 review 截图来自不同的沙箱运行。焦点在 Git identity 上时，页脚显示 `enter edit`；未登录的 GitHub CLI 显示 `enter sign in`，没有可用操作的项目不显示 `enter` 提示。没有输入任何 Git 身份值，`gh` 是一个报告“未登录”的替身，SSH 行只统计公钥文件数量。Shuttle 行只是提醒你自行授予权限；Suitup 不检测这些权限是否已开启。
 
-### Migrate PATH（迁移 PATH）
+![视口关闭后的成功运行：左侧是 Suitup 品牌像素图，右侧是摘要，最后是测试驱动的退出行](docs/images/setup-completed.webp)
 
-适用于已有 `.zshrc`，并且里面已经堆积了 `PATH=...`、`brew shellenv`、`cargo/env`、`fnm env`、`NVM_DIR`、`PNPM_HOME` 等 PATH / 工具初始化配置：
+Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上面的截图不是同一次运行。Suitup 恢复终端，在摘要旁打印品牌像素图——`Suitup: setup complete.` 标题下有一条分隔线把它和任务统计隔开，过长的行自动换行——然后立即退出、不等待按键；终端较窄时像素图在摘要上方。`[CLI exit 0 · 100 columns × 32 rows]` 一行是截图用的测试驱动在 Suitup 进程自动退出后打印的，既不是用户命令，也不是提示符。`Accounts & access:` 一行只报告后续状态。
 
-```bash
-node src/cli.js migrate-paths
-```
+- 只有首次运行会预选默认项；已保存的选择会原样复用，包括空列表。
+- 依赖会作为 implied 行展示，但不会加入保存的显式选择。
+- 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
+- 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
+- 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
+- 计划确认后，软件包安装器保持非交互。
+- 已安装的软件包会被复用，不会静默升级或卸载。
 
-该命令会：
+**Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。
 
-- 从 `.zshrc` 中提取识别到的 PATH 相关配置
-- 追加到 `~/.config/zsh/core/paths.zsh`
-- 先创建 `~/.config/zsh/backups/` 备份
-- 迁移后执行 Zsh 语法检查
-- 如果校验失败则自动回滚
+只有当目标文件不存在或已带有 Suitup 所有权标记时，Suitup 才会写入 Shell 启动文件。支持行级合并的启动文件和共享文件会接收新增的内置行，同时保留用户自己的行。Suitup 不拥有的文件绝不会被覆盖；setup 会报告这些文件并说明如何手动采用内置版本。生成的 Prompt、plugin-manager 和个人 `local/` 文件从不做行级合并。
 
-### Clean（清理）
+### Clean & Install
 
-```bash
-node src/cli.js clean
-```
+当已存在 Suitup 管理的文件时，第一阶段会打开重新进入菜单：Previous selections、Reselect 和 Clean & Install…。
 
-尽量安全地卸载 suitup 管理的配置：
+Clean & Install… 先显示确认页，列出将要备份和删除的文件；Cancel 返回重新进入菜单。确认后，选择列表的标题为 `Suitup · Clean & Install`，询问重建后要安装什么。
 
-- 若存在备份，优先恢复最近一次"非 suitup 版本"的 `~/.zshrc` / `~/.zshenv`
-- 对仍与项目模板一致的文件，删除 `~/.config/zsh/` 下的 suitup 生成内容
-- 如果你用过 `append`，会从现有 `~/.zshrc` 中移除 `# >>> suitup/... >>>` 标记块
-- 对用户自己改过的文件会保留，不会盲删
-- 保留 `~/.config/zsh/local/aliases.zsh`
+Clean & Install 会：
 
-### Help（帮助）
+1. 列出将要备份并删除的具体 Suitup 自有文件
+2. 复制到 `~/.local/state/suitup/backups/<timestamp>/`
+3. 删除任何内容前校验每份备份
+4. 只删除这些文件，然后执行已确认的计划
+5. 如果重建或安装失败或被中断，在输出摘要前恢复已校验的备份
 
-```bash
-node src/cli.js --help
-```
+审阅中，如果已选行拥有的文件会被 Clean & Install 删除，该行会归入 Configuration 而不是 Reuse；未选中其所属行的被删除文件保持删除状态。
 
-输出命令列表和可用选项。
+它绝不会重建 `~/.config/zsh/local/` 个人文件、`~/.p10k.zsh`、密钥或无关配置，也绝不会卸载软件包。
 
-## suitup 会安装什么
+### Powerlevel10k
 
-### CLI 工具
+如果选择了 Powerlevel10k 且运行成功，并且 `~/.p10k.zsh` 不存在，Suitup 会在最终摘要前询问 Now 或 Later。Now 会在 zsh 中运行真正的 `p10k configure` 向导；Later 保留已安装的 prompt，由你之后自行创建 `~/.p10k.zsh`。已有的个人 `~/.p10k.zsh` 始终会被尊重。
 
-| 工具 | 替代 | 说明 |
-|------|------|------|
-| [bat](https://github.com/sharkdp/bat) | `cat` | 带语法高亮的文件查看器 |
-| [eza](https://github.com/eza-community/eza) | `ls` | 现代文件列表 |
-| [fzf](https://github.com/junegunn/fzf) | — | 模糊搜索 |
-| [fd](https://github.com/sharkdp/fd) | `find` | 快速文件搜索 |
-| [atuin](https://github.com/atuinsh/atuin) | `ctrl-r` | Shell 历史搜索 |
-| [zoxide](https://github.com/ajeetdsouza/zoxide) | `cd` | 智能目录跳转 |
-| [ripgrep](https://github.com/BurntSushi/ripgrep) | `grep` | 快速内容搜索 |
+### Accounts & access
 
-### Zsh 插件
+安装或复用成功后，Suitup 会检查所选项目是否有相关的后续事项。只有存在适用项时才会打开第四个阶段 `Accounts & access`，否则直接以摘要结束。该阶段是可选的：跳过、取消或失败都不会改变安装结果和退出码。
 
-- [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)
-- [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting)
-- [powerlevel10k](https://github.com/romkatv/powerlevel10k) 主题（可选，适合配合 zinit）
+| 项目 | 出现条件 | Suitup 做什么 |
+|------|----------|---------------|
+| Git identity | 选择了 Commitizen、git-cz 或 GitHub CLI，且全局 `user.name` 或 `user.email` 缺失 | `enter edit` 只为缺失字段打开编辑器。已有值不会显示也不会被覆盖，保存之前不写入任何内容 |
+| GitHub CLI | 选择了 GitHub CLI 且已安装或复用 | 报告 `gh` 是否已登录。`enter sign in` 在前台运行官方 `gh auth login --hostname github.com --web --skip-ssh-key`，之后检查 `gh auth status` |
+| SSH keys | 与 GitHub CLI 项目一起出现 | 只读统计 `~/.ssh` 中的 `*.pub` 文件数量，从不读取、创建或上传密钥 |
+| Shuttle permissions | 选择了 Shuttle 且已安装或复用 | 显示提醒：为 Shuttle 授予辅助功能（Accessibility）和屏幕录制（Screen Recording）权限，并自行运行 `shuttle mcp`。Suitup 不授予权限、不启动任何程序，也不检测这些权限是否已开启。在这里按 `enter` 只会重复提醒，不会打开系统设置或浏览器 |
 
-### GUI 应用
-
-安装过程中可按需选择 Ghostty、Raycast、VS Code、Itsycal、Monaspace 字体等。选择 Ghostty 后，suitup 会询问是否使用可复用的预设初始化；应用预设前会备份已有的 `~/.config/ghostty` 配置。
-
-### 前端工具链
-
-- [fnm](https://github.com/Schniz/fnm) — Node 版本管理
-- [pnpm](https://pnpm.io/) — 高性能包管理器
-- [git-cz](https://github.com/streamich/git-cz) — Conventional Commits CLI
+摘要随后会多出一行 `Accounts & access:`，列出仍需处理、已跳过或属于手动后续的项目。
 
 ## 安装后的目录结构
 
-```
-~/.zshrc                          # 轻量入口
-~/.zshenv                         # 非交互式 shell 的最小环境入口
+```text
+~/.local/bin/suitup                    # 持久启动器（curl 引导）
+~/.local/bin/<command>                 # 所选工具安装的命令，例如 fnm、bun、pnpm、gh、shuttle、cz、git-cz、code
+~/.local/share/suitup/
+  app/v<version>/                      # 安装后的应用及生产依赖
+  runtime/node-v26.13.1-<os>-<arch>/   # 私有 Node.js（仅在没有兼容 node 时）
+  npm/                                 # 私有 npm 缓存与配置
+~/.local/state/suitup/
+  state.json                           # 最近一次接受的显式选择
+  backups/<timestamp>/                 # 已校验的 Clean & Install 备份
+
+~/.zshrc                               # 轻量入口
+~/.zprofile                            # 登录 Shell 环境
+~/.zshenv                              # 非交互式 shell 的最小环境入口
+~/.p10k.zsh                            # Powerlevel10k 主题；由 `p10k configure` 创建，Suitup 从不写入
+~/.gitconfig                           # 全局 Git 身份；只在你保存时补全缺失的 user.name / user.email
+~/.czrc                                # git-cz 配置（选择时）
 ~/.config/zsh/
   core/
-    perf.zsh                      # 启动计时
-    env.zsh                       # 环境变量
-    paths.zsh                     # PATH 与工具引导配置
-    options.zsh                   # Zsh 选项
+    perf.zsh                           # 启动计时
+    env.zsh                            # 环境变量
+    paths.zsh                          # PATH 与工具引导配置
+    options.zsh                        # Zsh 选项
   shared/
-    tools.zsh                     # 工具初始化编排入口
-    tools/
-      _loader.zsh                 # _load_tool_config() + 版本化缓存
-      fzf.zsh                     # FZF 环境变量、初始化、Ctrl-T 组件
-      runtime.zsh                 # zoxide + fnm
-      atuin.zsh                   # Atuin 历史（占用 Ctrl-R）
-      bun.zsh                     # Bun 异步补全
-    plugins.zsh                   # zinit 插件声明
-    highlighting.zsh              # zsh-syntax-highlighting 样式
-    aliases.zsh                   # 共享 aliases
-    completion.zsh                # 原生补全配置
-    prompt.zsh                    # 提示符主题（p10k）
+    tools.zsh                          # 工具初始化编排入口
+    tools/                             # fzf、runtime、atuin、bun 和 loader 模块
+    plugins.zsh                        # 插件声明
+    plugin-manager.zsh                 # 选中的插件管理器
+    omz.zsh                            # Oh My Zsh 设置（选择时）
+    plugins-standalone.zsh             # 独立插件加载（选择时）
+    syntax-highlighting.zsh            # 独立语法高亮加载（选择时）
+    highlighting.zsh                   # 语法高亮样式
+    aliases.zsh                        # 共享 aliases
+    completion.zsh                     # 原生补全配置
+    prompt.zsh                         # 提示符主题加载
   local/
-    machine.zsh                   # 机器本地覆盖
-    aliases.zsh                   # 用户 alias，更新/reset 时保留
-    config.vim                    # Vim 配置
-    secrets.zsh                   # 个人密钥（手动创建，不纳入 git）
+    machine.zsh                        # 机器本地覆盖
+    aliases.zsh                        # 用户 alias，更新时保留
+    secrets.zsh                        # 个人密钥（手动创建）
+
+~/.config/ghostty/
+  config                               # Suitup 模块化入口（选择时）
+  conf.d/                              # 行为、外观、窗口、快捷键
+  themes/suitup                        # ghostty-theme 写入的主题预设
+
+~/Applications/Loomhand/
+  Shuttle.app                          # Shuttle（选择且不存在时）
+
+~/Library/Preferences/
+  com.lwouis.alt-tab-macos.plist       # AltTab 偏好设置（选择且文件不存在时）
 ```
 
 ## 测试
@@ -281,17 +230,23 @@ npm test           # 运行全套测试
 npm run test:watch # 监视模式
 ```
 
-测试在沙箱临时目录中运行。
+测试使用沙箱临时 HOME。引导测试会隔离 `HOME`、`TMPDIR` 和 npm 路径，使用本地伪造的 `curl`/Node/npm 与 PTY 驱动；不会访问网络或安装真实软件。
 
 实现细节和架构说明见 `AGENTS.md`。
 
+## 支持的平台
+
+- Apple Silicon 上的 macOS：主要测试平台
+- Intel 上的 macOS：同一代码路径支持，但未声明已测试
+- Linux：在已安装 Node.js 22+ 和 zsh 的前提下可本地运行 CLI；curl 引导不会安装 zsh 或包管理器，Linux 未声明已测试
+
+curl 引导支持 `darwin-arm64`、`darwin-x64`、`linux-x64` 和 `linux-arm64`；其他架构会在下载前被拒绝。
+
 ## 系统要求
 
-- macOS（完整支持，在 Sonoma+ 上测试）
-- Linux（支持 bootstrap 包管理器选择；其余安装步骤当前仍以 Homebrew 生态为主）
-- 本地运行需要 Node.js >= 18；curl 安装脚本会在可能时自动安装
-- 本地运行需要 Zsh；curl 安装脚本会在可能时自动安装
-- 需要在 zsh 会话中运行 suitup（`echo $SHELL` 结果应以 `zsh` 结尾）
+- 本地仓库运行需要 Node.js 22 或更高；curl 引导会在需要时安装固定版本 Node.js LTS
+- 生成的 Shell 配置需要 zsh
+- `setup` 和 `ghostty-theme` 需要交互式终端
 
 ## 许可证
 

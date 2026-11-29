@@ -1,0 +1,5 @@
+#!/bin/sh
+# Offline process double. Logs the invocation and exits 0 unless stated.
+printf '%s\n' "softwareupdate $*" >> "${SUITUP_DOUBLES_LOG:-/dev/null}"
+echo "softwareupdate-double: $*"
+exit 0

@@ -1,0 +1,406 @@
+import { accessSync, constants, existsSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+import { loadCatalog } from "./setup/catalog.js";
+import { createPlan } from "./setup/plan.js";
+import { createRebuildPlan } from "./setup/rebuild.js";
+import {
+  backupRebuild,
+  createBackupDirectory,
+  removeRebuildTargets,
+  restoreRebuild,
+  selectRebuildFiles,
+} from "./setup/rebuild-files.js";
+import { readState, writeState } from "./setup/state.js";
+import { createAccountsService } from "./setup/stages/accounts/accounts.js";
+
+function isCancelledResult(result) {
+  return result === "cancelled" || result?.cancelled === true || result?.status === "cancelled";
+}
+
+function isSuccessfulSummary(summary) {
+  if (!summary || typeof summary !== "object") return true;
+  if (summary.cancelled === true || summary.status === "cancelled") return false;
+  if (summary.status === "failed") return false;
+  if (summary.status === "succeeded") return true;
+  if (summary.ok === false || summary.failed === true) return false;
+  if (Array.isArray(summary.failed) && summary.failed.length > 0) return false;
+  if ((summary.failedCount ?? 0) > 0 || (summary.failures?.length ?? 0) > 0) return false;
+  for (const key of ["rows", "results", "tasks"]) {
+    if (Array.isArray(summary[key]) && summary[key].some((row) => row?.status === "failed")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isExecutable(path) {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findExecutable(command, env = {}) {
+  if (typeof command !== "string" || command.length === 0) return null;
+  if (isAbsolute(command)) return isExecutable(command) ? command : null;
+
+  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    const candidate = join(directory, command);
+    if (isExecutable(candidate)) return candidate;
+  }
+  return null;
+}
+
+function p10kSucceeded(summary, plan) {
+  for (const key of ["tasks", "rows", "results"]) {
+    if (!Array.isArray(summary?.[key])) continue;
+    const row = summary[key].find((item) => item?.id === "p10k");
+    if (row) return row.status === "succeeded" || row.reused === true;
+  }
+
+  const planned = plan?.rows?.find((row) => row.id === "p10k");
+  return planned?.decision?.action === "reuse";
+}
+
+function taskOutcomes(plan, summary) {
+  const byId = new Map();
+  for (const key of ["tasks", "rows", "results"]) {
+    if (!Array.isArray(summary?.[key])) continue;
+    for (const row of summary[key]) {
+      if (row?.id) byId.set(row.id, row);
+    }
+  }
+
+  return plan.rows.map((row) => {
+    const result = byId.get(row.id);
+    return {
+      id: row.id,
+      title: row.title,
+      action: row.decision.action,
+      reason: row.decision.reason,
+      status: result?.status ?? (row.decision.action === "reuse" ? "succeeded" : "unknown"),
+      error: result?.error,
+    };
+  });
+}
+
+async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, status, reason, stdout, env }) {
+  const outcomes = taskOutcomes(plan, summary);
+  const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
+  const failed = outcomes.filter((row) => row.status === "failed");
+  const skipped = outcomes.filter((row) => row.status === "skipped");
+  const manual = outcomes.filter((row) => row.reason === "manual-install");
+
+  const lines = [`Tasks: ${succeeded} succeeded, ${skipped.length} skipped, ${failed.length} failed.`];
+
+  for (const row of failed) {
+    lines.push(`  failed: ${row.title}${row.error ? ` — ${row.error}` : ""}`);
+  }
+  if (summary?.error && failed.length === 0) {
+    lines.push(`  error: ${summary.error}`);
+  }
+  if (manual.length > 0) {
+    lines.push(
+      `Manual install required: ${manual.map((row) => row.title).join(", ")}. ` +
+        "Suitup did not install these."
+    );
+  }
+
+  if (rebuild && rebuildOutcome?.restored) {
+    lines.push(`Clean & Install failed; restored the backup from ${rebuildOutcome.directory}.`);
+  } else if (rebuild && rebuildOutcome?.backedUp) {
+    if (rebuildOutcome.restoreError) {
+      lines.push(
+        `Clean & Install could not restore the backup (${rebuildOutcome.restoreError}). ` +
+          `The original managed files are still in ${rebuildOutcome.directory}.`
+      );
+    } else {
+      lines.push(`Clean & Install backup: ${rebuildOutcome.directory}.`);
+    }
+  }
+
+  if (reason === "install") {
+    lines.push("Partial installs from completed tasks remain in place.");
+  }
+
+  if (accounts) lines.push(accountsOutcomeLine(accounts));
+
+  if (status === "applied") {
+    const { printCompletion } = await import("./setup/shared/completion.js");
+    printCompletion(stdout, env, lines);
+    return;
+  }
+
+  const title = status === "cancelled"
+    ? "Suitup: interrupted. Remaining tasks were not run."
+    : "Suitup: setup finished with failures.";
+  stdout.write(`${[title, ...lines].join("\n")}\n`);
+}
+
+/** Optional follow-ups never change the installation status or exit code. */
+function accountsOutcomeLine(outcome) {
+  if (outcome.status === "cancelled") return "Accounts & access: skipped.";
+  if (outcome.status === "unavailable") {
+    return "Accounts & access: unavailable; install result unchanged.";
+  }
+
+  const items = Array.isArray(outcome.items) ? outcome.items : [];
+  const notes = items
+    .filter(
+      (item) =>
+        item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle"
+    )
+    .map((item) =>
+      item.kind === "shuttle"
+        ? "Shuttle permissions manual follow-up"
+        : `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`
+    );
+  return notes.length > 0
+    ? `Accounts & access: ${notes.join("; ")}.`
+    : "Accounts & access: complete.";
+}
+
+async function askForP10k({
+  context,
+  plan,
+  selectedIds,
+  summary,
+  p10kConfigureResource,
+  runP10kWizard,
+  confirmAction,
+  stdin,
+  stdout,
+}) {
+  if (!isSuccessfulSummary(summary)) return null;
+  if (!selectedIds.includes("p10k")) return null;
+  if (!p10kSucceeded(summary, plan)) return null;
+  if (existsSync(join(context.home, ".p10k.zsh"))) return null;
+  if (typeof p10kConfigureResource !== "function") return null;
+  if (typeof runP10kWizard !== "function") return null;
+
+  const resource = await p10kConfigureResource({
+    home: context.home,
+    env: context.env,
+    selectedIds,
+    interactive: true,
+  });
+  if (
+    !resource ||
+    typeof resource.command !== "string" ||
+    !Array.isArray(resource.args) ||
+    !findExecutable(resource.command, context.env)
+  ) {
+    return null;
+  }
+
+  const configureNow = await confirmAction({
+    title: "Powerlevel10k",
+    description: [
+      "Powerlevel10k is installed, and ~/.p10k.zsh does not exist yet.",
+      "",
+      "Now runs the real `p10k configure` wizard in zsh.",
+      "Later keeps your current prompt and lets you run it yourself.",
+    ].join("\n"),
+    confirmLabel: "Now",
+    stdin,
+    stdout,
+  });
+
+  if (!configureNow) {
+    stdout.write("Powerlevel10k: later. Run `p10k configure` in zsh when you are ready.\n");
+    return { ran: false };
+  }
+
+  try {
+    await runP10kWizard({ resource, context, stdin, stdout });
+    return { ran: true };
+  } catch (error) {
+    stdout.write(`Powerlevel10k: could not start p10k configure: ${error.message}\n`);
+    return { ran: false, error: error.message };
+  }
+}
+
+/**
+ * Run the interactive setup flow.
+ *
+ * All I/O and execution dependencies are injected. Nothing is persisted until
+ * the review step returns `apply`; a cancelled selection or review leaves the
+ * previous choices and user files untouched.
+ */
+export async function runSetupFlow({
+  context,
+  engine,
+  ui,
+  managedZshFiles,
+  p10kConfigureResource,
+  runP10kWizard,
+  catalog = loadCatalog({ platform: context.platform, arch: context.arch }),
+  accounts: accountsOverride,
+  stdin = process.stdin,
+  stdout = process.stdout,
+  signal,
+}) {
+  const previous = await readState(context);
+  const accounts = accountsOverride ?? createAccountsService({ context });
+  let plan = null;
+  let rebuild = null;
+  let rebuildFiles = [];
+  let selectedIds = [];
+  let rebuildOutcome = null;
+
+  const rawManaged = (await managedZshFiles(context)) ?? [];
+  const rebuildable = await selectRebuildFiles(rawManaged, context);
+  const backupDirectory =
+    rebuildable.length > 0 ? createBackupDirectory(context) : null;
+  const hasManagedFiles =
+    rebuildable.length > 0
+      ? { files: rebuildable.map((file) => file.target), backupDirectory }
+      : false;
+
+  const run = async ({ onEvent, signal: runSignal } = {}) => {
+    const engineOptions = { onEvent, signal: runSignal ?? signal, concurrency: 2 };
+    let backup = null;
+
+    // Puts the original managed files back and records what actually happened.
+    const restore = async () => {
+      try {
+        await restoreRebuild(backup);
+        rebuildOutcome = { ...rebuildOutcome, restored: true };
+      } catch (error) {
+        rebuildOutcome = { ...rebuildOutcome, restored: false, restoreError: error.message };
+      }
+    };
+
+    try {
+      if (rebuild) {
+        backup = await backupRebuild({
+          files: rebuildFiles,
+          context,
+          directory: rebuild.backup.directory,
+        });
+        rebuildOutcome = { backedUp: true, restored: false, directory: backup.directory };
+        await removeRebuildTargets(rebuildFiles);
+      }
+
+      const summary = await engine.run(plan, engineOptions);
+
+      // An interrupted run ends with skipped rows only, but its rebuilt files
+      // must not stay: the user asked for the original ones.
+      if (rebuild && (engineOptions.signal?.aborted || !isSuccessfulSummary(summary))) {
+        await restore();
+        return { ...summary, restored: rebuildOutcome.restored };
+      }
+      return summary;
+    } catch (error) {
+      if (rebuild && backup) await restore();
+      throw error;
+    }
+  };
+
+  const session = await ui.runSetupSession({
+    catalog,
+    previous,
+    hasManagedFiles,
+    stdin,
+    stdout,
+    signal,
+    resolvePlan: async ({ selectedIds: ids, clean }) => {
+      selectedIds = [...ids];
+      rebuildFiles = clean ? rebuildable : [];
+      rebuild =
+        rebuildFiles.length > 0
+          ? createRebuildPlan({
+              files: rebuildFiles,
+              backupDirectory: backupDirectory ?? createBackupDirectory(context),
+            })
+          : null;
+
+      // Decisions describe the state the engine will find: a file that Clean &
+      // Install removes first is rewritten, whatever its current state is.
+      plan = await createPlan(catalog, selectedIds, {
+        inspect: engine.inspect,
+        rebuild: rebuild && { home: context.home, targets: rebuild.backup.files },
+      });
+      return { plan, rebuild };
+    },
+    // Save only after the user explicitly confirms the resolved plan.
+    persistSelection: async ({ selectedIds: ids }) => {
+      selectedIds = [...ids];
+      await writeState(selectedIds, context);
+    },
+    run,
+    accounts,
+  });
+
+  if (session?.status === "cancelled" && session.reason !== "install") {
+    return { status: "cancelled", reason: session.reason };
+  }
+
+  if (session?.status === "blocked") {
+    return { status: "blocked", plan: session.plan, rebuild: session.rebuild };
+  }
+
+  if (session?.status !== "install" && session?.status !== "cancelled") {
+    throw new TypeError(`runSetupSession returned an unknown status: ${session?.status}`);
+  }
+
+  const summary = session.summary;
+  const resultStatus = isCancelledResult(summary)
+    ? "cancelled"
+    : isSuccessfulSummary(summary)
+      ? "applied"
+      : "failed";
+
+  // Optional follow-ups happen before the final summary, so the summary is
+  // the last thing written and the process can exit without another key.
+  const p10k = isCancelledResult(summary)
+    ? null
+    : await askForP10k({
+        context,
+        plan: session.plan,
+        selectedIds: session.selectedIds,
+        summary,
+        p10kConfigureResource,
+        runP10kWizard,
+        confirmAction: ui.confirmAction,
+        stdin,
+        stdout,
+      });
+
+  await printOutcome({
+    plan: session.plan,
+    summary,
+    rebuild: session.rebuild,
+    rebuildOutcome,
+    accounts: session.accounts,
+    status: resultStatus,
+    reason: resultStatus === "cancelled" ? "install" : null,
+    stdout,
+    env: context.env ?? process.env,
+  });
+
+  if (isCancelledResult(summary)) {
+    return {
+      status: "cancelled",
+      reason: "install",
+      plan: session.plan,
+      rebuild: session.rebuild,
+      selectedIds: session.selectedIds,
+      summary,
+      restored: Boolean(rebuildOutcome?.restored),
+    };
+  }
+
+  return {
+    status: isSuccessfulSummary(summary) ? "applied" : "failed",
+    plan: session.plan,
+    rebuild: session.rebuild,
+    selectedIds: session.selectedIds,
+    summary,
+    accounts: session.accounts,
+    p10k,
+    restored: Boolean(rebuildOutcome?.restored),
+  };
+}

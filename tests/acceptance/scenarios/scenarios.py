@@ -1,0 +1,597 @@
+"""Executable PTY acceptance scenarios for the integrated suitup CLI.
+
+Catalog knowledge is read live from setup/catalog.yaml (offline file read):
+entry order, defaultOnFresh IDs, and labels resolve by ID — no magic indices.
+As of the five-choice wave: 41 entries, 15 fresh defaults (Chrome
+`chrome-app` default ON; Obsidian/Alfred/Raycast/Mole optional OFF), and
+Raycast is a real installer. Manual-skip fixtures use still-manual tools.
+
+Keys: up/down/left/right/enter/esc/space/tab/shift-tab/ctrl-c or literal text.
+$HOME in write_file/assert_file paths resolves to the sandbox home.
+Everything runs offline: PATH doubles + fetch stub; delayed 503 downloads
+keep tasks running long enough to drive the concurrent install view.
+"""
+
+import os
+import re as _re
+
+
+def _catalog_facts():
+    """Entry order + default IDs parsed from setup/catalog.yaml (declaration order)."""
+    here = os.path.dirname(os.path.abspath(__file__))          # tests/acceptance/scenarios
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(here)))  # repo root
+    path = os.path.join(repo, "setup", "catalog.yaml")
+    order, defaults = [], []
+    in_entries = False
+    current_id = None
+    for line in open(path):
+        if _re.match(r"^entries:", line):
+            in_entries = True
+            continue
+        if in_entries and _re.match(r"^[A-Za-z]", line):
+            in_entries = False  # a new top-level YAML key (not a # comment)
+        m = _re.match(r"\s+- id: (\S+)", line)
+        if m:
+            current_id = m.group(1)
+        if in_entries and current_id:
+            if current_id not in order:
+                order.append(current_id)
+            if _re.search(r"defaultOnFresh:\s*true", line):
+                defaults.append(current_id)
+    return order, defaults
+
+
+ENTRY_ORDER, DEFAULT_IDS = _catalog_facts()
+INDEX = {entry: i for i, entry in enumerate(ENTRY_ORDER)}
+
+
+def idx(entry_id):
+    return INDEX[entry_id]
+
+
+PERSONAL_SECRETS = "# personal secrets fixture — must survive every rebuild\nexport SUITUP_ACC_SECRET=do-not-lose-me\n"
+PERSONAL_ALIAS_LINE = "alias acc-proof='personal fixture line'\n"
+# injected into MANAGED .zshrc: must disappear when zsh-config regenerates it,
+# and come back byte-identical when an interrupted clean rebuild is restored
+MANAGED_ZSHRC_INJECTION = "# acc-managed-injection must vanish on regeneration\n"
+# injected into OWNED shared/aliases.zsh with aliases elected off in the clean
+# run: the file is removed and stays removed (observed clean contract)
+OWNED_SHARED_INJECTION = "# acc-owned-injection elected-off probe\n"
+# Clean & Install action disclosure (src/setup/stages/options/clean-confirm.js). Whitespace
+# flexible so a terminal wrap inside the phrase still matches.
+CLEAN_DISCLOSURE = r"selected\s+items\s+are\s+rebuilt"
+
+# defaultOnFresh indices in ascending order (derived from the catalog)
+DEFAULTS = sorted(idx(e) for e in DEFAULT_IDS)
+
+# steps: untoggle every fresh default so the selector reads "Nothing selected"
+_CLEAR_DEFAULTS = [
+    {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+    {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+]
+_pos = 0
+for _idx in DEFAULTS:
+    if _idx > _pos:
+        _CLEAR_DEFAULTS.append({"op": "send", "keys": "down", "repeat": _idx - _pos})
+        _pos = _idx
+    _CLEAR_DEFAULTS.append({"op": "send", "keys": "space"})
+_CLEAR_DEFAULTS.append({"op": "expect", "pattern": r"Nothing selected", "timeout": 15})
+
+_RESELECT = [
+    {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+    {"op": "expect", "pattern": r"Nothing selected", "timeout": 10},
+]
+
+
+def _select(pairs):
+    """pairs: list of (entry_id, count_after) — navigate from current focus and
+    space-toggle. Indices resolve from the live catalog: no magic numbers."""
+    steps, pos = [], 0
+    for entry_id, count in pairs:
+        target = idx(entry_id)
+        if target > pos:
+            steps.append({"op": "send", "keys": "down", "repeat": target - pos})
+            pos = target
+        steps.append({"op": "send", "keys": "space"})
+        steps.append({"op": "expect", "pattern": rf"{count} selected", "timeout": 12})
+    return steps
+
+
+SCENARIOS = [
+    {
+        "name": "help_exit0_80x24",
+        "purpose": "help prints usage and exits 0 inside a real PTY",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js", "help"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Usage|suitup", "timeout": 20},
+        ],
+    },
+    {
+        "name": "unknown_command_exit2_80x24",
+        "purpose": "removed command append exits 2 without writing anything",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js", "append"],
+        "exit_code": 2,
+        "steps": [
+            {"op": "expect", "pattern": r"unknown command", "timeout": 20},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "ghostty_theme_cancel_80x24",
+        "purpose": "ghostty-theme preview cancel writes nothing",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js", "ghostty-theme"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Ghostty theme", "timeout": 30},
+            {"op": "expect", "pattern": r"palette", "timeout": 10},
+            {"op": "send", "keys": "esc"},
+            {"op": "assert_file", "path": "$HOME/.config/ghostty/themes/suitup", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "ghostty_theme_write_80x24",
+        "purpose": "confirm (down past Cancel default, enter) writes only the theme file",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js", "ghostty-theme"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Write theme", "timeout": 30},
+            {"op": "send", "keys": "down"},  # confirm screen pre-focuses Cancel
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Ghostty theme written", "timeout": 15},
+            {"op": "assert_file", "path": "$HOME/.config/ghostty/themes/suitup", "exists": True,
+             "contains": "palette"},
+            {"op": "assert_file", "path": "$HOME/.config/ghostty/themes/suitup", "exists": True,
+             "contains": "palette = 15=#ffffff"},
+            {"op": "assert_file", "path": "$HOME/.config/ghostty/config", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_cancel_100x32",
+        "purpose": "bare setup selector renders at 100x32; ctrl-c cancels with zero writes",
+        "size": "100x32",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+            {"op": "expect", "pattern": r"space toggle", "timeout": 10},
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_toggle_space_80x24",
+        "purpose": "space toggles the focused entry; count reflects 15 fresh defaults +/-1",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_all_clear_save_80x24",
+        "purpose": "select-all-off over 15 fresh defaults (incl. unchecking Chrome): empty apply is valid, saved, zero writes",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "keep": True,
+        "steps": _CLEAR_DEFAULTS + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"0 selected \u00b7 0 tasks", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 30},
+            {"op": "expect", "pattern": r"Tasks: 0 succeeded, 0 skipped, 0 failed\.", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_rerun_reentry_80x24",
+        "purpose": "rerun with saved empty state: straight to selector, empty preserved, no defaults return",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "reuse": "setup_all_clear_save",
+        "steps": _RESELECT + [
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
+        ],
+    },
+    {
+        "name": "ghostty_header_unselectable_80x24",
+        "purpose": "focus crosses the Ghostty header; only the 3 nested entries toggle (13/14/15)",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 8},  # focus ghostty-app, under the header
+            {"op": "expect", "pattern": r"Ghostty App", "timeout": 10},
+            {"op": "send", "keys": "space"},              # ghostty-app default-on -> off
+            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "send", "keys": "down"},
+            {"op": "send", "keys": "space"},              # ghostty-config -> on
+            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "send", "keys": "down"},
+            {"op": "send", "keys": "space"},              # ghostty-theme -> on
+            {"op": "expect", "pattern": r"16 selected", "timeout": 10},
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_blocked_conflict_80x24",
+        "purpose": "oh-my-zsh conflicts with default zinit: review blocked, Enter no-op, Esc exits 2 with the blocker summary",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 2,
+        "steps": [
+            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 5},  # oh-my-zsh (5)
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"16 selected", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Blocked", "timeout": 20},
+            {"op": "expect", "pattern": r"Conflicting selections", "timeout": 10},
+            {"op": "send", "keys": "enter"},               # must be a no-op while blocked
+            {"op": "sleep", "ms": 600},
+            # route replacement: Esc on a blocked review exits 2 with the blocker
+            # summary (official prior code), no writes. Enter already proved
+            # no-op: had it applied, the run would install instead of exiting 2.
+            {"op": "send", "keys": "esc"},
+            {"op": "expect", "pattern": r"blockers and was not applied", "timeout": 20},
+            {"op": "expect", "pattern": r"Conflicting selections: zinit and oh-my-zsh", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
+        ],
+    },
+    {
+        "name": "setup_success_summary_80x24",
+        "purpose": "reselect on empty state: zsh-config+aliases+manual itsycal run to a complete summary",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "keep": True,
+        "reuse": "setup_all_clear_save",
+        "steps": _RESELECT + _select([("zsh-config", 1), ("aliases", 2), ("itsycal", 3)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"3 tasks", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 60},
+            # zsh-config and aliases run; Itsycal is manual-only, so it is skipped
+            {"op": "expect", "pattern": r"Tasks: 2 succeeded, 1 skipped, 0 failed\.", "timeout": 10},
+            {"op": "expect", "pattern": r"Manual install required: Itsycal", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/local/aliases.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": True},
+        ],
+    },
+    {
+        "name": "setup_fail_summary_exit1_80x24",
+        "purpose": "openchamber release lookup fails offline: failure summary, exit 1, primary task still written",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 1,
+        "reuse": "setup_all_clear_save",
+        "steps": _RESELECT + _select([("zsh-config", 1), ("openchamber-desktop", 2)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"2 tasks", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Suitup: setup finished with failures\.", "timeout": 90},
+            {"op": "expect", "pattern": r"Tasks: 1 succeeded, 0 skipped, 1 failed\.", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": True},
+        ],
+    },
+    {
+        "name": "clean_install_cancel_80x24",
+        "purpose": "Clean & Install confirm cancelled: no backup, no rebuild, files untouched",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "reuse": "setup_success_summary",
+        "steps": [
+            {"op": "expect", "pattern": r"Suitup-managed configuration found", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 2},  # Clean & Install…
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": CLEAN_DISCLOSURE, "timeout": 20},
+            {"op": "mark"},
+            {"op": "send", "keys": "esc"},   # confirm cancel returns to the reentry screen
+            # since-mark: must match the SECOND reentry render, not stale text
+            {"op": "expect", "pattern": r"Suitup-managed configuration found", "timeout": 20},
+            {"op": "send", "keys": "down", "repeat": 2},
+            {"op": "send", "keys": "enter"},
+            {"op": "mark"},
+            {"op": "expect", "pattern": CLEAN_DISCLOSURE, "timeout": 20},
+            {"op": "send", "keys": "down"},  # confirm screen pre-focuses Cancel
+            {"op": "send", "keys": "enter"},
+            # enter the clean selection, then cancel BEFORE review/apply
+            {"op": "mark"},
+            {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/shared/aliases.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/backups", "exists": False},
+        ],
+    },
+    {
+        "name": "clean_install_restore_on_failure_80x24",
+        "purpose": "clean rebuild with failing bun: backup restored, personal bytes survive",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 1,
+        "reuse": "setup_success_summary",
+        "pre": [
+            {"op": "write_file", "mode": "a",
+             "path": "$HOME/.config/zsh/local/aliases.zsh",
+             "bytes": PERSONAL_ALIAS_LINE},
+            {"op": "write_file", "mode": "w",
+             "path": "$HOME/.config/zsh/local/secrets.zsh",
+             "bytes": PERSONAL_SECRETS},
+        ],
+        "steps": [
+            {"op": "expect", "pattern": r"Suitup-managed configuration found", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 2},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": CLEAN_DISCLOSURE, "timeout": 20},
+            {"op": "send", "keys": "down"},  # confirm screen pre-focuses Cancel
+            {"op": "send", "keys": "enter"},
+            {"op": "mark"},
+            {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
+            {"op": "expect", "pattern": r"3 selected", "timeout": 10},  # saved selection reused
+        ]
+        + _select([("openchamber-desktop", 4)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"4 tasks", "timeout": 20},
+            {"op": "expect", "pattern": r"Backup:", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Suitup: setup finished with failures\.", "timeout": 90},
+            {"op": "expect", "pattern": r"Clean & Install failed; restored the backup", "timeout": 20},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/local/aliases.zsh", "exists": True,
+             "contains": PERSONAL_ALIAS_LINE.strip()},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/local/secrets.zsh", "exists": True,
+             "contains": "SUITUP_ACC_SECRET=do-not-lose-me"},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/backups", "exists": True},
+        ],
+    },
+    {
+        "name": "install_interrupt_100x32",
+        "purpose": "regression proof: ctrl-c while a task stalls yields the interrupted "
+                   "summary and exit 130; the repeated ctrl-c guards the SIGINT guard that "
+                   "starts at showInstall and lasts to exit when cancelled",
+        "size": "100x32",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 130,
+        "reuse": "setup_all_clear_save",
+        # History: an earlier version false-passed with exit 1 -- that was a
+        # genuine install failure that landed before any ctrl-c was sent; and a
+        # repeated key during the drain once reached the process as SIGINT (-2).
+        # openchamber-desktop alone: its release lookup is held 12 s offline, so the
+        # install view is up with one running task (single-task footer).
+        "steps": _RESELECT + _select([("openchamber-desktop", 1)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"1 task", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"ctrl\+c cancel", "timeout": 40},
+            {"op": "send", "keys": "ctrl-c"},
+            {"op": "expect", "pattern": r"Suitup: interrupted\. Remaining tasks were not run\.", "timeout": 20},
+            {"op": "expect", "pattern": r"Partial installs from completed tasks remain in place\.", "timeout": 10},
+            # Best-effort repeated ctrl-c while any drain is still running: the
+            # exit must stay 130 either way (a SIGINT death would be exit -2).
+            {"op": "send", "keys": "ctrl-c"},
+        ],
+    },
+    {
+        "name": "parallel_logs_tab_100x32",
+        "purpose": "two REAL delayed tasks in different lanes (homebrew + local-bin) log distinct "
+                   "staged lines while the zsh primary completes; Tab/Shift+Tab switch between "
+                   "their log panes; <=5 static task rows",
+        "size": "100x32",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "reuse": "setup_all_clear_save",
+        # brew and fnm doubles hidden from PATH so both installers really run,
+        # served offline by the fixture scripts (staged echoes + controlled delay)
+        "omit_doubles": ["brew", "fnm"],
+        "env": {
+            "HOMEBREW_PREFIX": "$HOME/.suitup-double/homebrew",
+            "SUITUP_BREW_DELAY": "6",
+            "SUITUP_FNM_DELAY": "9",
+        },
+        "steps": _RESELECT + _select([("homebrew", 1), ("zsh-config", 2), ("fnm-node", 3)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"3 tasks", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "mark"},  # install view from here; titles must render fresh
+            {"op": "expect", "pattern": r"tab / shift\+tab log", "timeout": 40},
+            # three task rows rendered, static cap respected (since-mark:
+            # selection-screen labels no longer satisfy these)
+            {"op": "expect", "pattern": r"Homebrew", "timeout": 15},
+            {"op": "expect", "pattern": r"fnm and Node\.js", "timeout": 15},
+            {"op": "expect", "pattern": r"Zsh configuration", "timeout": 15},
+            # first real log lines of the two staged fixtures
+            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): installer started", "timeout": 25},
+            # Tab: fresh frame must show a task log pane (since-mark binds it)
+            {"op": "mark"},
+            {"op": "send", "keys": "tab"},
+            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): (installer started|downloading stage|writing binaries)", "timeout": 25},
+            # Shift+Tab: switch back, again freshly rendered
+            {"op": "mark"},
+            {"op": "send", "keys": "shift-tab"},
+            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): (installer started|downloading stage|writing binaries)", "timeout": 25},
+            # primary task completes despite the pane switching
+            {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 90},
+            {"op": "expect", "pattern": r"Tasks: 3 succeeded, 0 skipped, 0 failed\.", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
+            # both fixtures finished: completion is proven on the filesystem
+            # (log-pane echoes are repaint-dependent, so they are evidence in
+            # the .cast, not reliable assertion surface)
+            {"op": "assert_file", "path": "$HOME/.suitup-double/homebrew/bin/brew", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.local/share/fnm/fnm", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.local/share/fnm/aliases/default/bin/node", "exists": True},
+        ],
+    },
+    {
+        "name": "new_options_default_states_80x24",
+        "purpose": "strict: Chrome default ON can be unchecked (action delta + rendered "
+                   "\u25a0/\u25a1 states); Obsidian/Alfred/Raycast/Mole render unchecked; zero writes",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "steps": [
+            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
+            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("chrome-app")},
+            {"op": "expect", "pattern": r"\u25a0 Google Chrome", "timeout": 10},
+            {"op": "expect", "pattern": r"\u25a1 Obsidian", "timeout": 10},
+            {"op": "expect", "pattern": r"\u25a1 Alfred", "timeout": 10},
+            {"op": "send", "keys": "space"},               # uncheck the default-selected Chrome
+            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "expect", "pattern": r"\u25a1 Google Chrome", "timeout": 10},
+            {"op": "send", "keys": "space"},               # back on
+            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("raycast") - idx("chrome-app")},
+            {"op": "expect", "pattern": r"\u25a1 Raycast", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("iina-app") - idx("raycast")},
+            {"op": "expect", "pattern": r"\u25a1 IINA", "timeout": 10},
+            {"op": "expect", "pattern": r"\u25a1 Keka", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("mole") - idx("iina-app")},
+            {"op": "expect", "pattern": r"\u25a1 Mole", "timeout": 10},
+            {"op": "send", "keys": "ctrl-c", "repeat": 3},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+        ],
+    },
+    {
+        "name": "clean_install_success_rebuild_80x24",
+        "purpose": "clean rebuild regenerates selected owned files (.zshrc personal injection "
+                   "gone, template back), elected-off owned shared/aliases.zsh stays removed "
+                   "(observed clean contract), personal local/ + secrets preserved byte-wise",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 0,
+        "reuse": "setup_success_summary",
+        "pre": [
+            {"op": "write_file", "mode": "a",
+             "path": "$HOME/.zshrc",
+             "bytes": MANAGED_ZSHRC_INJECTION},
+            {"op": "write_file", "mode": "a",
+             "path": "$HOME/.config/zsh/shared/aliases.zsh",
+             "bytes": OWNED_SHARED_INJECTION},
+            {"op": "write_file", "mode": "a",
+             "path": "$HOME/.config/zsh/local/aliases.zsh",
+             "bytes": PERSONAL_ALIAS_LINE},
+            {"op": "write_file", "mode": "w",
+             "path": "$HOME/.config/zsh/local/secrets.zsh",
+             "bytes": PERSONAL_SECRETS},
+        ],
+        "steps": [
+            {"op": "expect", "pattern": r"Suitup-managed configuration found", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 2},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": CLEAN_DISCLOSURE, "timeout": 20},
+            {"op": "send", "keys": "down"},  # confirm screen pre-focuses Cancel
+            {"op": "send", "keys": "enter"},
+            {"op": "mark"},
+            {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
+            {"op": "expect", "pattern": r"3 selected", "timeout": 10},  # saved selection reused
+            # elect OFF aliases and itsycal (both manual-adjacent optional);
+            # keep only zsh-config selected for the rebuild
+            {"op": "send", "keys": "down", "repeat": idx("aliases")},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"2 selected", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("itsycal") - idx("aliases")},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"1 selected", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"1 task", "timeout": 20},
+            {"op": "expect", "pattern": r"Backup:", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 60},
+            {"op": "expect", "pattern": r"Clean & Install backup:", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True,
+             "contains": "Generated by suitup"},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True,
+             "contains_not": MANAGED_ZSHRC_INJECTION.strip()},
+            # elected-off owned file: rebuilt set removed it, nothing regenerated it
+            {"op": "assert_file", "path": "$HOME/.config/zsh/shared/aliases.zsh", "exists": False},
+            # personal files preserved byte-wise
+            {"op": "assert_file", "path": "$HOME/.config/zsh/local/aliases.zsh", "exists": True,
+             "contains": PERSONAL_ALIAS_LINE.strip()},
+            {"op": "assert_file", "path": "$HOME/.config/zsh/local/secrets.zsh", "exists": True,
+             "contains": "SUITUP_ACC_SECRET=do-not-lose-me"},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/backups", "exists": True},
+        ],
+    },
+    {
+        "name": "clean_install_apply_interrupt_80x24",
+        "purpose": "regression proof: ctrl-c during clean apply restores the backup BEFORE "
+                   "the summary is printed, original .zshrc bytes back, not-run fixture "
+                   "marker absent, exit 130 (the SIGINT guard starts at showInstall and "
+                   "lasts to exit when cancelled)",
+        "size": "80x24",
+        "argv": ["$REPO/src/cli.js"],
+        "exit_code": 130,
+        "reuse": "setup_success_summary",
+        "omit_doubles": ["fnm"],
+        "env": {"SUITUP_FNM_DELAY": "15"},
+        "pre": [
+            {"op": "write_file", "mode": "a",
+             "path": "$HOME/.zshrc",
+             "bytes": MANAGED_ZSHRC_INJECTION},
+            {"op": "write_file", "mode": "w",
+             "path": "$HOME/.config/zsh/local/secrets.zsh",
+             "bytes": PERSONAL_SECRETS},
+        ],
+        "steps": [
+            {"op": "expect", "pattern": r"Suitup-managed configuration found", "timeout": 40},
+            {"op": "send", "keys": "down", "repeat": 2},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": CLEAN_DISCLOSURE, "timeout": 20},
+            {"op": "send", "keys": "down"},
+            {"op": "send", "keys": "enter"},
+            {"op": "mark"},
+            {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
+            {"op": "expect", "pattern": r"3 selected", "timeout": 10},
+        ]
+        + _select([("fnm-node", 4)]) + [
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"4 tasks", "timeout": 20},
+            {"op": "expect", "pattern": r"Backup:", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            # apply is running; the fnm fixture holds its task open for 15 s
+            {"op": "expect", "pattern": r"fnm-fixture: installer started", "timeout": 40},
+            {"op": "mark"},
+            {"op": "send", "keys": "ctrl-c", "require_alive": True},
+            # not-run mandatory: the interrupted fixture must never complete
+            {"op": "expect", "pattern": r"Suitup: interrupted\. Remaining tasks were not run\.", "timeout": 30},
+            {"op": "expect", "pattern": r"Clean & Install failed; restored the backup", "timeout": 15},
+            {"op": "assert_absent", "pattern": r"fnm-fixture: install complete"},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True,
+             "contains": MANAGED_ZSHRC_INJECTION.strip()},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/backups", "exists": True},
+        ],
+    },
+]

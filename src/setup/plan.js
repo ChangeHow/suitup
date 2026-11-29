@@ -1,0 +1,316 @@
+import { isAbsolute, join, resolve } from "node:path";
+import { deepFreeze } from "./immutable.js";
+
+const DEFAULT_INSPECT = async () => ({});
+
+function blocker(kind, ids, message) {
+  return { kind, ids: [...ids], message };
+}
+
+function addOnce(blockers, seen, next) {
+  const key = `${next.kind}:${next.ids.join("\u0000")}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  blockers.push(next);
+}
+
+function dependencyIds(entry, entryById, candidateIds) {
+  return entry.dependsOn.filter((id) => candidateIds.has(id) && entryById.has(id));
+}
+
+function isManualEntry(entry) {
+  return entry.installer === "manual" || entry.source === "manual";
+}
+
+/** Resolve the absolute paths a Clean & Install removes before the plan runs. */
+function removedTargets(rebuild) {
+  if (!rebuild || !rebuild.home) return null;
+  return new Set([...(rebuild.targets ?? [])].map((target) => resolve(target)));
+}
+
+/** True when Clean & Install removes a file this entry owns, so it must be rewritten. */
+function isRebuilt(entry, removed, home) {
+  return entry.targets.some((target) => {
+    if (typeof target !== "string" || target.length === 0) return false;
+    const expanded = target.startsWith("~/")
+      ? join(home, target.slice(2))
+      : isAbsolute(target)
+        ? target
+        : join(home, target);
+    return removed.has(resolve(expanded));
+  });
+}
+
+/**
+ * Expand an explicit selection into an ordered, reviewable installation plan.
+ *
+ * The only external read is the injected `inspect(entry, context)` function.
+ * The plan never adds explicit selections, never resolves conflicts, and never
+ * authorizes a missing dependency.
+ *
+ * @param {object} catalog result of loadCatalog()
+ * @param {string[]} selectedIds exact explicit user selections (including empty)
+ * @param {{
+ *   inspect?: (entry: object, context: object) => Promise<object>,
+ *   rebuild?: { home: string, targets: Iterable<string> },
+ * }} [options] `rebuild` lists the owned files a Clean & Install removes before
+ *   this plan runs; rows that own them are rewritten instead of reused.
+ */
+export async function createPlan(
+  catalog,
+  selectedIds,
+  { inspect = DEFAULT_INSPECT, rebuild = null } = {}
+) {
+  if (!Array.isArray(selectedIds)) {
+    throw new TypeError("selectedIds must be an array");
+  }
+
+  const explicitIds = [...selectedIds];
+  const explicit = new Set(explicitIds);
+  const entryById = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+  const orderById = new Map(catalog.entries.map((entry) => [entry.id, entry.order]));
+  const removed = removedTargets(rebuild);
+  const blockers = [];
+  const blockerKeys = new Set();
+  const candidateIds = new Set();
+  const missingDependencyIds = new Set();
+  const queue = [...new Set(explicitIds)];
+
+  while (queue.length > 0) {
+    const id = queue.shift();
+
+    if (!entryById.has(id)) {
+      addOnce(blockers, blockerKeys, blocker("missing", [id], `Unknown selection: ${id}`));
+      continue;
+    }
+
+    if (candidateIds.has(id)) continue;
+    candidateIds.add(id);
+
+    for (const dependency of entryById.get(id).dependsOn) {
+      if (!entryById.has(dependency)) {
+        missingDependencyIds.add(id);
+        addOnce(
+          blockers,
+          blockerKeys,
+          blocker("missing", [id, dependency], `${id} requires missing entry ${dependency}`)
+        );
+      } else if (!candidateIds.has(dependency)) {
+        queue.push(dependency);
+      }
+    }
+  }
+
+  const byCatalogOrder = (left, right) => orderById.get(left) - orderById.get(right);
+  const dependenciesWithin = new Map(
+    [...candidateIds].map((id) => [
+      id,
+      dependencyIds(entryById.get(id), entryById, candidateIds),
+    ])
+  );
+
+  // Find actual cycle members. Entries that merely depend on a cycle are
+  // handled by the blocked-dependency pass below.
+  const state = new Map();
+  const stack = [];
+  const cycleKeys = new Set();
+  const cycleIds = new Set();
+  const cycles = [];
+
+  function visit(id) {
+    state.set(id, 1);
+    stack.push(id);
+
+    for (const dependency of dependenciesWithin.get(id)) {
+      if (!state.has(dependency)) {
+        visit(dependency);
+      } else if (state.get(dependency) === 1) {
+        const cycle = stack.slice(stack.indexOf(dependency));
+        const key = [...cycle].sort().join("\u0000");
+        if (!cycleKeys.has(key)) {
+          cycleKeys.add(key);
+          for (const cycleId of cycle) cycleIds.add(cycleId);
+          cycles.push(cycle);
+        }
+      }
+    }
+
+    stack.pop();
+    state.set(id, 2);
+  }
+
+  for (const id of [...candidateIds].sort(byCatalogOrder)) {
+    if (!state.has(id)) visit(id);
+  }
+
+  for (const cycle of cycles) {
+    addOnce(
+      blockers,
+      blockerKeys,
+      blocker("cycle", cycle, `Dependency cycle: ${cycle.join(" -> ")}`)
+    );
+  }
+
+  const conflictPairs = new Map();
+  const conflictIds = new Set();
+  for (const id of [...candidateIds].sort(byCatalogOrder)) {
+    for (const conflict of entryById.get(id).conflicts) {
+      if (conflict === id || !candidateIds.has(conflict)) continue;
+      const key = [id, conflict].sort().join("\u0000");
+      if (!conflictPairs.has(key)) {
+        conflictPairs.set(key, [id, conflict]);
+        conflictIds.add(id);
+        conflictIds.add(conflict);
+      }
+    }
+  }
+
+  for (const pair of conflictPairs.values()) {
+    addOnce(
+      blockers,
+      blockerKeys,
+      blocker("conflict", pair, `Conflicting selections: ${pair.join(" and ")}`)
+    );
+  }
+
+  const unavailableIds = new Set(
+    [...candidateIds].filter((id) => entryById.get(id).available === false)
+  );
+  for (const id of [...unavailableIds].sort(byCatalogOrder)) {
+    addOnce(
+      blockers,
+      blockerKeys,
+      blocker("unsupported-platform", [id], `${id} is not available on ${catalog.platform}`)
+    );
+  }
+
+  const manualIds = new Set(
+    [...candidateIds].filter((id) => isManualEntry(entryById.get(id)))
+  );
+  const blockedIds = new Set([
+    ...cycleIds,
+    ...conflictIds,
+    ...unavailableIds,
+    ...missingDependencyIds,
+    ...manualIds,
+  ]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const id of candidateIds) {
+      if (blockedIds.has(id)) continue;
+      const blockedDependency = dependenciesWithin.get(id).some((dependency) =>
+        blockedIds.has(dependency)
+      );
+      if (blockedDependency) {
+        blockedIds.add(id);
+        changed = true;
+      }
+    }
+  }
+
+  // Kahn ordering with catalog order as the tie-break. Anything left after the
+  // acyclic pass is a cycle member or depends on one, and keeps catalog order.
+  const indegree = new Map();
+  const dependents = new Map();
+  for (const id of candidateIds) {
+    const dependencies = dependenciesWithin.get(id);
+    indegree.set(id, dependencies.length);
+    for (const dependency of dependencies) {
+      if (!dependents.has(dependency)) dependents.set(dependency, []);
+      dependents.get(dependency).push(id);
+    }
+  }
+
+  const ready = [...candidateIds].filter((id) => indegree.get(id) === 0).sort(byCatalogOrder);
+  const ordered = [];
+  while (ready.length > 0) {
+    const id = ready.shift();
+    ordered.push(id);
+    for (const dependent of dependents.get(id) ?? []) {
+      indegree.set(dependent, indegree.get(dependent) - 1);
+      if (indegree.get(dependent) === 0) {
+        ready.push(dependent);
+        ready.sort(byCatalogOrder);
+      }
+    }
+  }
+
+  const remaining = [...candidateIds].filter((id) => !ordered.includes(id)).sort(byCatalogOrder);
+  ordered.push(...remaining);
+
+  const rows = [];
+  for (const id of ordered) {
+    const entry = entryById.get(id);
+    const selected = explicit.has(id);
+    let action = "reuse";
+    let reason = "already-configured";
+
+    if (entry.available === false) {
+      action = "skip";
+      reason = "unsupported-platform";
+    } else if (cycleIds.has(id)) {
+      action = "skip";
+      reason = "cycle";
+    } else if (conflictIds.has(id)) {
+      action = "skip";
+      reason = "conflict";
+    } else if (missingDependencyIds.has(id)) {
+      action = "skip";
+      reason = "missing-dependency";
+    } else if (manualIds.has(id)) {
+      action = "skip";
+      reason = "manual-install";
+    } else if (blockedIds.has(id)) {
+      action = "skip";
+      reason = "dependency-blocked";
+    } else if (removed && isRebuilt(entry, removed, rebuild.home)) {
+      // The file is gone before this row runs, so the current state is irrelevant.
+      action = entry.kind === "software" ? "install" : "configure";
+      reason = "rebuild";
+    } else {
+      const inspection = (await inspect(entry, { catalog, selected })) ?? {};
+      if (entry.kind === "software") {
+        if (inspection.installed === true) {
+          action = "reuse";
+          reason = "already-installed";
+        } else if (inspection.blocked === true) {
+          action = "skip";
+          reason = inspection.blockReason ?? "blocked";
+        } else {
+          action = "install";
+          reason = "not-installed";
+        }
+      } else if (inspection.configured === true) {
+        action = "reuse";
+        reason = "already-configured";
+      } else {
+        action = "configure";
+        reason = "not-configured";
+      }
+    }
+
+    rows.push({
+      id,
+      title: entry.label,
+      group: entry.group,
+      dependencies: [...entry.dependsOn],
+      selected,
+      implied: !selected,
+      installer: entry.installer,
+      kind: entry.kind,
+      decision: {
+        action,
+        reason,
+        targets: [...entry.targets],
+      },
+    });
+  }
+
+  return deepFreeze({
+    selectedIds: explicitIds,
+    rows,
+    blockers,
+    canApply: blockers.length === 0,
+  });
+}

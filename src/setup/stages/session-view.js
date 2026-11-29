@@ -1,0 +1,372 @@
+import { createElement as h, useEffect, useRef, useState } from "react";
+import { Box, Text, useInput, useWindowSize } from "ink";
+import { theme } from "../shared/theme.js";
+import { SelectionApp } from "./options/selection-view.js";
+import { ReentryApp, ConfirmApp } from "./options/reentry-view.js";
+import { ReviewApp } from "./review/review-view.js";
+import { InstallScreen } from "./install/install-view.js";
+import { createInstallSession } from "./install/install-session.js";
+import { AccountsApp } from "./accounts/accounts-view.js";
+import { cleanConfirmation } from "./options/clean-confirm.js";
+import { reentryChoices, resolveInitialSelection } from "./options/selection.js";
+
+/** Fixed, read-only stage labels. Header rows stay reserved while the body changes. */
+export const WIZARD_STAGES = Object.freeze([
+  "Setup options",
+  "Review configuration",
+  "Installing",
+]);
+
+export const ACCOUNT_STAGE = "Accounts & access";
+
+/** The header line plus the blank line that separates it from the body. */
+export const HEADER_ROWS = 2;
+
+export function stageStatus(index, stage) {
+  if (index === stage) return "current";
+  return index < stage ? "done" : "upcoming";
+}
+
+export function StepHeader({ stage = 0, showAccounts = false }) {
+  const labels = showAccounts ? [...WIZARD_STAGES, ACCOUNT_STAGE] : WIZARD_STAGES;
+  const current = Math.max(0, Math.min(stage, labels.length - 1));
+  const parts = [];
+
+  labels.forEach((label, index) => {
+    if (index > 0) {
+      parts.push(h(Text, { key: `separator:${index}`, color: theme.faint }, "  \u203a  "));
+    }
+    const status = stageStatus(index, current);
+    parts.push(
+      h(
+        Text,
+        {
+          key: label,
+          bold: status === "current",
+          color: status === "current" ? theme.accent : theme.muted,
+        },
+        label
+      )
+    );
+  });
+
+  return h(
+    Box,
+    { paddingX: 2, marginBottom: 1 },
+    h(Text, null, ...parts)
+  );
+}
+
+function selectionView(catalog, previous, clean = false) {
+  const initial = resolveInitialSelection({ catalog, previous });
+  return { kind: "selection", selectedIds: initial.selectedIds, clean: initial.clean || clean };
+}
+
+/**
+ * The body of the first stage: re-entry, selection, and the Clean & Install
+ * confirmation all stay inside this step rather than becoming new stages.
+ */
+export function OptionsStep({
+  catalog,
+  previous = null,
+  hasManagedFiles = false,
+  onDone,
+  columns: columnsOverride,
+  rows: rowsOverride,
+}) {
+  const size = useWindowSize();
+  const columns = columnsOverride ?? size.columns;
+  const rows = rowsOverride ?? size.rows;
+  const [view, setView] = useState(() =>
+    hasManagedFiles
+      ? { kind: "reentry" }
+      : selectionView(catalog, previous)
+  );
+
+  if (view.kind === "reentry") {
+    return h(ReentryApp, {
+      previous,
+      hasManagedFiles: true,
+      choices: reentryChoices({ previous, hasManagedFiles: true }),
+      columns,
+      onDone: (choice) => {
+        if (!choice) {
+          onDone(null);
+          return;
+        }
+        if (choice === "previous") {
+          onDone({ selectedIds: [...previous.selectedIds], clean: false });
+          return;
+        }
+        if (choice === "reselect") {
+          setView(selectionView(catalog, previous));
+          return;
+        }
+        if (choice === "clean") {
+          setView({ kind: "clean" });
+        }
+      },
+    });
+  }
+
+  if (view.kind === "clean") {
+    return h(ConfirmApp, {
+      title: "Clean & Install",
+      ...cleanConfirmation(hasManagedFiles),
+      confirmLabel: "Clean & Install",
+      columns,
+      rows,
+      onDone: (confirmed) => {
+        if (!confirmed) {
+          setView({ kind: "reentry" });
+          return;
+        }
+        setView(selectionView(catalog, previous, true));
+      },
+    });
+  }
+
+  return h(SelectionApp, {
+    catalog,
+    initialSelectedIds: view.selectedIds,
+    clean: view.clean,
+    columns,
+    rows,
+    onDone: (result) => {
+      if (!result) {
+        onDone(null);
+        return;
+      }
+      onDone({ selectedIds: [...result.selectedIds], clean: result.clean });
+    },
+  });
+}
+
+function BusyView({ message, onCancel, columns = 80 }) {
+  useInput((input, key) => {
+    if (key.ctrl && input === "c") onCancel?.();
+  });
+
+  return h(
+    Box,
+    { flexDirection: "column", paddingX: 2, paddingY: 1, width: Math.max(24, columns) },
+    h(Text, { color: theme.muted }, message)
+  );
+}
+
+/**
+ * One Ink viewport for the whole setup run.
+ *
+ * The header never changes shape; only the body is replaced. There is no path
+ * back to an earlier stage: review's Escape cancels the run, and a blocked
+ * plan exits with its blockers instead of reopening the picker.
+ */
+export function SetupSessionApp({
+  catalog,
+  previous = null,
+  hasManagedFiles = false,
+  resolvePlan,
+  persistSelection,
+  run,
+  accounts,
+  onInstallStart,
+  signal,
+  onDone,
+  columns: columnsOverride,
+  rows: rowsOverride,
+}) {
+  const size = useWindowSize();
+  const columns = columnsOverride ?? size.columns;
+  const rows = Math.max(10, (rowsOverride ?? size.rows) - HEADER_ROWS);
+  const [phase, setPhase] = useState("options");
+  const [selection, setSelection] = useState(null);
+  const [resolved, setResolved] = useState(null);
+  const [install, setInstall] = useState(null);
+  const [installSummary, setInstallSummary] = useState(null);
+  const [accountsPlan, setAccountsPlan] = useState(null);
+  const finished = useRef(false);
+
+  const finish = (result) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(result);
+  };
+
+  const startPlan = async (choice) => {
+    setSelection(choice);
+    setPhase("resolving");
+    try {
+      const next = await resolvePlan(choice);
+      if (finished.current) return;
+      setResolved(next);
+      setPhase("review");
+    } catch (error) {
+      finish({ error });
+    }
+  };
+
+  const apply = async () => {
+    setPhase("saving");
+    try {
+      await persistSelection({
+        selectedIds: selection.selectedIds,
+        plan: resolved.plan,
+        rebuild: resolved.rebuild,
+      });
+    } catch (error) {
+      finish({ error });
+      return;
+    }
+    if (finished.current) return;
+
+    onInstallStart?.();
+    setInstall(
+      createInstallSession({
+        plan: resolved.plan,
+        run,
+        signal,
+      })
+    );
+    setPhase("installing");
+  };
+
+  useEffect(() => {
+    if (!install) return undefined;
+    let active = true;
+    install.done.then(async (summary) => {
+      if (!active) return;
+      const cancelled =
+        summary?.cancelled === true || summary?.status === "cancelled";
+      if (!cancelled && summary?.status === "succeeded" && accounts) {
+        setInstallSummary(summary);
+        setPhase("accounts-loading");
+        try {
+          const next = await accounts.plan({
+            selectedIds: selection.selectedIds,
+            summary,
+          });
+          if (!active || finished.current) return;
+          if (Array.isArray(next?.items) && next.items.length > 0) {
+            setAccountsPlan(next);
+            setPhase("accounts");
+            return;
+          }
+        } catch {
+          // Optional follow-ups never change the install result.
+        }
+      }
+      if (!active) return;
+      finish(
+        cancelled
+          ? {
+              status: "cancelled",
+              reason: "install",
+              plan: resolved.plan,
+              rebuild: resolved.rebuild,
+              selectedIds: selection.selectedIds,
+              summary,
+            }
+          : {
+              status: "install",
+              plan: resolved.plan,
+              rebuild: resolved.rebuild,
+              selectedIds: selection.selectedIds,
+              summary,
+            }
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [install]);
+
+  const stage =
+    phase === "accounts" || phase === "accounts-loading"
+      ? 3
+      : phase === "installing"
+        ? 2
+        : phase === "options" || phase === "resolving"
+          ? 0
+          : 1;
+
+  let body;
+  if (phase === "options") {
+    body = h(OptionsStep, {
+      catalog,
+      previous,
+      hasManagedFiles,
+      columns,
+      rows,
+      onDone: (choice) => {
+        if (!choice) {
+          finish({ status: "cancelled", reason: "selection" });
+          return;
+        }
+        startPlan(choice);
+      },
+    });
+  } else if (phase === "resolving") {
+    body = h(BusyView, {
+      message: "Resolving the plan\u2026",
+      columns,
+      onCancel: () => finish({ status: "cancelled", reason: "selection" }),
+    });
+  } else if (phase === "review") {
+    body = h(ReviewApp, {
+      plan: resolved.plan,
+      rebuild: resolved.rebuild,
+      columns,
+      rows,
+      onDone: (action) => {
+        if (action === "apply") {
+          apply();
+          return;
+        }
+        if (!resolved.plan.canApply) {
+          finish({
+            status: "blocked",
+            plan: resolved.plan,
+            rebuild: resolved.rebuild,
+            selectedIds: selection.selectedIds,
+          });
+          return;
+        }
+        finish({ status: "cancelled", reason: "review" });
+      },
+    });
+  } else if (phase === "saving") {
+    body = h(BusyView, { message: "Saving your choices\u2026", columns });
+  } else if (phase === "accounts-loading") {
+    body = h(BusyView, { message: "Checking optional accounts\u2026", columns });
+  } else if (phase === "accounts") {
+    body = h(AccountsApp, {
+      accounts,
+      initialPlan: accountsPlan,
+      columns,
+      rows,
+      onDone: (outcome) =>
+        finish({
+          status: "install",
+          plan: resolved.plan,
+          rebuild: resolved.rebuild,
+          selectedIds: selection.selectedIds,
+          summary: installSummary,
+          accounts: outcome,
+        }),
+    });
+  } else {
+    body = h(InstallScreen, {
+      store: install.store,
+      onCancel: install.requestCancel,
+      columns,
+      rows,
+    });
+  }
+
+  return h(
+    Box,
+    { flexDirection: "column", width: Math.max(24, columns) },
+    h(StepHeader, { stage, showAccounts: stage === 3 }),
+    body
+  );
+}

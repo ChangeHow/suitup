@@ -1,0 +1,867 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { loadCatalog } from "../src/setup/catalog.js";
+import { createSoftwareAdapters } from "../src/steps/software/index.js";
+
+function makeExecutable(path, contents = "") {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, contents);
+  chmodSync(path, 0o755);
+}
+
+function makeContext(home, overrides = {}) {
+  return {
+    home,
+    env: {
+      PATH: join(home, "bin"),
+      HOME: home,
+      XDG_DATA_HOME: join(home, ".local", "share"),
+      XDG_CACHE_HOME: join(home, ".cache"),
+      SUITUP_APPLICATIONS_DIR: join(home, "Applications"),
+    },
+    platform: "darwin",
+    arch: "arm64",
+    ...overrides,
+  };
+}
+
+describe("software catalog", () => {
+  test("prechecks the agreed first-run software and keeps opt-ins unchecked", () => {
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+
+    for (const id of [
+      "homebrew",
+      "fnm-node",
+      "bun",
+      "pnpm",
+      "commitizen",
+      "git-cz",
+      "openchamber-desktop",
+      "ghostty-app",
+      "vscode-app",
+      "chrome-app",
+      "vscode-code",
+    ]) {
+      expect(byId.get(id).defaultOnFresh, id).toBe(true);
+    }
+    for (const id of ["obsidian-app", "alfred-app", "raycast", "mole", "alttab"]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id).defaultOnFresh, id).toBe(false);
+    }
+    expect(byId.get("opencode-tui").defaultOnFresh).toBe(false);
+    expect(byId.get("codex").defaultOnFresh).toBe(false);
+    expect(byId.get("alttab-app").selectable).toBe(false);
+    expect(byId.has("nix")).toBe(false);
+    expect(catalog.entries.some((entry) => entry.dependsOn.includes("homebrew"))).toBe(false);
+  });
+
+  test("keeps the previous manual software list visible without pretending it is installed", () => {
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+
+    for (const id of [
+      "eza",
+      "htop",
+      "tree",
+      "jq",
+      "itsycal",
+      "postman",
+      "paper",
+      "font-monaspace",
+      "font-space-mono",
+    ]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id).installer).toBe("manual");
+      expect(byId.get(id).source).toBe("manual");
+      expect(byId.get(id).description).toMatch(/manual/i);
+      expect(byId.get(id).defaultOnFresh).toBe(false);
+    }
+
+    expect(byId.get("raycast").installer).toBe("raycast-app");
+    expect(byId.get("raycast").source).toBe("official");
+
+    expect(byId.get("git-cz").kind).toBe("config");
+    expect(byId.get("git-cz").installer).toBe("git-cz-config");
+    expect(byId.get("git-cz").resources[0].target).toBe("~/.czrc");
+  });
+
+  test("uses official macOS disk images for the named apps and the Mole install command", () => {
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+
+    for (const [id, installer, target] of [
+      ["chrome-app", "chrome-app", "/Applications/Google Chrome.app"],
+      ["obsidian-app", "obsidian-app", "/Applications/Obsidian.app"],
+      ["alfred-app", "alfred-app", "/Applications/Alfred 6.app"],
+      ["raycast", "raycast-app", "/Applications/Raycast.app"],
+      ["iina-app", "iina-app", "/Applications/IINA.app"],
+      ["keka-app", "keka-app", "/Applications/Keka.app"],
+    ]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id).installer).toBe(installer);
+      expect(byId.get(id).source).toBe("official");
+      expect(byId.get(id).platforms).toEqual(["darwin"]);
+      expect(byId.get(id).targets).toContain(target);
+    }
+
+    expect(byId.get("mole").installer).toBe("mole");
+    expect(byId.get("mole").source).toBe("official");
+    expect(byId.get("mole").targets).toContain("~/.local/bin/mo");
+    expect(byId.get("mole").description).toMatch(/never runs cleanup/i);
+
+    expect(byId.get("iina-app").description).toMatch(/free, open-source/i);
+    expect(byId.get("keka-app").description).toMatch(/official Keka web download/i);
+    expect(byId.get("keka-app").description).toMatch(/only the free download/i);
+
+    expect(byId.get("alttab")).toMatchObject({
+      label: "AltTab",
+      installer: "alttab-preferences",
+      source: "official",
+      kind: "config",
+      selectable: true,
+      defaultOnFresh: false,
+    });
+    expect(byId.get("alttab").targets).toContain(
+      "~/Library/Preferences/com.lwouis.alt-tab-macos.plist"
+    );
+    expect(byId.get("alttab-app")).toMatchObject({
+      installer: "alttab-app",
+      source: "official",
+      kind: "software",
+      selectable: false,
+      defaultOnFresh: false,
+      targets: ["/Applications/AltTab.app"],
+    });
+
+    expect(byId.get("shuttle")).toMatchObject({
+      installer: "shuttle",
+      source: "official",
+      kind: "software",
+      platforms: ["darwin"],
+      defaultOnFresh: false,
+      targets: ["~/Applications/Loomhand/Shuttle.app", "~/.local/bin/shuttle"],
+    });
+    expect(byId.get("shuttle").description).toMatch(/OpenChamber CUA/i);
+    expect(byId.get("shuttle").description).toMatch(/manual/i);
+    expect(byId.get("gh")).toMatchObject({
+      installer: "github-cli",
+      source: "official",
+      kind: "software",
+      platforms: ["darwin"],
+      defaultOnFresh: false,
+      targets: ["~/.local/bin/gh"],
+    });
+    expect(byId.get("gh").description).toMatch(/signing in.*optional/i);
+  });
+
+  test("wires the verified official direct macOS tools without prechecking them", () => {
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+
+    for (const [id, binary] of [
+      ["bat", "bat"],
+      ["fzf", "fzf"],
+      ["fd", "fd"],
+      ["atuin", "atuin"],
+      ["zoxide", "zoxide"],
+      ["ripgrep", "rg"],
+    ]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id).installer).toBe(id);
+      expect(byId.get(id).source).toBe("official");
+      expect(byId.get(id).description).toMatch(/official .*github release/i);
+      expect(byId.get(id).defaultOnFresh).toBe(false);
+      expect(byId.get(id).platforms).toEqual(["darwin"]);
+      expect(byId.get(id).targets).toContain(`~/.local/bin/${binary}`);
+    }
+  });
+});
+
+describe("software adapters", () => {
+  let sandbox;
+
+  beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "suitup-software-"));
+  });
+
+  afterEach(() => {
+    rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  test("inspects fnm, pnpm, VS Code, OpenChamber, and Ghostty without writing", async () => {
+    const context = makeContext(sandbox);
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(async (command) => ({
+        code: 0,
+        stdout: command === "/usr/bin/sw_vers" ? "15.6\n" : "",
+        stderr: "",
+      })),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+
+    expect(await adapters.pnpm.inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["fnm-node"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters.bat.inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["vscode-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["alttab-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({ configured: false });
+    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["ghostty-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["obsidian-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["alfred-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters.mole.inspect({}, context)).toEqual({ installed: false });
+
+    makeExecutable(join(sandbox, ".local", "bin", "pnpm"));
+    makeExecutable(join(sandbox, ".local", "bin", "bat"));
+    makeExecutable(join(sandbox, ".local", "bin", "mo"));
+    makeExecutable(join(sandbox, ".local", "bin", "gh"));
+    makeExecutable(join(sandbox, ".local", "bin", "fnm"));
+    makeExecutable(join(sandbox, ".local", "share", "fnm", "aliases", "default", "bin", "node"));
+    for (const app of [
+      "Visual Studio Code.app",
+      "AltTab.app",
+      "OpenChamber.app",
+      "Ghostty.app",
+      "Google Chrome.app",
+      "Obsidian.app",
+      "Raycast.app",
+      "IINA.app",
+      "Keka.app",
+    ]) {
+      mkdirSync(join(sandbox, "Applications", app), { recursive: true });
+    }
+    mkdirSync(join(sandbox, "Applications", "Alfred 5.app"), { recursive: true });
+    mkdirSync(join(sandbox, "Applications", "Loomhand", "Shuttle.app"), { recursive: true });
+    makeExecutable(join(sandbox, ".local", "bin", "shuttle"));
+
+    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["obsidian-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["alfred-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters.mole.inspect({}, context)).toEqual({ installed: true });
+
+    expect(adapters.pnpm.inspect({}, context)).toEqual({ installed: true });
+    expect(adapters.bat.inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["fnm-node"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["vscode-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["alttab-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["github-cli"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["ghostty-app"].inspect({}, context)).toEqual({ installed: true });
+  });
+
+  test("installs pnpm into the managed npm prefix and launches it from PATH", async () => {
+    const calls = [];
+    const runProcess = vi.fn(async (command, args, options) => {
+      calls.push({ command, args, env: options.env });
+      makeExecutable(
+        join(options.env.npm_config_prefix, "bin", "pnpm"),
+        "#!/bin/sh\necho 11.21.0\n"
+      );
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const base = makeContext(sandbox);
+    const context = {
+      ...base,
+      env: { ...base.env, PATH: `${join(sandbox, ".local", "bin")}:/usr/bin:/bin` },
+    };
+
+    await adapters.pnpm.apply({ id: "pnpm" }, { ...context, log: () => {} });
+
+    expect(calls[0].command).toBe("npm");
+    expect(calls[0].args).toContain("pnpm@11.21.0");
+    expect(calls[0].env).toMatchObject({
+      npm_config_prefix: join(sandbox, ".local"),
+      NPM_CONFIG_PREFIX: join(sandbox, ".local"),
+      npm_config_cache: join(sandbox, ".cache", "suitup", "npm"),
+      NPM_CONFIG_CACHE: join(sandbox, ".cache", "suitup", "npm"),
+      PNPM_HOME: join(sandbox, ".local", "share", "pnpm"),
+    });
+    expect(calls[0].env.NPM_CONFIG_USERCONFIG).toBe(
+      join(sandbox, ".cache", "suitup", "npm", "npmrc")
+    );
+    expect(existsSync(join(sandbox, ".local", "npm"))).toBe(false);
+    expect(
+      execFileSync("pnpm", ["--version"], { env: context.env, encoding: "utf8" }).trim()
+    ).toBe("11.21.0");
+  });
+
+  test("uses Commitizen for the git-cz shim instead of the standalone git-cz package", async () => {
+    const calls = [];
+    const runProcess = vi.fn(async (command, args, options) => {
+      calls.push({ command, args });
+      const bin = join(options.env.npm_config_prefix, "bin");
+      makeExecutable(join(bin, "cz"));
+      makeExecutable(join(bin, "git-cz"));
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+
+    await adapters.commitizen.apply({ id: "commitizen" }, { ...context, log: () => {} });
+
+    const packages = calls[0].args;
+    expect(packages).toContain("commitizen@4.3.1");
+    expect(packages).toContain("cz-conventional-changelog@3.3.0");
+    expect(packages).not.toContain("git-cz");
+    expect(existsSync(join(sandbox, ".local", "bin", "cz"))).toBe(true);
+    expect(existsSync(join(sandbox, ".local", "bin", "git-cz"))).toBe(true);
+  });
+
+  test("keeps an existing Commitizen configuration untouched", async () => {
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+    const czrc = join(sandbox, ".czrc");
+
+    expect(adapters["git-cz-config"].inspect({}, context)).toEqual({ configured: false });
+    await adapters["git-cz-config"].apply({}, { ...context, log: () => {} });
+    expect(JSON.parse(readFileSync(czrc, "utf8"))).toEqual({
+      path: "cz-conventional-changelog",
+    });
+
+    writeFileSync(czrc, '{"path":"custom-adapter"}\n');
+    await adapters["git-cz-config"].apply({}, { ...context, log: () => {} });
+    expect(readFileSync(czrc, "utf8")).toBe('{"path":"custom-adapter"}\n');
+  });
+
+  test("supports the VS Code code command and refuses to overwrite a conflict", async () => {
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+    const app = join(sandbox, "Applications", "Visual Studio Code.app");
+    const binary = join(app, "Contents", "Resources", "app", "bin", "code");
+    makeExecutable(binary);
+
+    expect(adapters["vscode-code"].inspect({}, context)).toEqual({ configured: false });
+    await adapters["vscode-code"].apply({}, { ...context, log: () => {} });
+    expect(readlinkSync(join(sandbox, ".local", "bin", "code"))).toBe(binary);
+    expect(adapters["vscode-code"].inspect({}, context)).toEqual({ configured: true });
+
+    rmSync(join(sandbox, ".local", "bin", "code"));
+    makeExecutable(join(sandbox, ".local", "bin", "code"), "other");
+    await expect(
+      adapters["vscode-code"].apply({}, { ...context, log: () => {} })
+    ).rejects.toThrow(/different code command/);
+    expect(readFileSync(join(sandbox, ".local", "bin", "code"), "utf8")).toBe("other");
+  });
+
+  test("installs AltTab from its official ZIP and leaves an existing app untouched", async () => {
+    const downloads = [];
+    const download = vi.fn(async (url, destination) => {
+      downloads.push(url);
+      writeFileSync(destination, "zip");
+    });
+    const runProcess = vi.fn(async (command, args) => {
+      if (command === "/usr/bin/ditto") {
+        mkdirSync(join(args.at(-1), "AltTab.app"), { recursive: true });
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+    const context = makeContext(sandbox);
+
+    expect(await adapters["alttab-app"].inspect({}, context)).toEqual({ installed: false });
+    await adapters["alttab-app"].apply({ id: "alttab-app" }, { ...context, log: () => {} });
+    expect(downloads).toEqual([
+      "https://github.com/lwouis/alt-tab-macos/releases/download/v11.10.2/AltTab-11.10.2.zip",
+    ]);
+    expect(existsSync(join(sandbox, "Applications", "AltTab.app"))).toBe(true);
+
+    downloads.length = 0;
+    await adapters["alttab-app"].apply({ id: "alttab-app" }, { ...context, log: () => {} });
+    expect(downloads).toEqual([]);
+  });
+
+  test("installs Shuttle from the official archive with checksum validation and no daemon start", async () => {
+    const downloads = [];
+    const archives = new Map();
+    const download = vi.fn(async (url, destination) => {
+      downloads.push(url);
+      if (url.endsWith(".tar.gz")) {
+        const body = "shuttle-archive";
+        archives.set(url, body);
+        writeFileSync(destination, body);
+        return;
+      }
+      if (url.endsWith("SHA256SUMS")) {
+        const archiveUrl = [...archives.keys()][0];
+        const asset = basename(archiveUrl);
+        const hash = createHash("sha256").update(archives.get(archiveUrl)).digest("hex");
+        writeFileSync(destination, `${hash}  ${asset}\n`);
+        return;
+      }
+      throw new Error(`Unexpected download: ${url}`);
+    });
+    const runProcess = vi.fn(async (command, args) => {
+      if (command === "/usr/bin/sw_vers") {
+        return { code: 0, stdout: "15.0\n", stderr: "" };
+      }
+      if (command === "tar") {
+        const destination = args[args.indexOf("-C") + 1];
+        makeExecutable(
+          join(destination, "Shuttle.app", "Contents", "MacOS", "shuttle"),
+          "#!/bin/sh\n"
+        );
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+    const context = makeContext(sandbox);
+
+    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: false });
+    await adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} });
+
+    expect(downloads).toEqual([
+      "https://github.com/loomhand/shuttle/releases/download/v0.1.62/shuttle-v0.1.62-macos-arm64.tar.gz",
+      "https://github.com/loomhand/shuttle/releases/download/v0.1.62/SHA256SUMS",
+    ]);
+    const app = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
+    const bin = join(sandbox, ".local", "bin", "shuttle");
+    expect(existsSync(app)).toBe(true);
+    expect(readlinkSync(bin)).toBe(join(app, "Contents", "MacOS", "shuttle"));
+    expect(
+      runProcess.mock.calls.some(([command]) => String(command).includes("serve"))
+    ).toBe(false);
+
+    downloads.length = 0;
+    await adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} });
+    expect(downloads).toEqual([]);
+  });
+
+  test("blocks Shuttle from installing older than macOS 13.5", async () => {
+    const runProcess = vi.fn(async () => ({
+      code: 0,
+      stdout: "13.4\n",
+      stderr: "",
+    }));
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
+      installed: false,
+      blocked: true,
+      blockReason: "Shuttle requires macOS 13.5 or later",
+    });
+    await expect(
+      adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} })
+    ).rejects.toThrow(/13\.5/);
+  });
+
+  test("installs GitHub CLI from the official macOS asset using its checksums", async () => {
+    const downloads = [];
+    const archives = new Map();
+    const download = vi.fn(async (url, destination) => {
+      downloads.push(url);
+      if (url.endsWith(".zip")) {
+        const body = "gh-archive";
+        archives.set(url, body);
+        writeFileSync(destination, body);
+        return;
+      }
+      if (url.endsWith("_checksums.txt")) {
+        const archiveUrl = [...archives.keys()][0];
+        const asset = basename(archiveUrl);
+        const hash = createHash("sha256").update(archives.get(archiveUrl)).digest("hex");
+        writeFileSync(destination, `${hash}  ${asset}\n`);
+        return;
+      }
+      throw new Error(`Unexpected download: ${url}`);
+    });
+    const runProcess = vi.fn(async (command, args) => {
+      if (command === "/usr/bin/ditto") {
+        makeExecutable(
+          join(args.at(-1), "gh_2.106.0_macOS_arm64", "bin", "gh"),
+          "#!/bin/sh\n"
+        );
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+    const context = makeContext(sandbox);
+
+    expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
+    await adapters["github-cli"].apply({ id: "gh" }, { ...context, log: () => {} });
+
+    expect(downloads).toEqual([
+      "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_macOS_arm64.zip",
+      "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_checksums.txt",
+    ]);
+    expect(existsSync(join(sandbox, ".local", "bin", "gh"))).toBe(true);
+
+    downloads.length = 0;
+    await adapters["github-cli"].apply({ id: "gh" }, { ...context, log: () => {} });
+    expect(downloads).toEqual([]);
+  });
+
+  test("writes AltTab preferences only when absent and preserves an existing file", async () => {
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+    const target = join(
+      sandbox,
+      "Library",
+      "Preferences",
+      "com.lwouis.alt-tab-macos.plist"
+    );
+
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({
+      configured: false,
+    });
+    await adapters["alttab-preferences"].apply({}, { ...context, log: () => {} });
+
+    const written = readFileSync(target, "utf8");
+    expect(written).toContain("<!DOCTYPE plist");
+    for (const [key, value] of [
+      ["appearanceSize", "0"],
+      ["settingsWindowShownOnFirstLaunch", "true"],
+      ["showHiddenWindows", "1"],
+      ["showOnScreen", "1"],
+      ["showWindowlessApps", "1"],
+      ["updatePolicy", "1"],
+    ]) {
+      expect(written).toContain(`<key>${key}</key>`);
+      expect(written).toContain(`<string>${value}</string>`);
+    }
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({
+      configured: true,
+    });
+
+    const custom = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+      '<plist version="1.0"><dict><key>appearanceSize</key><string>99</string></dict></plist>',
+      "",
+    ].join("\n");
+    writeFileSync(target, custom);
+    await adapters["alttab-preferences"].apply({}, { ...context, log: () => {} });
+    expect(readFileSync(target, "utf8")).toBe(custom);
+  });
+
+  test("installs verified direct CLI tool archives from their official GitHub releases", async () => {
+    const cases = [
+      ["bat", "bat", "sharkdp/bat", "v0.27.0", "bat-v0.27.0-aarch64-apple-darwin.tar.gz", false],
+      ["fzf", "fzf", "junegunn/fzf", "v0.75.0", "fzf-0.75.0-darwin_arm64.tar.gz", true],
+      ["fd", "fd", "sharkdp/fd", "v10.5.2", "fd-v10.5.2-aarch64-apple-darwin.tar.gz", false],
+      ["atuin", "atuin", "atuinsh/atuin", "v18.25.1", "atuin-aarch64-apple-darwin.tar.gz", true],
+      ["zoxide", "zoxide", "ajeetdsouza/zoxide", "v0.10.0", "zoxide-0.10.0-aarch64-apple-darwin.tar.gz", false],
+      ["ripgrep", "rg", "BurntSushi/ripgrep", "16.0.0", "ripgrep-16.0.0-aarch64-apple-darwin.tar.gz", true],
+    ];
+
+    for (const [id, binary, repo, tag, asset, verified] of cases) {
+      const downloads = [];
+      const archives = new Map();
+      const download = vi.fn(async (url, destination) => {
+        downloads.push(url);
+        if (url.endsWith(".tar.gz")) {
+          const body = `archive:${url}`;
+          archives.set(url, body);
+          writeFileSync(destination, body);
+          return;
+        }
+
+        const archiveUrl = [...archives.keys()].find((candidate) => candidate.endsWith(".tar.gz"));
+        const archiveName = basename(archiveUrl);
+        const hash = createHash("sha256").update(archives.get(archiveUrl)).digest("hex");
+        const separator = basename(url).includes("checksums") ? "  " : " *";
+        writeFileSync(destination, `${hash}${separator}${archiveName}\n`);
+      });
+      const runProcess = vi.fn(async (command, args) => {
+        if (command === "tar") {
+          const destination = args[args.indexOf("-C") + 1];
+          makeExecutable(join(destination, `${id}-bundle`, binary));
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      });
+      const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+      const context = makeContext(sandbox);
+
+      await adapters[id].apply({ id }, { ...context, log: () => {} });
+
+      const assetUrl = `https://github.com/${repo}/releases/download/${tag}/${asset}`;
+      expect(downloads[0], id).toBe(assetUrl);
+      if (verified) {
+        expect(
+          downloads.some(
+            (url) => url.endsWith(".sha256") || url.includes("checksums.txt")
+          ),
+          id
+        ).toBe(true);
+      }
+      expect(existsSync(join(sandbox, ".local", "bin", binary)), id).toBe(true);
+      rmSync(join(sandbox, ".local", "bin", binary));
+    }
+  });
+
+  test("installs Homebrew non-interactively and never uses brew for other software", async () => {
+    const calls = [];
+    const runProcess = vi.fn(async (command, args, options) => {
+      calls.push({ command, args, env: options.env });
+      const prefix = options.env.HOMEBREW_PREFIX;
+      makeExecutable(join(prefix, "bin", "brew"));
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const download = vi.fn(async (url, destination) => {
+      writeFileSync(destination, "#!/bin/bash\n");
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+    const homebrewPrefix = join(sandbox, "homebrew");
+    const context = makeContext(sandbox, {
+      env: { ...makeContext(sandbox).env, HOMEBREW_PREFIX: homebrewPrefix },
+    });
+
+    await adapters.homebrew.apply({ id: "homebrew" }, { ...context, log: () => {} });
+
+    expect(download).toHaveBeenCalledWith(
+      "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
+      expect.any(String),
+      expect.any(Object)
+    );
+    expect(calls[0].command).toBe("/bin/bash");
+    expect(calls[0].args[0]).toMatch(/install\.sh$/);
+    expect(calls[0].env.NONINTERACTIVE).toBe("1");
+    expect(calls.some((call) => call.command === "brew")).toBe(false);
+  });
+
+  test("installs the named apps from their official macOS disk images", async () => {
+    const downloads = [];
+    let mountedApp = "";
+    const download = vi.fn(async (url, destination) => {
+      downloads.push(url);
+      writeFileSync(destination, "disk image");
+    });
+    const fetchJson = vi.fn(async (url) => {
+      if (url === "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json") {
+        return { latestVersion: "1.15.1" };
+      }
+      throw new Error(`Unexpected release lookup: ${url}`);
+    });
+    const runProcess = vi.fn(async (command, args) => {
+      if (command === "/usr/bin/sw_vers") {
+        return { code: 0, stdout: "26.0\n", stderr: "" };
+      }
+      if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
+        mkdirSync(join(args[args.indexOf("-mountpoint") + 1], mountedApp), { recursive: true });
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson });
+    const context = makeContext(sandbox);
+
+    for (const [id, app, url] of [
+      [
+        "chrome-app",
+        "Google Chrome.app",
+        "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
+      ],
+      [
+        "obsidian-app",
+        "Obsidian.app",
+        "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/Obsidian-1.15.1.dmg",
+      ],
+      ["alfred-app", "Alfred 6.app", "https://cachefly.alfredapp.com/Alfred_6.0.3_3225.dmg"],
+      [
+        "raycast-app",
+        "Raycast.app",
+        "https://x.raycast-releases.com/download/web?platform=macos&architecture=arm64",
+      ],
+      ["iina-app", "IINA.app", "https://dl.iina.io/IINA.v1.5.1.dmg"],
+      ["keka-app", "Keka.app", "https://d.keka.io/"],
+    ]) {
+      mountedApp = app;
+      await adapters[id].apply({ id }, { ...context, log: () => {} });
+
+      expect(downloads.at(-1), id).toBe(url);
+      expect(existsSync(join(sandbox, "Applications", app)), id).toBe(true);
+      rmSync(join(sandbox, "Applications", app), { recursive: true, force: true });
+    }
+
+    expect(fetchJson).toHaveBeenCalledWith(
+      "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json",
+      expect.any(Object)
+    );
+  });
+
+  test("uses the official Raycast 1 universal build before macOS 26 and on Intel", async () => {
+    for (const [arch, version] of [
+      ["arm64", "15.6"],
+      ["x64", "15.6"],
+    ]) {
+      const downloads = [];
+      const download = vi.fn(async (url, destination) => {
+        downloads.push(url);
+        writeFileSync(destination, "disk image");
+      });
+      const runProcess = vi.fn(async (command, args) => {
+        if (command === "/usr/bin/sw_vers") {
+          return { code: 0, stdout: `${version}\n`, stderr: "" };
+        }
+        if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
+          mkdirSync(join(args[args.indexOf("-mountpoint") + 1], "Raycast.app"), {
+            recursive: true,
+          });
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      });
+      const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+      const context = { ...makeContext(sandbox), arch };
+
+      await adapters["raycast-app"].apply({ id: "raycast" }, { ...context, log: () => {} });
+
+      expect(downloads.at(-1), arch).toBe("https://releases.raycast.com/download");
+      expect(existsSync(join(sandbox, "Applications", "Raycast.app")), arch).toBe(true);
+      rmSync(join(sandbox, "Applications", "Raycast.app"), { recursive: true, force: true });
+    }
+  });
+
+  test("reuses an existing Raycast install before checking macOS compatibility", async () => {
+    const runProcess = vi.fn();
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+    mkdirSync(join(sandbox, "Applications", "Raycast.app"), { recursive: true });
+
+    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(runProcess).not.toHaveBeenCalled();
+  });
+
+  test("blocks Raycast when the Mac is older than the official macOS 13 minimum", async () => {
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(async (command) => ({
+        code: 0,
+        stdout: command === "/usr/bin/sw_vers" ? "12.7\n" : "",
+        stderr: "",
+      })),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+
+    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({
+      installed: false,
+      blocked: true,
+      blockReason: "Raycast requires macOS 13 or later",
+    });
+  });
+
+  test("blocks IINA only below its per-architecture macOS minimum", async () => {
+    for (const [arch, version, expected] of [
+      [
+        "arm64",
+        "11.7",
+        {
+          installed: false,
+          blocked: true,
+          blockReason: "IINA requires macOS 12 or later on Apple Silicon",
+        },
+      ],
+      ["arm64", "12.0", { installed: false }],
+      ["x64", "11.7", { installed: false }],
+    ]) {
+      const adapters = createSoftwareAdapters({
+        runProcess: vi.fn(async (command) => ({
+          code: 0,
+          stdout: command === "/usr/bin/sw_vers" ? `${version}\n` : "",
+          stderr: "",
+        })),
+        download: vi.fn(),
+        fetchJson: vi.fn(),
+      });
+      const context = { ...makeContext(sandbox), arch };
+
+      expect(await adapters["iina-app"].inspect({}, context), `${arch} ${version}`).toEqual(
+        expected
+      );
+    }
+  });
+
+  test("installs Mole with its official command and never runs cleanup", async () => {
+    const calls = [];
+    const download = vi.fn(async (url, destination) => {
+      writeFileSync(destination, "#!/bin/bash\n");
+    });
+    const runProcess = vi.fn(async (command, args) => {
+      calls.push({ command, args });
+      makeExecutable(join(sandbox, ".local", "bin", "mo"));
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
+    const context = makeContext(sandbox);
+
+    await adapters.mole.apply({ id: "mole" }, { ...context, log: () => {} });
+
+    expect(download).toHaveBeenCalledWith(
+      "https://raw.githubusercontent.com/tw93/mole/main/install.sh",
+      expect.any(String),
+      expect.any(Object)
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].command).toBe("/bin/bash");
+    expect(calls[0].args.slice(1)).toEqual(["--prefix", join(sandbox, ".local", "bin")]);
+    expect(calls.some((call) => call.command === "mo")).toBe(false);
+    expect(adapters.mole.inspect({}, context)).toEqual({ installed: true });
+  });
+
+  test("blocks manual entries instead of reporting fake success", async () => {
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(),
+      download: vi.fn(),
+      fetchJson: vi.fn(),
+    });
+
+    expect(adapters.manual.supported).toBe(false);
+    expect(adapters.manual.inspect()).toEqual({ installed: false });
+    await expect(adapters.manual.apply({ id: "bat", title: "bat" })).rejects.toThrow(/manual/);
+  });
+});

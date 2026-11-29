@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parse } from "yaml";
+import { CATALOG_PATH, SETUP_DIR } from "../constants.js";
+import { deepFreeze } from "./immutable.js";
+
+function asArray(value) {
+  return Array.isArray(value) ? [...value] : [];
+}
+
+function normalizeGroup(group, index) {
+  return {
+    id: group.id,
+    label: group.label ?? group.id,
+    description: group.description ?? "",
+    selectable: group.selectable !== false,
+    order: index,
+  };
+}
+
+function normalizeEntry(entry, index, platform) {
+  const resources = asArray(entry.resources).map((resource) => ({
+    source: resolve(SETUP_DIR, resource.from),
+    target: resource.to,
+  }));
+  const platforms = asArray(entry.platforms);
+  const targets = [
+    ...new Set([...asArray(entry.targets), ...resources.map((resource) => resource.target)]),
+  ];
+
+  return {
+    id: entry.id,
+    label: entry.label ?? entry.id,
+    description: entry.description ?? "",
+    group: entry.group,
+    source: entry.source,
+    installer: entry.installer ?? null,
+    kind: entry.kind ?? (entry.installer ? "software" : "config"),
+    dependsOn: asArray(entry.dependsOn),
+    conflicts: asArray(entry.conflicts),
+    platforms,
+    available: platforms.length === 0 || platforms.includes(platform),
+    selectable: entry.selectable !== false,
+    defaultOnFresh: entry.defaultOnFresh === true,
+    targets,
+    resources,
+    order: index,
+  };
+}
+
+/**
+ * Load the shipped catalog in declaration order.
+ *
+ * Entries are not reordered by dependencies. `available` is derived from the
+ * requested platform; a missing `platforms` list means every platform.
+ *
+ * @param {{ platform?: NodeJS.Platform, arch?: string }} [options]
+ */
+export function loadCatalog({ platform = process.platform, arch = process.arch } = {}) {
+  const document = parse(readFileSync(CATALOG_PATH, "utf8"));
+
+  if (!document || typeof document !== "object" || !Array.isArray(document.groups) || !Array.isArray(document.entries)) {
+    throw new Error(`Invalid suitup catalog: ${CATALOG_PATH}`);
+  }
+
+  return deepFreeze({
+    version: document.version ?? 1,
+    platform,
+    arch,
+    groups: document.groups.map(normalizeGroup),
+    entries: document.entries.map((entry, index) => normalizeEntry(entry, index, platform)),
+  });
+}

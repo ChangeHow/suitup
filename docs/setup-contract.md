@@ -1,0 +1,164 @@
+# Setup contract
+
+This document is the seam between setup waves. The catalog describes choices, the plan describes one resolved review, and the engine reports task events. Review, execution, and TTY output must all consume the same resolved plan.
+
+## Layout
+
+```text
+setup/
+├── catalog.yaml
+└── dotfiles/
+    ├── commitizen/
+    ├── ghostty/
+    └── zsh/
+src/setup/
+├── catalog.js
+├── plan.js
+├── events.js
+├── rebuild.js
+├── index.js
+├── shared/
+│   ├── text.js
+│   ├── theme.js
+│   └── terminal.js
+└── stages/
+    ├── session.js
+    ├── session-view.js
+    ├── options/
+    ├── review/
+    ├── install/
+    └── accounts/
+```
+
+Resource `from` paths in `catalog.yaml` are relative to `setup/`. `loadCatalog` resolves them from the module location, so starting Suitup from another working directory does not change the result. `to` paths are installed home paths.
+
+## `loadCatalog({ platform, arch }?)`
+
+Returns a frozen catalog in declaration order:
+
+```js
+{
+  version: 1,
+  platform: "darwin",
+  arch: "arm64",
+  groups: [
+    { id, label, description, selectable, order }
+  ],
+  entries: [
+    {
+      id, label, description, group, source,
+      installer,          // opaque installer key, or null
+      kind,               // "software" | "config"
+      dependsOn,          // IDs
+      conflicts,          // IDs
+      platforms,          // empty means every platform
+      available,          // derived from platform
+      selectable,         // false for hidden bundle dependencies
+      defaultOnFresh,     // precheck on first run or explicit reselect only
+      targets,            // installed paths
+      resources,          // [{ source: absolute, target: home path }]
+      order
+    }
+  ]
+}
+```
+
+`available` is derived, but unavailable entries stay in the list so the plan can report them instead of silently dropping a saved selection. `selectable: false` hides a bundle dependency from the checkbox list while still letting `dependsOn` include it as an implied plan row (for example, an app installed only through its visible paired choice). `defaultOnFresh` is a UI hint only; `createPlan` never adds defaults. A group with `selectable: false` is a visual header, not a dependency. `source` is a short provenance label (`official`, `homebrew`, `git`, `npm`, `dotfile`); `installer` is an opaque key, never a command string.
+
+## `createPlan(catalog, selectedIds, { inspect, rebuild })`
+
+`selectedIds` is the exact explicit selection, including an empty array. The returned `selectedIds` preserves it exactly; rows add implied dependencies but never change that list. Duplicate IDs are preserved in `selectedIds` and collapse in rows.
+
+```js
+{
+  selectedIds: ["aliases"],
+  rows: [
+    {
+      id,
+      title,
+      group,
+      dependencies,
+      selected,           // explicitly selected
+      implied,            // included only because another entry needs it
+      installer,
+      kind,
+      decision: {
+        action,           // "install" | "configure" | "reuse" | "skip"
+        reason,
+        targets
+      }
+    }
+  ],
+  blockers: [
+    { kind, ids, message }
+  ],
+  canApply: true          // true exactly when blockers is empty
+}
+```
+
+Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The plan is pure except for `inspect(entry, { catalog, selected })`, which must only read system state and returns `{ installed?, configured? }`.
+
+`rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its file were absent and is not inspected, because the current state will not exist when the engine runs. A row that owns none keeps its inspected decision. Without `rebuild`, inspection is unchanged.
+
+Stable actions:
+
+- `install`: software is not installed.
+- `configure`: config is not configured.
+- `reuse`: the inspected state is already present.
+- `skip`: the row is blocked or intentionally unavailable and must not run.
+
+Stable reasons:
+
+- `not-installed`, `not-configured`
+- `already-installed`, `already-configured`
+- `rebuild`: Clean & Install removes a file this row owns before the plan runs (`install` for software, `configure` for config)
+- `unsupported-platform`, `missing-dependency`, `conflict`, `cycle`, `dependency-blocked`
+- `manual-install`: the catalog entry has no verified automatic installer
+
+Stable blocker kinds: `missing`, `conflict`, `cycle`, `unsupported-platform`. Blockers are reported, never resolved implicitly. No row with a blocker action `skip` may be executed. Conflicts are evaluated across the explicit and implied rows in this plan; conflicts with already-installed software remain an installer concern.
+
+Manual-only entries remain visible in the resolved rows as `skip` / `manual-install` without adding a plan blocker, so unrelated selected software still runs. A row that depends on a manual-only entry is `skip` / `dependency-blocked`. Review must never show `install` for a manual-only entry.
+
+## Engine events
+
+The engine consumes plan row order and emits immutable records:
+
+```js
+{ type: "status", taskId, status, ...details }
+{ type: "log", taskId, stream, text }
+```
+
+`status` is one of `pending`, `running`, `succeeded`, `failed`, `skipped`. `stream` is `stdout` or `stderr`. Use `createStatusEvent` and `createLogEvent` so the record is frozen.
+
+A failed task blocks only its dependents. Shared-directory writes are serialized; unrelated tasks may run in parallel (the scheduler itself belongs to the engine wave).
+
+## Terminal requirement
+
+The public `suitup setup` and `suitup ghostty-theme` commands require a usable controlling terminal: stdin and stdout must be TTYs, and `/dev/tty` must be openable read/write. When no interactive terminal is available, the CLI exits `2` before writing setup state or user configuration. There is no public non-TTY or JSONL mode; the engine events above are an internal UI contract. Scripted callers use `createPlan` and the engine API directly, not the CLI.
+
+The interactive setup session uses one alternate-screen Ink viewport. Its header is fixed and read-only: `Setup options`, `Review configuration`, `Installing`. Re-entry, selection, and the Clean & Install confirmation are bodies of the first stage; review and install replace them, so only the current body is visible. The header highlights the current stage and there is no navigation to an earlier stage. Review Escape cancels the run and writes nothing; a blocked plan exits explicitly instead of returning to the picker.
+
+Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
+
+## Accounts & access
+
+After a successful install or reuse, an optional `Accounts & access` stage appears only when a selected capability has a relevant follow-up. It reads global `user.name` / `user.email` through `git` in the authorized home, reports whether `gh auth status` is authenticated, and may list the names of existing `~/.ssh/*.pub` files. It never creates SSH keys, grants macOS permissions, launches Shuttle, or writes configuration merely by being opened.
+
+Filling missing Git identity fields and starting `gh auth login --hostname github.com --web --skip-ssh-key` are explicit per-entry actions. Ink suspends the terminal before the official foreground `gh` command, and auth is reported complete only after a fresh `gh auth status` succeeds. Skipping or cancelling the stage leaves the installation result and exit code unchanged; a failure in this optional stage never turns a successful install into a failed run.
+
+## Clean & Install
+
+Clean & Install is a separate, explicit rebuild proposal, not an install choice:
+
+```js
+{
+  kind: "clean-install",
+  backup: { directory, files: [target...] },
+  rebuild: [{ source, target, mode: "replace" | "merge" }],
+  restore: { directory, files: [target...] }
+}
+```
+
+`createRebuildPlan({ files, backupDirectory })` requires an explicit non-empty file list. The caller detects managed files, shows this proposal on the confirmation page, verifies the backup, and only then rebuilds. A cancelled or failed backup leaves the original files untouched. Personal aliases, environment files, secrets, private Ghostty config, and files without ownership evidence never enter this list.
+
+The reviewed `backup.files` list is what the plan is resolved against (`createPlan`'s `rebuild`), what is removed, and what the engine rewrites, so review, execution, and output consume one plan and nothing is re-planned after the removal. A removed file whose row is not selected stays removed. A restore that fails is reported with the backup location instead of a restore note.

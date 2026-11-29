@@ -6,43 +6,26 @@
 </p>
 
 <p align="center">
-    <a href="README.zh-CN.md">简体中文</a> | English
+    <a href="README.zh-CN.md">简体中文</a> | English · <a href="docs/apps.md">App guide</a>
 </p>
 
 Named after Barney's catchphrase from [How I Met Your Mother](https://www.themoviedb.org/tv/1100-how-i-met-your-mother).
 
 ## Features
 
-- Interactive TUI powered by [@clack/prompts](https://github.com/bombshell-dev/clack)
-- Suitup is zsh-only; run all suitup commands from a zsh session
-- Modular step selection — install only what you need
-- **Append mode** — add recommended configs to an existing `.zshrc` without replacing it
-- **Diff preview updates** — reruns show safe suitup config additions before applying them
-- **Migrate PATH mode** — move PATH/tool bootstrap lines out of `.zshrc` into `~/.config/zsh/core/paths.zsh`
-- **Verify mode** — check your installation integrity
-- **Clean mode** — remove suitup config files
-- `--help` output for quick command discovery
-- Backs up existing zsh startup files to `~/.config/zsh/backups/` before changing shell startup config
-- Keeps personal aliases in `~/.config/zsh/local/aliases.zsh`, outside suitup-managed updates and clean/reset removal
-- Powerlevel10k is optional; recommended because its async git status stays responsive in large repositories
+- Interactive terminal UI for choosing shell, terminal, app, and developer-tool components
+- Two public commands: `suitup setup` and `suitup ghostty-theme`
+- One review screen for the exact resolved plan; nothing installs before you confirm
+- Explicit choices are saved exactly (including an empty selection) and reused on later runs
+- Clean & Install backs up and verifies Suitup-owned files, rebuilds the ones whose rows are selected, and restores the backup if the rebuild or install fails or is interrupted
+- Personal aliases, machine overrides, secrets, and unrelated files never enter a rebuild
+- Optional Ghostty configuration and an independent theme preset; Suitup never overwrites an existing Ghostty config or launches the GUI
+- Powerlevel10k setup offers Now/Later after install instead of interrupting the flow
+- An optional `Accounts & access` stage after a successful install fills in missing Git identity fields, starts the official GitHub CLI sign-in, counts existing SSH public key files read-only, and shows the manual steps for Shuttle permissions; it does not check whether macOS permissions are granted, and nothing is signed in or granted without an explicit action
+- Curl bootstrap uses an existing Node.js 22+ or a pinned, checksum-verified private Node.js runtime; no Homebrew, fnm, Nix, or sudo required for bootstrap
 - Idempotent — safe to run multiple times
-- No private/company-specific content — clean, generic configs
 
-## Usage First
-
-### Recommended preflight
-
-Suitup can bootstrap Zsh and Homebrew for you, but the most reliable path is to start after both are already working.
-
-- Recommended: install Zsh first, switch into a Zsh session, then run suitup
-- Recommended: install Homebrew first so later package/tool steps run in a known-good environment
-- Optional: if you skip either one, keep the `Bootstrap` step selected and let suitup set them up for you
-- If your setup stopped halfway, run `node src/cli.js append` to add missing blocks, re-install missing tools tied to those blocks, or switch the prompt preset without replacing your whole `.zshrc`
-- When suitup detects existing suitup-managed config or already-installed frontend prerequisites, setup now deselects those completed steps by default so reruns stay focused
-
-### Install and run
-
-When you run suitup locally from the repo, use a zsh session. The curl installer can bootstrap missing prerequisites for you on a fresh machine.
+## Install and run
 
 ### Quick install via curl
 
@@ -50,230 +33,194 @@ When you run suitup locally from the repo, use a zsh session. The curl installer
 curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash
 ```
 
-The installer bootstraps missing `zsh` and Node.js/npm when possible, downloads a temporary copy of the repo, runs `npm ci`, then asks whether you want interactive `setup` or non-interactive `init`. Package installation commands themselves run without extra confirmation prompts. On Linux, Node.js bootstrap now uses the official Node.js 20.x binary tarball so it is not tied to a specific distro repository.
+The bootstrap:
 
-You can also pass a command directly to skip the prompt:
+- requires an interactive terminal before downloading anything
+- reuses a compatible `node` (22+) and `npm` on `PATH`, or, after a yes/no prompt, installs the pinned official Node.js LTS (`26.13.1`, SHA-256 verified) under `~/.local/share/suitup/runtime/`; declining exits with status `2` and changes nothing
+- installs the Suitup app with production dependencies under `~/.local/share/suitup/app/`
+- writes a durable launcher at `~/.local/bin/suitup` with absolute node and app paths
+- uses staged atomic publication, refuses to overwrite a `~/.local/bin/suitup` it does not own, and removes failed staging directories
+- keeps npm cache and config inside `~/.local/share/suitup/npm/` so personal npm credentials are not read
+- never installs Homebrew, fnm, Nix, never uses sudo, and never edits shell startup files or `PATH`
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- init
-```
-
-`init` is a non-interactive initialization path. The command passes the recommended-defaults option to the setup engine, which selects the recommended steps and content without asking questions:
-
-- bootstrap package manager + zsh when needed
-- install the layered zsh config
-- install zinit + Powerlevel10k preset
-- install recommended CLI tools and frontend tooling
-- install recommended GUI apps on macOS
-- write shared aliases
-- leave Powerlevel10k personalization to a later manual `p10k configure` run
-
-You can also pass any other command:
+Pass `help` instead of `setup` to print bootstrap usage. `ghostty-theme` is also accepted:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- clean
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- ghostty-theme
 ```
 
-If you want append mode directly:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- append
-```
+If `~/.local/bin` is not on your `PATH`, the bootstrap prints a note; it does not edit your shell files for you.
 
 ### Clone locally
 
 ```bash
 git clone https://github.com/ChangeHow/suitup.git
 cd suitup
-npm install
-node src/cli.js
+npm ci
+node src/cli.js setup
 ```
 
-### Commands
+## Commands
 
 | Command | Description |
 |---------|-------------|
-| `node src/cli.js init` | Non-interactive initialization with recommended defaults |
-| `node src/cli.js` | Full interactive setup (default) |
-| `node src/cli.js setup` | Same as above |
-| `node src/cli.js append` | Append configs to existing `.zshrc` |
-| `node src/cli.js migrate-paths` | Migrate PATH-related lines from `.zshrc` to `~/.config/zsh/core/paths.zsh` |
-| `node src/cli.js verify` | Verify installation integrity |
-| `node src/cli.js clean` | Remove suitup config files |
-| `node src/cli.js --help` | Show available commands |
+| `suitup` | Same as `suitup setup` |
+| `suitup setup` | Choose components, review the resolved plan, then install |
+| `suitup ghostty-theme` | Write the Suitup Ghostty theme preset only |
+| `suitup help` / `suitup --help` | Show usage without installing anything |
 
-### What each mode does
+Only `setup` and `ghostty-theme` are public. Removed commands such as `init`, `append`, `verify`, `clean`, and `migrate-paths` are rejected with exit status `2`.
 
-### Setup (default)
+Both public commands require a controlling terminal that can be read and written. Without one, Suitup exits `2` before writing setup state or user configuration. There is no public non-interactive or JSONL mode.
 
-Interactive step-by-step setup with selectable steps:
+Exit status: cancelling selection or review is `0`, an interrupted install is `130`, a run with failed tasks is `1`, and blockers, unknown commands, or a missing TTY are `2`.
 
-1. **Zsh Config** — creates `~/.config/zsh/` with layered config architecture
-2. **Bootstrap** — package manager + Zsh
-3. **Plugin Manager** — zinit (recommended) or skip for native zsh only
-4. **Prompt Preset** — Powerlevel10k (recommended) or a basic zsh prompt
-5. **CLI Tools** — bat, eza, fzf, fd, zoxide, atuin, ripgrep...
-6. **GUI Apps** — optional Ghostty, Raycast, VS Code, fonts...
-7. **Frontend Tools** — choose fnm, Node.js via fnm, pnpm, Bun, git-cz
-8. **Shell Aliases** — git, eza, fzf shortcuts
-9. **SSH Key** — generate GitHub SSH key
-10. **Vim Config** — basic vim setup
-11. **Dock Cleanup** — clean macOS Dock
+## Setup
 
-Before suitup updates shell startup config, it backs up existing zsh startup files such as `.zshrc`, `.zprofile`, `.zshenv`, and `.zlogin` to `~/.config/zsh/backups/`.
+Setup shows the catalog choices, resolves them into one plan, and shows that exact plan for review before executing it.
 
-When rerunning setup against suitup-managed zsh files, suitup line-merges new shipped additions, renders a unified diff preview, and asks for confirmation before writing. Existing user-added lines are preserved. Files that are not marked as suitup-managed are skipped with a reason because suitup cannot safely distinguish shipped config from user-owned config.
+Setup runs in one alternate-screen Ink viewport with the fixed stage labels `Setup options`, `Review configuration`, and `Installing`. Only the current stage is accented; each stage replaces the body, and there is no path back to an earlier stage. Re-entry, selection, and the Clean & Install confirmation are bodies of the first stage; review and install replace them. On `Review configuration`, Esc cancels without writing. A blocked plan exits with its blocker summary and status `2` instead of reopening selection. The terminal is restored before the final summary is printed, so only that run's summary is left on screen. When the optional `Accounts & access` stage applies, the header gains that fourth label while the stage is shown. That stage and the Powerlevel10k question both come before the final summary. A successful run prints the Suitup brand figure, generated from the repository's `suitup.mini.png`, beside the summary when the terminal is wide enough and above it otherwise, as ASCII when the terminal has no color, and then exits without waiting for another key; an interrupted or failed run prints plain diagnostics only. The colored figure has been verified natively in Terminal.app only; the inline-image output for Ghostty and Kitty has been checked for the bytes it sends, not in those terminals.
 
-Prompt/theme files are excluded from line-merging because they often contain generated or user-tuned state that cannot be reliably reconciled.
+When no Suitup-managed files exist yet, the first stage opens the selection list directly. When they do exist, it opens with the re-entry menu instead: Previous selections goes straight to review with the saved selection, Reselect opens the list with that selection checked, and Clean & Install… opens the confirmation described below.
 
-If you choose Powerlevel10k, suitup keeps prompt loading non-interactive during setup. When `~/.p10k.zsh` is missing, it falls back to a basic prompt until you run `p10k configure` yourself.
+| Screen | Keys |
+|--------|------|
+| Re-entry menu | `↑`/`↓` move, `enter` select, `ctrl-c` cancel |
+| Selection list | `↑`/`↓` move, `space` toggle, `enter` continue, `ctrl-c` cancel |
+| Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
+| `Review configuration` | `↑`/`↓` move, `d` open or close the focused row's target list (`tab`/`shift+tab` page it), `enter` apply, `esc` or `ctrl-c` cancel |
+| `Installing` | `tab`/`shift+tab` switch the log pane between running tasks, `ctrl-c` cancel |
+| `Accounts & access` | `↑`/`↓` move, `s` skip an item, `f` or `esc`/`ctrl-c` finish; `enter edit` on a Git identity item and `enter sign in` on a GitHub CLI item that is not signed in — items that are done, read-only, or manual show no `enter` hint. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-On Linux, suitup disables zsh spelling correction by default to avoid disruptive IME-related corrections while typing commands.
+`Review configuration` groups the resolved rows by action — Configuration, Install, Reuse, and Skipped — in two wrapping columns: the title takes 40% of the width and the description 60%. Configuration rows show their first target path and skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
 
-Bootstrap details:
+### Screens
 
-- macOS: install Homebrew or skip package manager setup
-- Linux: choose `apt-get`, `dnf`, `yum`, `brew`, or skip for package-manager-driven steps such as installing `zsh`
-- Linux: if you choose Homebrew and it is not installed yet, suitup installs Homebrew first and then asks you to rerun setup before the remaining brew-based steps
-- Linux: when Node.js 20+ is missing, the curl installer can bootstrap it from the official Node.js 20.x Linux archive into `~/.local/share/suitup/node/` and use it only for the installer session
-- The Linux bootstrap Node runtime is now kept isolated for the installer itself so it does not shadow a later fnm-managed Node.js install
-- If Homebrew is already installed in a non-default location, suitup now tries common shellenv paths automatically during Zsh startup
-- Suitup now also writes a minimal `~/.zshenv` so non-interactive shells can still load shared env vars and PATH setup
-- When fnm installs Node.js, suitup keeps both the `fnm` binary and the installed default Node version on PATH so `fnm`, `node`, `npm`, and globally installed CLIs resolve correctly in both interactive and non-interactive shells
-- Frontend tool installs use a user-local npm prefix under `~/.local/` so `pnpm` and `git-cz` do not require sudo or writes to system npm directories
-- Suitup installs Bun with its official installer and exposes `~/.bun/bin` through the managed PATH configuration
+All screens come from the real CLI running in Terminal.app at 100×30, the last one at 100×32. Every run used an isolated test home with offline stand-ins for the installers: nothing was installed for real, and no browser login or authorization took place. They were captured in several separate sandbox runs. The window title bar is cropped away.
 
-### Append
+![Setup options stage with the re-entry menu: Previous selections, Reselect, and Clean & Install](docs/images/setup-reentry.webp)
 
-For users who already have a `.zshrc` and want to cherry-pick suitup configs:
+The first stage on a later run, with Previous selections focused.
 
-```bash
-node src/cli.js append
-```
+![Selection list in the Setup options stage, scrolled to the Apps group](docs/images/setup-selection.webp)
 
-Uses idempotent marker blocks (`# >>> suitup/... >>>`) to safely append selected configs and re-run related installers when required tools are missing:
+The selection list, scrolled to the Apps group, in a separate sandbox run. The checked boxes are that run's test selection only: AltTab is checked here although it is opt-in, and IINA and Keka are unchecked. The footer shows the keys and the number of selected items.
 
-- Suitup aliases
-- User aliases (`edit-user-alias` opens `~/.config/zsh/local/aliases.zsh`)
-- Zinit plugins
-- Powerlevel10k prompt or basic prompt preset (replaces `~/.config/zsh/shared/prompt.zsh`)
-- Tool initialization (atuin, fzf, zoxide, fnm)
-- Zsh options (history, completion)
-- Environment variables
-- Startup performance monitor
-- FZF configuration
+![Review configuration stage: rows grouped as Configuration, Install, and Reuse in two columns](docs/images/setup-review.webp)
 
-The startup timing table is shown only when startup takes at least `100ms`. Set `SUITUP_STARTUP_REPORT_THRESHOLD_MS=0` to always show it.
+`Review configuration` for six choices resolved into eight tasks. Configuration rows show their first target path, which for AltTab is the supplied preference file; the AltTab row under Reuse is the hidden app dependency that choice implies. The line under the groups lists the focused row's files; `d` opens the full list.
 
-For suitup-managed shared config files such as aliases and zinit plugins, append mode also previews safe line additions before applying them. Prompt/theme files are not line-merged because they often contain generated or user-tuned state that cannot be reliably reconciled.
+![Installing stage: task rows with their state, a tab per running task, and the selected task's log](docs/images/setup-installing.webp)
 
-### Verify
+`Installing`, captured in an earlier run than the other screens. Two tasks are done and two installers run at the same time, so the log pane has a tab for each. The installers are offline stand-ins (`[git-double]`, `[fnm-double]`), and the log lines come from them.
 
-```bash
-node src/cli.js verify
-```
+![Accounts & access stage: Git identity and GitHub CLI need attention, SSH keys are read-only, Shuttle permissions are manual](docs/images/setup-accounts.webp)
 
-Checks config files (including `~/.zshenv`), CLI tool availability, and zsh syntax validity.
+The optional fourth stage, captured in a different sandbox run than the review screen. With Git identity focused, the footer shows `enter edit`; a GitHub CLI item that is not signed in shows `enter sign in`, and items with no action show no `enter` hint. No Git identity value was entered, `gh` is a stand-in that reports it is not signed in, and the SSH row only counts public key files. The Shuttle row is a reminder to grant permissions yourself; Suitup does not check whether they are already granted.
 
-### Migrate PATH entries
+![Successful run after the viewport closed: the Suitup brand figure on the left, the summary on the right, then the test driver's exit line](docs/images/setup-completed.webp)
 
-For users whose existing `.zshrc` has accumulated `PATH=...`, `brew shellenv`, `cargo/env`, `fnm env`, `NVM_DIR`, `PNPM_HOME`, and similar tool bootstrap lines:
+A successful run in Terminal.app at 100×32, captured in a separate batch and not the same run as the screens above. Suitup restores the terminal, prints the brand figure beside the summary — a divider line separates the `Suitup: setup complete.` title from the task counts, and long lines wrap — and exits without waiting for a key; on a narrower terminal the figure comes above the summary. The `[CLI exit 0 · 100 columns × 32 rows]` line is written by the capture's test driver after the Suitup process exited on its own; it is neither a command nor a prompt. The `Accounts & access:` line reports follow-up status only.
 
-```bash
-node src/cli.js migrate-paths
-```
+- Defaults are prechecked only on a first run. A saved selection is reused exactly, including an empty list.
+- Dependencies are shown as implied rows but are never added to the saved explicit selection.
+- Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
+- An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
+- Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
+- Package installers stay non-interactive once the plan is confirmed.
+- Existing installed packages are reused, not upgraded or uninstalled silently.
 
-This command:
+**What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.
 
-- extracts detected PATH-related lines from `.zshrc`
-- appends them to `~/.config/zsh/core/paths.zsh`
-- creates a backup in `~/.config/zsh/backups/`
-- runs a post-migration Zsh syntax check
-- rolls back automatically if validation fails
+Suitup writes a shell startup file only when the target is absent or already carries its ownership marker. Startup and shared files that support line merging receive additive shipped lines while user lines are preserved. Files Suitup does not own are never overwritten; setup reports them and explains how to adopt the shipped file manually. Generated prompt, plugin-manager, and personal `local/` files are never line-merged.
 
-### Clean
+### Clean & Install
 
-```bash
-node src/cli.js clean
-```
+When Suitup-managed files already exist, the first stage opens with the re-entry menu: Previous selections, Reselect, and Clean & Install….
 
-Attempts a safe uninstall of suitup-managed config:
+Clean & Install… first shows a confirmation listing the files it will back up and remove; Cancel returns to the re-entry menu. After you confirm, the selection list is titled `Suitup · Clean & Install` and asks what Suitup should install after the rebuild.
 
-- restores the latest non-suitup backup of `~/.zshrc` / `~/.zshenv` when available
-- removes suitup-generated `~/.config/zsh/` files when they still match shipped templates
-- strips `# >>> suitup/... >>>` blocks from an existing `~/.zshrc` if you used `append`
-- preserves user-modified files instead of deleting them blindly
-- preserves `~/.config/zsh/local/aliases.zsh`
+Clean & Install:
 
-### Help
+1. lists the exact recognized Suitup-owned files that will be backed up and removed
+2. copies them to `~/.local/state/suitup/backups/<timestamp>/`
+3. verifies every backup copy before removing anything
+4. removes only those files, then runs the confirmed plan
+5. restores the verified backup if the rebuild or install fails or is interrupted, before printing the summary
 
-```bash
-node src/cli.js --help
-```
+The review groups a selected row that owns a removed file under Configuration instead of Reuse; a removed file whose row is not selected stays removed.
 
-Prints the command list and available options.
+It never rebuilds `~/.config/zsh/local/` personal files, `~/.p10k.zsh`, secrets, or unrelated configuration, and it never uninstalls packages.
 
-## What suitup installs
+### Powerlevel10k
 
-### CLI tools
+If Powerlevel10k was selected and the run succeeded, Suitup asks Now or Later before the final summary, when `~/.p10k.zsh` does not exist. Now runs the real `p10k configure` wizard inside zsh. Later keeps the installed prompt and leaves `~/.p10k.zsh` for you to create. Existing personal `~/.p10k.zsh` files are always respected.
 
-| Tool | Replaces | Description |
-|------|----------|-------------|
-| [bat](https://github.com/sharkdp/bat) | `cat` | Syntax-highlighted file viewer |
-| [eza](https://github.com/eza-community/eza) | `ls` | Modern file listing |
-| [fzf](https://github.com/junegunn/fzf) | — | Fuzzy finder |
-| [fd](https://github.com/sharkdp/fd) | `find` | Fast file search |
-| [atuin](https://github.com/atuinsh/atuin) | `ctrl-r` | Shell history search |
-| [zoxide](https://github.com/ajeetdsouza/zoxide) | `cd` | Smart directory jumping |
-| [ripgrep](https://github.com/BurntSushi/ripgrep) | `grep` | Fast content search |
+### Accounts & access
 
-### Zsh plugins
+After a successful install or reuse, Suitup checks whether a selected choice has a relevant follow-up. Only then does a fourth stage, `Accounts & access`, open; otherwise the run ends with the summary. The stage is optional: skipping, cancelling, or failing it never changes the install result or the exit code.
 
-- [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)
-- [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting)
-- [powerlevel10k](https://github.com/romkatv/powerlevel10k) theme (optional, pairs well with zinit)
+| Item | Appears when | What Suitup does |
+|------|--------------|------------------|
+| Git identity | Commitizen, git-cz, or GitHub CLI is selected and the global `user.name` or `user.email` is missing | `enter edit` opens an editor for the missing fields only. Existing values are never shown or overwritten, and nothing is written until you save |
+| GitHub CLI | GitHub CLI was selected and installed or reused | Reports whether `gh` is signed in. `enter sign in` runs the official `gh auth login --hostname github.com --web --skip-ssh-key` in the foreground and checks `gh auth status` afterwards |
+| SSH keys | With the GitHub CLI item | Counts the `*.pub` files in `~/.ssh`, read-only. It never reads, creates, or uploads keys |
+| Shuttle permissions | Shuttle was selected and installed or reused | Shows a reminder to grant Accessibility and Screen Recording to Shuttle and to run `shuttle mcp` yourself. Suitup grants nothing, launches nothing, and does not check whether those permissions are already granted. Pressing `enter` here only repeats the reminder; it never opens System Settings or a browser |
 
-### GUI apps
-
-Optionally selectable during setup: Ghostty, Raycast, VS Code, Itsycal, Monaspace font, and more. When Ghostty is selected, suitup asks whether to initialize it with a reusable preset. Existing `~/.config/ghostty` settings are backed up before the preset is applied.
-
-### Frontend toolchain
-
-- [fnm](https://github.com/Schniz/fnm) — Fast Node Manager
-- [pnpm](https://pnpm.io/) — Fast, disk-efficient package manager
-- [git-cz](https://github.com/streamich/git-cz) — Conventional commits CLI
+The summary then adds an `Accounts & access:` line naming the items that still need attention, were skipped, or are a manual follow-up.
 
 ## Installed file layout
 
-After setup, your shell config looks like:
+```text
+~/.local/bin/suitup                    # Durable launcher (curl bootstrap)
+~/.local/bin/<command>                 # Commands from selected tools, e.g. fnm, bun, pnpm, gh, shuttle, cz, git-cz, code
+~/.local/share/suitup/
+  app/v<version>/                      # Installed app with production dependencies
+  runtime/node-v26.13.1-<os>-<arch>/   # Private Node.js (only when no compatible node was found)
+  npm/                                 # Private npm cache and config
+~/.local/state/suitup/
+  state.json                           # Last accepted explicit selection
+  backups/<timestamp>/                 # Verified Clean & Install backups
 
-```
-~/.zshrc                          # Thin orchestrator
-~/.zshenv                         # Minimal env for non-interactive shells
+~/.zshrc                               # Thin orchestrator
+~/.zprofile                            # Login-shell environment
+~/.zshenv                              # Minimal env for non-interactive shells
+~/.p10k.zsh                            # Powerlevel10k theme; created by `p10k configure`, never by Suitup
+~/.gitconfig                           # Global Git identity; Suitup fills only missing user.name / user.email when you save them
+~/.czrc                                # git-cz configuration (when selected)
 ~/.config/zsh/
   core/
-    perf.zsh                      # Startup timing
-    env.zsh                       # Environment variables
-    paths.zsh                     # PATH + tool bootstrap entries
-    options.zsh                   # Zsh shell options
+    perf.zsh                           # Startup timing
+    env.zsh                            # Environment variables
+    paths.zsh                          # PATH + tool bootstrap entries
+    options.zsh                        # Zsh shell options
   shared/
-    tools.zsh                     # Tool init orchestrator
-    tools/
-      _loader.zsh                 # _load_tool_config() + version-based cache
-      fzf.zsh                     # FZF env, init, Ctrl-T widget
-      runtime.zsh                 # zoxide + fnm
-      atuin.zsh                   # Atuin history (owns Ctrl-R)
-      bun.zsh                     # Bun async completion
-    plugins.zsh                   # zinit plugin declarations
-    highlighting.zsh              # zsh-syntax-highlighting styles
-    aliases.zsh                   # Shared aliases
-    completion.zsh                # Native completion setup
-    prompt.zsh                    # Prompt/theme (p10k)
+    tools.zsh                          # Tool init orchestrator
+    tools/                             # fzf, runtime, atuin, bun, and loader modules
+    plugins.zsh                        # Plugin declarations
+    plugin-manager.zsh                 # Selected plugin manager
+    omz.zsh                            # Oh My Zsh settings (when selected)
+    plugins-standalone.zsh             # Standalone plugins (when selected)
+    syntax-highlighting.zsh            # Standalone highlighting (when selected)
+    highlighting.zsh                   # Syntax highlighting styles
+    aliases.zsh                        # Shared aliases
+    completion.zsh                     # Native completion setup
+    prompt.zsh                         # Prompt/theme loading
   local/
-    machine.zsh                   # Machine-specific overrides
-    aliases.zsh                   # User aliases, preserved across updates/reset
-    config.vim                    # Vim config
-    secrets.zsh                   # API keys (create manually, gitignored)
+    machine.zsh                        # Machine-specific overrides
+    aliases.zsh                        # User aliases, preserved across updates
+    secrets.zsh                        # API keys (create manually)
+
+~/.config/ghostty/
+  config                               # Suitup modular entrypoint (when selected)
+  conf.d/                              # Behavior, appearance, window, keybindings
+  themes/suitup                        # Theme preset written by ghostty-theme
+
+~/Applications/Loomhand/
+  Shuttle.app                          # Shuttle (when selected and absent)
+
+~/Library/Preferences/
+  com.lwouis.alt-tab-macos.plist       # AltTab preferences (when selected and absent)
 ```
 
 ## Testing
@@ -283,17 +230,23 @@ npm test           # Run all tests
 npm run test:watch # Watch mode
 ```
 
-Tests run in sandboxed temp directories.
+Tests use sandboxed temporary homes. Bootstrap tests isolate `HOME`, `TMPDIR`, and npm paths, and use local fake `curl`/Node/npm plus a PTY driver; they do not reach the network or install real software.
 
 Implementation details and architecture notes live in `AGENTS.md`.
 
+## Supported platforms
+
+- macOS on Apple Silicon: primary tested platform
+- macOS on Intel: supported by the same code path, not claimed as tested
+- Linux: local CLI usage is possible with Node.js 22+ and zsh already installed; the curl bootstrap does not install zsh or a package manager, and Linux is not claimed as tested
+
+The curl bootstrap supports `darwin-arm64`, `darwin-x64`, `linux-x64`, and `linux-arm64`. Other architectures are rejected before download.
+
 ## Requirements
 
-- macOS (full support, tested on Sonoma+)
-- Linux (bootstrap package-manager selection supported; most install steps still target Homebrew ecosystem)
-- Node.js >= 18 for local repo usage; the curl installer bootstraps it when possible
-- Zsh for local repo usage; the curl installer bootstraps it when possible
-- Run suitup from a zsh session (`echo $SHELL` should end with `zsh`)
+- Node.js 22 or later for local repo usage; the curl bootstrap installs the pinned Node.js LTS when needed
+- zsh for the generated shell configuration
+- An interactive terminal for `setup` and `ghostty-theme`
 
 ## License
 

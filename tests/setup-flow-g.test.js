@@ -1,0 +1,717 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ZSH_DOTFILES_DIR } from "../src/constants.js";
+import { managedZshFiles, zshAdapters } from "../setup/dotfiles/zsh/init.js";
+import { loadCatalog } from "../src/setup/catalog.js";
+import { createEngine } from "../src/setup/engine.js";
+import { statePath } from "../src/setup/state.js";
+import { runSetupFlow } from "../src/setup-flow.js";
+import { brandArtLines } from "../src/setup/shared/brand-art.js";
+import * as realUi from "../src/setup/stages/session.js";
+
+const sandboxes = [];
+const [firstArtLine] = brandArtLines();
+
+/**
+ * Emulate the UI seam: accept one selection, resolve the plan the flow would
+ * review, persist only after apply, then run that exact plan.
+ */
+function makeUi({
+  selection = null,
+  action = "apply",
+  summary = null,
+  accounts = null,
+  confirm = false,
+} = {}) {
+  const ui = {
+    runSetupSession: vi.fn(async (options) => {
+      if (selection === null) {
+        return { status: "cancelled", reason: "selection" };
+      }
+
+      const resolved = await options.resolvePlan(selection);
+      ui.lastResolved = resolved;
+      if (action === "cancel") {
+        return { status: "cancelled", reason: "review" };
+      }
+      if (!resolved.plan.canApply) {
+        return {
+          status: "blocked",
+          plan: resolved.plan,
+          rebuild: resolved.rebuild,
+          selectedIds: selection.selectedIds,
+        };
+      }
+
+      await options.persistSelection({
+        selectedIds: selection.selectedIds,
+        plan: resolved.plan,
+        rebuild: resolved.rebuild,
+      });
+      const actual = summary ?? (await options.run({ onEvent: () => {} }));
+      const cancelled = actual?.cancelled === true || actual?.status === "cancelled";
+      return {
+        status: cancelled ? "cancelled" : "install",
+        reason: cancelled ? "install" : undefined,
+        plan: resolved.plan,
+        rebuild: resolved.rebuild,
+        selectedIds: selection.selectedIds,
+        summary: actual,
+        ...(accounts ? { accounts } : {}),
+      };
+    }),
+    confirmAction: vi.fn(async () => confirm),
+  };
+  return ui;
+}
+
+async function fixture(overrides = {}) {
+  const home = await mkdtemp(join(tmpdir(), "suitup-flow-"));
+  sandboxes.push(home);
+  const context = {
+    home,
+    env: { XDG_STATE_HOME: join(home, "state"), PATH: process.env.PATH },
+    platform: "darwin",
+    arch: "arm64",
+  };
+  const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+  const engine = {
+    inspect: vi.fn(async () => ({})),
+    run: vi.fn(async (plan) => ({
+      ok: true,
+      results: plan.rows.map((row) => ({ id: row.id, status: "succeeded" })),
+    })),
+  };
+  const stdout = { text: "", write(chunk) { this.text += chunk; } };
+
+  return {
+    home,
+    context,
+    catalog,
+    engine,
+    ui: makeUi(),
+    stdout,
+    stdin: {},
+    managedZshFiles: vi.fn(async () => []),
+    ...overrides,
+  };
+}
+
+async function run(fixture, overrides = {}) {
+  return runSetupFlow({
+    context: fixture.context,
+    catalog: fixture.catalog,
+    engine: fixture.engine,
+    ui: fixture.ui,
+    managedZshFiles: fixture.managedZshFiles,
+    stdin: fixture.stdin,
+    stdout: fixture.stdout,
+    ...overrides,
+  });
+}
+
+afterEach(async () => {
+  await Promise.all(sandboxes.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+describe("setup flow", () => {
+  test("cancelling selection writes nothing", async () => {
+    const f = await fixture();
+    const result = await run(f);
+
+    expect(result).toEqual({ status: "cancelled", reason: "selection" });
+    await expect(readFile(statePath(f.context), "utf8")).rejects.toThrow();
+    expect(f.engine.run).not.toHaveBeenCalled();
+  });
+
+  test("an explicit empty selection is accepted and persisted without config writes", async () => {
+    const f = await fixture({
+      ui: makeUi({ selection: { selectedIds: [], clean: false } }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("applied");
+    expect(f.engine.run.mock.calls[0][0].rows).toEqual([]);
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual([]);
+    expect(await readdir(f.home)).toEqual(["state"]);
+    expect(f.stdout.text).toContain("Suitup: setup complete.");
+    expect(f.stdout.text).toContain("Tasks: 0 succeeded, 0 skipped, 0 failed.");
+    expect(f.stdout.text).toContain(firstArtLine);
+    expect(f.stdout.text.indexOf(firstArtLine)).toBeLessThan(
+      f.stdout.text.indexOf("Suitup: setup complete.")
+    );
+  });
+
+  test("review cancel never writes state and never reopens the picker", async () => {
+    const f = await fixture({
+      ui: makeUi({ selection: { selectedIds: ["zinit"], clean: false }, action: "cancel" }),
+    });
+
+    const result = await run(f);
+
+    expect(result).toEqual({ status: "cancelled", reason: "review" });
+    await expect(readFile(statePath(f.context), "utf8")).rejects.toThrow();
+    expect(f.engine.run).not.toHaveBeenCalled();
+    expect(f.ui.runSetupSession).toHaveBeenCalledTimes(1);
+  });
+
+  test("previous accepted choices are passed back to the picker", async () => {
+    const f = await fixture();
+    const previous = { selectedIds: ["ghostty-theme"] };
+    const { writeState } = await import("../src/setup/state.js");
+    await writeState(previous.selectedIds, f.context);
+
+    await run(f);
+
+    expect(f.ui.runSetupSession.mock.calls[0][0].previous).toEqual(previous);
+  });
+
+  test("saves the accepted explicit ids exactly, including duplicates", async () => {
+    const f = await fixture({
+      ui: makeUi({
+        selection: { selectedIds: ["ghostty-theme", "ghostty-theme"], clean: false },
+      }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("applied");
+    expect(result.selectedIds).toEqual(["ghostty-theme", "ghostty-theme"]);
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual([
+      "ghostty-theme",
+      "ghostty-theme",
+    ]);
+  });
+
+  test("a blocked plan is reported and never executed", async () => {
+    const f = await fixture({
+      ui: makeUi({ selection: { selectedIds: ["zinit", "oh-my-zsh"], clean: false } }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("blocked");
+    expect(result.plan.canApply).toBe(false);
+    expect(f.engine.run).not.toHaveBeenCalled();
+    await expect(readFile(statePath(f.context), "utf8")).rejects.toThrow();
+  });
+});
+
+/** A home with one owned, marked file that a Clean & Install may rebuild. */
+async function managedFixture() {
+  const f = await fixture({
+    ui: makeUi({ selection: { selectedIds: ["zsh-config"], clean: true } }),
+  });
+  const path = join(f.home, ".config", "zsh", "core", "env.zsh");
+  await mkdir(join(f.home, ".config", "zsh", "core"), { recursive: true });
+  await writeFile(path, "# Generated by suitup\nexport SUITUP_TEST=1\n", "utf8");
+  f.path = path;
+  f.managedZshFiles.mockResolvedValue([{ source: "/tmp/env.zsh", target: path, mode: "replace" }]);
+  return f;
+}
+
+describe("clean rebuild", () => {
+  test("backs up and verifies managed files before rebuilding", async () => {
+    const f = await managedFixture();
+    let existedDuringRun = null;
+    f.engine.run.mockImplementation(async (plan) => {
+      existedDuringRun = await readFile(f.path, "utf8").then(() => true, () => false);
+      return { ok: true, results: plan.rows.map((row) => ({ id: row.id, status: "succeeded" })) };
+    });
+
+    const result = await run(f);
+
+    expect(result).toMatchObject({ status: "applied" });
+    expect(existedDuringRun).toBe(false);
+    expect(result.rebuild.backup.files).toEqual([f.path]);
+
+    const backups = await readdir(join(f.context.env.XDG_STATE_HOME, "suitup", "backups"));
+    expect(backups).toHaveLength(1);
+    const manifest = JSON.parse(
+      await readFile(
+        join(f.context.env.XDG_STATE_HOME, "suitup", "backups", backups[0], "manifest.json"),
+        "utf8"
+      )
+    );
+    expect(manifest.entries[0]).toMatchObject({ target: f.path, existed: true });
+  });
+
+  test("restores files when the rebuild fails", async () => {
+    const f = await managedFixture();
+    f.engine.run.mockResolvedValue({ ok: false, results: [{ id: "zsh-config", status: "failed" }] });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("failed");
+    expect(result.summary.restored).toBe(true);
+    expect(result.restored).toBe(true);
+    expect(await readFile(f.path, "utf8")).toBe(
+      "# Generated by suitup\nexport SUITUP_TEST=1\n"
+    );
+    expect(f.stdout.text).toContain("setup finished with failures");
+    expect(f.stdout.text).toContain("restored the backup from");
+  });
+
+  test("excludes user-owned local aliases and unrelated files", async () => {
+    const f = await fixture({
+      ui: makeUi({ selection: { selectedIds: [], clean: true } }),
+    });
+    const aliases = join(f.home, ".config", "zsh", "local", "aliases.zsh");
+    await mkdir(join(f.home, ".config", "zsh", "local"), { recursive: true });
+    await writeFile(aliases, "# Generated by suitup\nalias mine=1\n", "utf8");
+    const unrelated = join(f.home, "notes", "zsh");
+    await mkdir(join(f.home, "notes"), { recursive: true });
+    await writeFile(unrelated, "# Generated by suitup\nnot suitup config\n", "utf8");
+    f.managedZshFiles.mockResolvedValue([{ target: aliases }, { target: unrelated }]);
+
+    const result = await run(f);
+
+    expect(result.rebuild).toBeNull();
+    expect(await readFile(aliases, "utf8")).toContain("alias mine=1");
+    expect(await readFile(unrelated, "utf8")).toContain("not suitup config");
+  });
+});
+
+describe("Clean & Install with the real engine", () => {
+  const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+  const shippedZshrc = readFileSync(join(ZSH_DOTFILES_DIR, "zshrc.template"), "utf8");
+  const shippedAliases = readFileSync(join(ZSH_DOTFILES_DIR, "shared", "aliases.zsh"), "utf8");
+  // Owned content that differs from what a rebuild writes, so a restored file
+  // can be told apart from a regenerated one.
+  const originalZshrc = `${shippedZshrc}# personal line added after the first setup\n`;
+
+  function bytes(path) {
+    return existsSync(path) ? { body: readFileSync(path, "utf8"), mode: statSync(path).mode & 0o777 } : null;
+  }
+
+  /** A home after a complete first setup, where the user then edited two owned files. */
+  async function ownedHome() {
+    const home = await mkdtemp(join(tmpdir(), "suitup-clean-"));
+    sandboxes.push(home);
+    const context = {
+      home,
+      env: { HOME: home, XDG_STATE_HOME: join(home, "state"), PATH: process.env.PATH, SHELL: "/bin/zsh" },
+      platform: "darwin",
+      arch: "arm64",
+    };
+    const entryById = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+    await zshAdapters["zsh-config"].apply(entryById.get("zsh-config"), { ...context, log: () => {} });
+    await zshAdapters.aliases.apply(entryById.get("aliases"), { ...context, log: () => {} });
+
+    const files = {
+      zshrc: join(home, ".zshrc"),
+      aliases: join(home, ".config", "zsh", "shared", "aliases.zsh"),
+      secrets: join(home, ".config", "zsh", "local", "secrets.zsh"),
+      p10k: join(home, ".p10k.zsh"),
+    };
+    await writeFile(files.zshrc, originalZshrc);
+    await chmod(files.zshrc, 0o640);
+    await writeFile(files.aliases, `${shippedAliases}# personal alias line\n`);
+    await writeFile(files.secrets, "export TOKEN=personal\n");
+    await writeFile(files.p10k, "# personal p10k\n");
+    return { home, context, files };
+  }
+
+  function selecting(selectedIds) {
+    return makeUi({ selection: { selectedIds, clean: true } });
+  }
+
+  function ttyCapture() {
+    const stdout = new PassThrough();
+    stdout.isTTY = true;
+    stdout.columns = 100;
+    stdout.rows = 32;
+    const chunks = [];
+    stdout.on("data", (chunk) => chunks.push(chunk));
+    const write = stdout.write.bind(stdout);
+    stdout.write = (chunk, ...rest) => {
+      if (typeof stdout.onWrite === "function") stdout.onWrite(String(chunk));
+      return write(chunk, ...rest);
+    };
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.setRawMode = () => {};
+    return { stdin, stdout, text: () => Buffer.concat(chunks).toString("utf8") };
+  }
+
+  /** A software task that only ends when the run is aborted, like a cancelled download. */
+  function stallingAdapter(onAbort = () => {}) {
+    return {
+      lane: "test-stall",
+      inspect: () => ({ installed: false }),
+      apply(entry, { signal }) {
+        return new Promise((resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              onAbort();
+              const error = new Error("The operation was aborted");
+              error.name = "AbortError";
+              reject(error);
+            },
+            { once: true }
+          );
+        });
+      },
+    };
+  }
+
+  test("reviews owned targets as rewrites and executes exactly the reviewed plan", async () => {
+    const { context, files } = await ownedHome();
+    const engine = createEngine({ context, adapters: { ...zshAdapters } });
+    const runEngine = vi.spyOn(engine, "run");
+    const ui = selecting(["zsh-config", "aliases"]);
+    const stdout = { text: "", write(chunk) { this.text += chunk; } };
+
+    const result = await run({ context, catalog, engine, ui, managedZshFiles, stdout });
+
+    const reviewed = ui.lastResolved;
+    // Only marked, owned files enter the rebuild; unmarked core files and personal files stay out.
+    expect(reviewed.rebuild.backup.files).toEqual(expect.arrayContaining([files.zshrc, files.aliases]));
+    expect(reviewed.rebuild.backup.files).not.toContain(files.secrets);
+    expect(
+      reviewed.rebuild.backup.files.filter((file) => /\/(local|core)\//.test(file))
+    ).toEqual([]);
+    expect(reviewed.plan.rows.map((row) => [row.id, row.decision.action, row.decision.reason])).toEqual([
+      ["zsh-config", "configure", "rebuild"],
+      ["aliases", "configure", "rebuild"],
+    ]);
+
+    expect(result.status).toBe("applied");
+    expect(runEngine.mock.calls[0][0]).toBe(reviewed.plan);
+    expect(bytes(files.zshrc)).toEqual({ body: shippedZshrc, mode: 0o644 });
+    expect(await readFile(files.aliases, "utf8")).toBe(shippedAliases);
+    expect(await readFile(files.secrets, "utf8")).toBe("export TOKEN=personal\n");
+    expect(await readFile(files.p10k, "utf8")).toBe("# personal p10k\n");
+
+    const [backup] = await readdir(join(context.env.XDG_STATE_HOME, "suitup", "backups"));
+    expect(await readFile(join(context.env.XDG_STATE_HOME, "suitup", "backups", backup, ".zshrc"), "utf8")).toBe(
+      originalZshrc
+    );
+    expect(stdout.text).toContain("Clean & Install backup: ");
+  });
+
+  // Failure path: a row fails, which already counted as an unsuccessful run.
+  test("a failed task restores the original files byte-for-byte after the rebuild rewrote them", async () => {
+    const { context, files } = await ownedHome();
+    let rewrittenBeforeFailure = false;
+    const engine = createEngine({
+      context,
+      adapters: {
+        ...zshAdapters,
+        homebrew: {
+          lane: "test-fail",
+          inspect: () => ({ installed: false }),
+          async apply() {
+            await vi.waitFor(() => {
+              const current = bytes(files.zshrc);
+              if (current?.body !== shippedZshrc) throw new Error("~/.zshrc not rewritten yet");
+            });
+            rewrittenBeforeFailure = true;
+            throw new Error("Download failed (503 Service Unavailable)");
+          },
+        },
+      },
+    });
+    const ui = selecting(["zsh-config", "aliases", "homebrew"]);
+    const stdout = { text: "", write(chunk) { this.text += chunk; } };
+
+    const result = await run({ context, catalog, engine, ui, managedZshFiles, stdout });
+
+    expect(rewrittenBeforeFailure).toBe(true);
+    expect(result.status).toBe("failed");
+    expect(result.summary.rows.find((row) => row.id === "homebrew")).toMatchObject({
+      status: "failed",
+      error: "Download failed (503 Service Unavailable)",
+    });
+    expect(result.restored).toBe(true);
+    expect(bytes(files.zshrc)).toEqual({ body: originalZshrc, mode: 0o640 });
+    expect(await readFile(files.aliases, "utf8")).toBe(`${shippedAliases}# personal alias line\n`);
+    expect(stdout.text).toContain("Suitup: setup finished with failures.");
+    expect(stdout.text).toContain("Clean & Install failed; restored the backup from");
+  });
+
+  // Interruption path: no row fails. The stalled row ends as skipped, so only
+  // the abort itself says the rebuilt files must not stay.
+  test("an interrupted rebuild with only skipped tasks restores the originals after partial rewrites, before the summary", async () => {
+    const { context, files } = await ownedHome();
+    let atAbort = null;
+    const engine = createEngine({
+      context,
+      adapters: {
+        ...zshAdapters,
+        homebrew: stallingAdapter(() => {
+          atAbort = { zshrc: bytes(files.zshrc)?.body, aliases: bytes(files.aliases)?.body };
+        }),
+      },
+    });
+    const { stdin, stdout, text } = ttyCapture();
+    let atSummary = "summary not printed";
+    stdout.onWrite = (chunk) => {
+      if (chunk.includes("Suitup: interrupted")) atSummary = bytes(files.zshrc);
+    };
+    const ui = {
+      ...realUi,
+      runSetupSession: vi.fn(async (options) => {
+        const selection = { selectedIds: ["zsh-config", "aliases", "homebrew"], clean: true };
+        const resolved = await options.resolvePlan(selection);
+        await options.persistSelection(selection);
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 400);
+        const summary = await options.run({ onEvent: () => {}, signal: controller.signal });
+        return {
+          status: "cancelled",
+          reason: "install",
+          plan: resolved.plan,
+          rebuild: resolved.rebuild,
+          selectedIds: selection.selectedIds,
+          summary: {
+            ...summary,
+            status: "cancelled",
+            cancelled: true,
+            tasks: (summary.rows ?? []).map((row) => ({
+              id: row.id,
+              title: row.title,
+              status: row.status,
+            })),
+            failed: (summary.rows ?? [])
+              .filter((row) => row.status === "failed")
+              .map((row) => row.id),
+          },
+        };
+      }),
+    };
+
+    const result = await run({ context, catalog, engine, ui, managedZshFiles, stdin, stdout });
+
+    // The rebuild had already replaced both owned files when the abort arrived.
+    expect(atAbort).toEqual({ zshrc: shippedZshrc, aliases: shippedAliases });
+    expect(result.summary.tasks.map((task) => [task.id, task.status])).toEqual([
+      ["homebrew", "skipped"],
+      ["zsh-config", "succeeded"],
+      ["aliases", "succeeded"],
+    ]);
+    expect(result.summary.failed).toEqual([]);
+    expect(result).toMatchObject({ status: "cancelled", reason: "install", restored: true });
+    expect(atSummary).toEqual({ body: originalZshrc, mode: 0o640 });
+    expect(bytes(files.zshrc)).toEqual({ body: originalZshrc, mode: 0o640 });
+    expect(await readFile(files.aliases, "utf8")).toBe(`${shippedAliases}# personal alias line\n`);
+    expect(text()).toContain("Suitup: interrupted.");
+    expect(text()).toContain("Clean & Install failed; restored the backup from");
+  }, 10_000);
+
+  test("reports a backup that could not be restored instead of claiming a restore", async () => {
+    const f = await managedFixture();
+    f.engine.run.mockImplementation(async () => {
+      await rm(join(f.context.env.XDG_STATE_HOME, "suitup", "backups"), { recursive: true, force: true });
+      return { ok: false, results: [{ id: "zsh-config", status: "failed" }] };
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("failed");
+    expect(result.restored).toBe(false);
+    await expect(readFile(f.path, "utf8")).rejects.toThrow();
+    expect(f.stdout.text).not.toContain("restored the backup from");
+    expect(f.stdout.text).toContain("could not restore the backup");
+  });
+});
+
+describe("final outcome summary", () => {
+  test("reports failed tasks and manual-install choices after the install screen", async () => {
+    const f = await fixture({
+      ui: makeUi({
+        selection: { selectedIds: ["itsycal", "fnm-node"], clean: false },
+        summary: {
+          status: "failed",
+          failed: ["itsycal", "fnm-node"],
+          tasks: [
+            { id: "itsycal", status: "skipped" },
+            { id: "fnm-node", status: "failed" },
+          ],
+        },
+      }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("failed");
+    expect(f.stdout.text).toContain("Suitup: setup finished with failures.");
+    expect(f.stdout.text).toContain("Manual install required: Itsycal");
+    expect(f.stdout.text).toContain("failed: fnm and Node.js");
+    expect(f.stdout.text).not.toContain(firstArtLine);
+  });
+
+  test("optional accounts outcome never overwrites a successful install", async () => {
+    const f = await fixture({
+      ui: makeUi({
+        selection: { selectedIds: ["gh"], clean: false },
+        accounts: {
+          status: "completed",
+          items: [
+            {
+              id: "git-identity",
+              kind: "git",
+              title: "Git identity",
+              status: "needs-attention",
+            },
+          ],
+        },
+      }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("applied");
+    expect(result.summary).toMatchObject({ ok: true });
+    expect(result.accounts).toMatchObject({ status: "completed" });
+    expect(f.stdout.text).toContain("Accounts & access: Git identity needs attention.");
+  });
+
+  test("reports an interrupted install and keeps completed task outcomes", async () => {
+    const f = await fixture({
+      ui: makeUi({
+        selection: { selectedIds: ["ghostty-theme"], clean: false },
+        summary: {
+          status: "cancelled",
+          cancelled: true,
+          failed: [],
+          tasks: [{ id: "ghostty-theme", status: "succeeded" }],
+        },
+      }),
+    });
+
+    const result = await run(f);
+
+    expect(result).toEqual(
+      expect.objectContaining({ status: "cancelled", reason: "install" })
+    );
+    expect(f.stdout.text).toContain("Suitup: interrupted");
+    expect(f.stdout.text).toContain("1 succeeded");
+    expect(f.stdout.text).toContain("Partial installs from completed tasks remain in place.");
+    expect(f.stdout.text).not.toContain(firstArtLine);
+  });
+});
+
+describe("Powerlevel10k follow-up", () => {
+  test("offers Now/Later only after a successful selected run without a personal config", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: ["-ic", "p10k configure"] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+    });
+
+    const result = await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(result.status).toBe("applied");
+    expect(p10kConfigureResource).toHaveBeenCalledWith({
+      home: f.home,
+      env: f.context.env,
+      selectedIds: ["p10k"],
+      interactive: true,
+    });
+    expect(runP10kWizard).toHaveBeenCalledTimes(1);
+    expect(f.ui.confirmAction.mock.calls[0][0].confirmLabel).toBe("Now");
+  });
+
+  test("Later never launches the wizard", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false } }),
+    });
+
+    const result = await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(result.p10k).toEqual({ ran: false });
+    expect(runP10kWizard).not.toHaveBeenCalled();
+    expect(f.stdout.text).toContain("p10k configure");
+    expect(f.stdout.text.indexOf("Powerlevel10k")).toBeLessThan(
+      f.stdout.text.indexOf("Suitup: setup complete.")
+    );
+  });
+
+  test("reused P10k still offers the follow-up", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: ["-ic", "p10k configure"] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false } }),
+    });
+    f.engine.inspect.mockImplementation(async (entry) =>
+      entry.id === "p10k" ? { installed: true } : {}
+    );
+
+    const result = await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("reuse");
+    expect(f.ui.confirmAction).toHaveBeenCalledTimes(1);
+  });
+
+  test("failed P10k never offers the wizard", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({
+        selection: { selectedIds: ["p10k"], clean: false },
+        summary: {
+          status: "failed",
+          failed: ["p10k"],
+          tasks: [{ id: "p10k", status: "failed" }],
+        },
+        confirm: true,
+      }),
+    });
+
+    const result = await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(result.status).toBe("failed");
+    expect(f.ui.confirmAction).not.toHaveBeenCalled();
+    expect(runP10kWizard).not.toHaveBeenCalled();
+  });
+
+  test("does not guess a wizard when zsh is unavailable", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+    });
+    f.context.env = { ...f.context.env, PATH: "" };
+
+    const result = await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(result.status).toBe("applied");
+    expect(f.ui.confirmAction).not.toHaveBeenCalled();
+    expect(runP10kWizard).not.toHaveBeenCalled();
+  });
+
+  test("does not prompt when a personal ~/.p10k.zsh exists", async () => {
+    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
+    const runP10kWizard = vi.fn(async () => {});
+    const f = await fixture({
+      p10kConfigureResource,
+      runP10kWizard,
+      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+    });
+    await writeFile(join(f.home, ".p10k.zsh"), "# mine\n", "utf8");
+
+    await run(f, { p10kConfigureResource, runP10kWizard });
+
+    expect(f.ui.confirmAction).not.toHaveBeenCalled();
+    expect(runP10kWizard).not.toHaveBeenCalled();
+  });
+});
