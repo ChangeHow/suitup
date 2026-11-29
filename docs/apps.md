@@ -15,9 +15,11 @@ Current catalog groups, in list order:
 | Foundations | Homebrew (installs Homebrew only) | — | — |
 | Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit | Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab | Itsycal, Postman, Pap.er, Monaspace, Space Mono |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er | Itsycal, Postman, Monaspace, Space Mono |
 | Developer tools | fnm and Node.js, Bun, pnpm | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, OpenCode TUI, Codex CLI | eza, htop, tree, jq |
 | Integrations | Commitizen, git-cz, VS Code command | — | — |
+
+Newly installed GUI apps go under the current user's `~/Applications`. Suitup also looks in the shared `/Applications` folder read-only and reuses an app already there instead of copying or upgrading it. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
 Ghostty app, every installable Apps choice, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
@@ -40,11 +42,19 @@ GitHub CLI (`gh`) is an optional, unchecked Developer tools choice. Suitup insta
 
 AltTab is an optional, unchecked Apps choice: a free Windows-style `Option-Tab` window switcher for macOS 12 or later on Apple Silicon and Intel. Suitup installs AltTab 11.10.2 from the official project's GitHub release ZIP; see the [official AltTab site](https://alt-tab-macos.netlify.app/).
 
-- Selecting AltTab plans both `/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. Review shows the app under Install and the preference target under Configuration.
+- Selecting AltTab plans both `~/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. Review shows the app under Install and the preference target under Configuration.
 - If the preference file is absent, Suitup writes the bundled plist. If any file already exists, Suitup preserves it byte-for-byte, reports it as reuse, and does not merge or overwrite user keys and values.
-- An existing `/Applications/AltTab.app` is reused and never updated. Suitup does not launch the app or grant macOS permissions.
+- An existing AltTab app in `~/Applications` or `/Applications` is reused and never updated. Suitup does not launch the app or grant macOS permissions.
 - The upstream free app may offer an optional 14-day Pro trial. Suitup does not purchase it or configure any paid plan.
 - If the app install fails, the dependent preference write is skipped.
+
+## Pap.er
+
+Pap.er is an optional, unchecked Apps choice: a macOS wallpaper app from the official [paperapp.net](https://www.paperapp.net/) direct download. Suitup installs Pap.er 5.6.5 from the official DMG as `~/Applications/pap.er.app`, or reuses an existing app; it never launches Pap.er or changes the wallpaper.
+
+- The official site states that pap.er has provided a free high-quality wallpaper experience since 2017 and plans a more feature-rich paid version. Suitup does not use Homebrew or the Mac App Store and does not manage any paid plan.
+- Pap.er 5.x requires macOS 11 or later. An existing app is left untouched.
+- The official site does not advertise an open-source release; Suitup does not claim that Pap.er is open source.
 
 ## Ghostty
 

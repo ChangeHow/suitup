@@ -216,12 +216,15 @@ Clean & Install 会：
   conf.d/                              # 行为、外观、窗口、快捷键
   themes/suitup                        # ghostty-theme 写入的主题预设
 
-~/Applications/Loomhand/
-  Shuttle.app                          # Shuttle（选择且不存在时）
+~/Applications/
+  *.app                                # 新安装的 GUI 应用（选择时）
+  Loomhand/Shuttle.app                 # Shuttle（选择且不存在时）
 
 ~/Library/Preferences/
   com.lwouis.alt-tab-macos.plist       # AltTab 偏好设置（选择且文件不存在时）
 ```
+
+GUI 应用安装到 `~/Applications`。共享 `/Applications` 中已有的应用会被只读复用，不复制也不升级；Suitup 不使用 sudo，也不会修改共享应用。
 
 ## 测试
 

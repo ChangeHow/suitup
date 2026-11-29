@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  accessSync,
   chmodSync,
-  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -32,6 +30,9 @@ const VSCODE_APP = "Visual Studio Code.app";
 const ALTTAB_APP = "AltTab.app";
 const ALTTAB_ZIP_URL =
   "https://github.com/lwouis/alt-tab-macos/releases/download/v11.10.2/AltTab-11.10.2.zip";
+const PAPER_APP = "pap.er.app";
+const PAPER_DMG_FILE = "pap.er_v5.6.5_71_f9947c843c7e65.dmg";
+const PAPER_DMG_URL = `https://updates.paperapp.net/app/${PAPER_DMG_FILE}`;
 const OPENCHAMBER_APP = "OpenChamber.app";
 const OPENCHAMBER_RELEASE_URL = "https://api.github.com/repos/openchamber/openchamber/releases/latest";
 const CHROME_APP = "Google Chrome.app";
@@ -262,23 +263,16 @@ function applicationsDirs(context) {
   if (context.env.SUITUP_APPLICATIONS_DIR) {
     return [context.env.SUITUP_APPLICATIONS_DIR];
   }
-  return ["/Applications", join(context.home, "Applications")];
+  const shared = Array.isArray(context.sharedApplicationsDirs)
+    ? context.sharedApplicationsDirs
+    : ["/Applications"];
+  return [join(context.home, "Applications"), ...shared];
 }
 
 function applicationsRoot(context) {
-  if (context.env.SUITUP_APPLICATIONS_DIR) {
-    mkdirSync(context.env.SUITUP_APPLICATIONS_DIR, { recursive: true });
-    return context.env.SUITUP_APPLICATIONS_DIR;
-  }
-
-  try {
-    accessSync("/Applications", constants.W_OK);
-    return "/Applications";
-  } catch {
-    const fallback = join(context.home, "Applications");
-    mkdirSync(fallback, { recursive: true });
-    return fallback;
-  }
+  const root = context.env.SUITUP_APPLICATIONS_DIR || join(context.home, "Applications");
+  mkdirSync(root, { recursive: true });
+  return root;
 }
 
 function findApp(context, name) {
@@ -995,6 +989,7 @@ function openchamberAdapter(deps) {
       if (context.platform !== "darwin") {
         throw new Error("The OpenChamber desktop installer is currently scoped to macOS");
       }
+      if (findApp(context, OPENCHAMBER_APP)) return;
 
       const release = await deps.fetchJson(OPENCHAMBER_RELEASE_URL, {
         fetchImpl: deps.fetchImpl,
@@ -1146,6 +1141,22 @@ function kekaAppAdapter(deps) {
   return dmgAppAdapter(deps, {
     locate: (context) => findApp(context, KEKA_APP),
     resolveDmg: () => ({ url: KEKA_DMG_URL, filename: "Keka.dmg" }),
+  });
+}
+
+function paperAppAdapter(deps) {
+  async function resolveBlock(context) {
+    const major = await macosMajorVersion(context, deps);
+    if (major !== null && major < 11) {
+      return "Pap.er 5.x requires macOS 11 or later";
+    }
+    return null;
+  }
+
+  return dmgAppAdapter(deps, {
+    locate: (context) => findApp(context, PAPER_APP),
+    resolveBlock,
+    resolveDmg: () => ({ url: PAPER_DMG_URL, filename: PAPER_DMG_FILE }),
   });
 }
 
@@ -1445,6 +1456,7 @@ export function createSoftwareAdapters({
     "raycast-app": raycastAppAdapter(deps),
     "iina-app": iinaAppAdapter(deps),
     "keka-app": kekaAppAdapter(deps),
+    "paper-app": paperAppAdapter(deps),
     "openchamber-desktop": openchamberAdapter(deps),
     "ghostty-app": ghosttyAppAdapter(deps),
     "opencode-tui": npmPackageAdapter({

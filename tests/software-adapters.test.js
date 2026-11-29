@@ -38,6 +38,35 @@ function makeContext(home, overrides = {}) {
   };
 }
 
+function userApplicationsContext(home, sharedDir) {
+  const base = makeContext(home);
+  const env = { ...base.env };
+  delete env.SUITUP_APPLICATIONS_DIR;
+  return {
+    ...base,
+    env,
+    ...(sharedDir ? { sharedApplicationsDirs: [sharedDir] } : {}),
+  };
+}
+
+function dmgHarness(appName) {
+  const downloads = [];
+  const download = vi.fn(async (url, destination) => {
+    downloads.push(url);
+    writeFileSync(destination, "disk image");
+  });
+  const runProcess = vi.fn(async (command, args) => {
+    if (command === "/usr/bin/sw_vers") {
+      return { code: 0, stdout: "15.6\n", stderr: "" };
+    }
+    if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
+      mkdirSync(join(args[args.indexOf("-mountpoint") + 1], appName), { recursive: true });
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  return { downloads, download, runProcess };
+}
+
 describe("software catalog", () => {
   test("prechecks the agreed first-run software and keeps opt-ins unchecked", () => {
     const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
@@ -80,7 +109,6 @@ describe("software catalog", () => {
       "jq",
       "itsycal",
       "postman",
-      "paper",
       "font-monaspace",
       "font-space-mono",
     ]) {
@@ -104,12 +132,16 @@ describe("software catalog", () => {
     const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
 
     for (const [id, installer, target] of [
-      ["chrome-app", "chrome-app", "/Applications/Google Chrome.app"],
-      ["obsidian-app", "obsidian-app", "/Applications/Obsidian.app"],
-      ["alfred-app", "alfred-app", "/Applications/Alfred 6.app"],
-      ["raycast", "raycast-app", "/Applications/Raycast.app"],
-      ["iina-app", "iina-app", "/Applications/IINA.app"],
-      ["keka-app", "keka-app", "/Applications/Keka.app"],
+      ["ghostty-app", "ghostty-app", "~/Applications/Ghostty.app"],
+      ["openchamber-desktop", "openchamber-desktop", "~/Applications/OpenChamber.app"],
+      ["vscode-app", "vscode-app", "~/Applications/Visual Studio Code.app"],
+      ["chrome-app", "chrome-app", "~/Applications/Google Chrome.app"],
+      ["obsidian-app", "obsidian-app", "~/Applications/Obsidian.app"],
+      ["alfred-app", "alfred-app", "~/Applications/Alfred 6.app"],
+      ["raycast", "raycast-app", "~/Applications/Raycast.app"],
+      ["iina-app", "iina-app", "~/Applications/IINA.app"],
+      ["keka-app", "keka-app", "~/Applications/Keka.app"],
+      ["paper", "paper-app", "~/Applications/pap.er.app"],
     ]) {
       expect(byId.get(id), id).toBeDefined();
       expect(byId.get(id).installer).toBe(installer);
@@ -126,6 +158,16 @@ describe("software catalog", () => {
     expect(byId.get("iina-app").description).toMatch(/free, open-source/i);
     expect(byId.get("keka-app").description).toMatch(/official Keka web download/i);
     expect(byId.get("keka-app").description).toMatch(/only the free download/i);
+    expect(byId.get("paper")).toMatchObject({
+      label: "Pap.er",
+      installer: "paper-app",
+      source: "official",
+      kind: "software",
+      defaultOnFresh: false,
+      targets: ["~/Applications/pap.er.app"],
+    });
+    expect(byId.get("paper").description).toMatch(/official paperapp\.net direct DMG/i);
+    expect(byId.get("paper").description).toMatch(/never launches it/i);
 
     expect(byId.get("alttab")).toMatchObject({
       label: "AltTab",
@@ -144,7 +186,7 @@ describe("software catalog", () => {
       kind: "software",
       selectable: false,
       defaultOnFresh: false,
-      targets: ["/Applications/AltTab.app"],
+      targets: ["~/Applications/AltTab.app"],
     });
 
     expect(byId.get("shuttle")).toMatchObject({
@@ -230,6 +272,7 @@ describe("software adapters", () => {
     expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: false });
 
     makeExecutable(join(sandbox, ".local", "bin", "pnpm"));
@@ -248,6 +291,7 @@ describe("software adapters", () => {
       "Raycast.app",
       "IINA.app",
       "Keka.app",
+      "pap.er.app",
     ]) {
       mkdirSync(join(sandbox, "Applications", app), { recursive: true });
     }
@@ -261,6 +305,7 @@ describe("software adapters", () => {
     expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: true });
 
     expect(adapters.pnpm.inspect({}, context)).toEqual({ installed: true });
@@ -715,6 +760,11 @@ describe("software adapters", () => {
       ],
       ["iina-app", "IINA.app", "https://dl.iina.io/IINA.v1.5.1.dmg"],
       ["keka-app", "Keka.app", "https://d.keka.io/"],
+      [
+        "paper-app",
+        "pap.er.app",
+        "https://updates.paperapp.net/app/pap.er_v5.6.5_71_f9947c843c7e65.dmg",
+      ],
     ]) {
       mountedApp = app;
       await adapters[id].apply({ id }, { ...context, log: () => {} });
@@ -728,6 +778,114 @@ describe("software adapters", () => {
       "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json",
       expect.any(Object)
     );
+  });
+
+  test("installs into the user Applications folder even when a shared folder is writable", async () => {
+    const sharedDir = join(sandbox, "shared-apps");
+    mkdirSync(sharedDir, { recursive: true });
+    const context = userApplicationsContext(sandbox, sharedDir);
+    const harness = dmgHarness("Google Chrome.app");
+    const adapters = createSoftwareAdapters({
+      runProcess: harness.runProcess,
+      download: harness.download,
+      fetchJson: vi.fn(),
+    });
+
+    await adapters["chrome-app"].apply({ id: "chrome-app" }, { ...context, log: () => {} });
+
+    expect(harness.downloads).toContain(
+      "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg"
+    );
+    expect(existsSync(join(sandbox, "Applications", "Google Chrome.app"))).toBe(true);
+    expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(false);
+  });
+
+  test("reuses a shared app read-only without copying or downloading", async () => {
+    const sharedDir = join(sandbox, "shared-apps");
+    mkdirSync(join(sharedDir, "Google Chrome.app"), { recursive: true });
+    const context = userApplicationsContext(sandbox, sharedDir);
+    const download = vi.fn();
+    const runProcess = vi.fn();
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download,
+      fetchJson: vi.fn(),
+    });
+
+    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true });
+    await adapters["chrome-app"].apply({ id: "chrome-app" }, { ...context, log: () => {} });
+
+    expect(download).not.toHaveBeenCalled();
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(true);
+    expect(existsSync(join(sandbox, "Applications"))).toBe(false);
+  });
+
+  test("honors explicit SUITUP_APPLICATIONS_DIR without falling back to shared", async () => {
+    const sharedDir = join(sandbox, "shared-apps");
+    const injected = join(sandbox, "injected-apps");
+    mkdirSync(sharedDir, { recursive: true });
+    const base = makeContext(sandbox);
+    const context = {
+      ...base,
+      env: { ...base.env, SUITUP_APPLICATIONS_DIR: injected },
+      sharedApplicationsDirs: [sharedDir],
+    };
+    const harness = dmgHarness("Google Chrome.app");
+    const adapters = createSoftwareAdapters({
+      runProcess: harness.runProcess,
+      download: harness.download,
+      fetchJson: vi.fn(),
+    });
+
+    await adapters["chrome-app"].apply({ id: "chrome-app" }, { ...context, log: () => {} });
+
+    expect(existsSync(join(injected, "Google Chrome.app"))).toBe(true);
+    expect(existsSync(join(sandbox, "Applications", "Google Chrome.app"))).toBe(false);
+    expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(false);
+  });
+
+  test("reuses a shared OpenChamber app without release lookup or download", async () => {
+    const sharedDir = join(sandbox, "shared-apps");
+    mkdirSync(join(sharedDir, "OpenChamber.app"), { recursive: true });
+    const context = userApplicationsContext(sandbox, sharedDir);
+    const download = vi.fn();
+    const fetchJson = vi.fn();
+    const adapters = createSoftwareAdapters({
+      runProcess: vi.fn(),
+      download,
+      fetchJson,
+    });
+
+    expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({
+      installed: true,
+    });
+    await adapters["openchamber-desktop"].apply(
+      { id: "openchamber-desktop" },
+      { ...context, log: () => {} }
+    );
+
+    expect(download).not.toHaveBeenCalled();
+    expect(fetchJson).not.toHaveBeenCalled();
+    expect(existsSync(join(sharedDir, "OpenChamber.app"))).toBe(true);
+  });
+
+  test("reuses an existing Pap.er app without downloading or launching it", async () => {
+    mkdirSync(join(sandbox, "Applications", "pap.er.app"), { recursive: true });
+    const download = vi.fn();
+    const runProcess = vi.fn();
+    const adapters = createSoftwareAdapters({
+      runProcess,
+      download,
+      fetchJson: vi.fn(),
+    });
+    const context = makeContext(sandbox);
+
+    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true });
+    await adapters["paper-app"].apply({ id: "paper" }, { ...context, log: () => {} });
+
+    expect(download).not.toHaveBeenCalled();
+    expect(runProcess).not.toHaveBeenCalled();
   });
 
   test("uses the official Raycast 1 universal build before macOS 26 and on Intel", async () => {

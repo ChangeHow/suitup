@@ -65,7 +65,7 @@ Returns a frozen catalog in declaration order:
 
 `available` is derived, but unavailable entries stay in the list so the plan can report them instead of silently dropping a saved selection. `selectable: false` hides a bundle dependency from the checkbox list while still letting `dependsOn` include it as an implied plan row (for example, an app installed only through its visible paired choice). `defaultOnFresh` is a UI hint only; `createPlan` never adds defaults. A group with `selectable: false` is a visual header, not a dependency. `source` is a short provenance label (`official`, `homebrew`, `git`, `npm`, `dotfile`); `installer` is an opaque key, never a command string.
 
-## `createPlan(catalog, selectedIds, { inspect, rebuild })`
+## `createPlan(catalog, selectedIds, { inspect, rebuild, applicationsDir })`
 
 `selectedIds` is the exact explicit selection, including an empty array. The returned `selectedIds` preserves it exactly; rows add implied dependencies but never change that list. Duplicate IDs are preserved in `selectedIds` and collapse in rows.
 
@@ -99,6 +99,8 @@ Returns a frozen catalog in declaration order:
 Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The plan is pure except for `inspect(entry, { catalog, selected })`, which must only read system state and returns `{ installed?, configured? }`.
 
 `rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its file were absent and is not inspected, because the current state will not exist when the engine runs. A row that owns none keeps its inspected decision. Without `rebuild`, inspection is unchanged.
+
+`applicationsDir` is an optional explicit sandbox/override for GUI app targets. When present, row targets under `~/Applications/` are rewritten to that root so Review matches the adapter destination; nested `~/Applications/Loomhand/` (Shuttle) and CLI `~/.local/bin` targets stay unchanged. Without it, Review shows the normal current-user `~/Applications/...` destination. Installers default to the current user's `~/Applications`; a shared `/Applications` app is detected read-only and reused, never copied or upgraded, and `SUITUP_APPLICATIONS_DIR` is the explicit override rather than an automatic shared fallback.
 
 Stable actions:
 

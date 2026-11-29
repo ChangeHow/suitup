@@ -15,9 +15,11 @@
 | Foundations | Homebrew（仅安装 Homebrew 本身） | — | — |
 | Shell | Zsh 配置、aliases、Powerlevel10k、Zinit | Oh My Zsh、zsh-autosuggestions、zsh-syntax-highlighting | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab | Itsycal、Postman、Pap.er、Monaspace、Space Mono |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er | Itsycal、Postman、Monaspace、Space Mono |
 | Developer tools | fnm + Node.js、Bun、pnpm | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI、OpenCode TUI、Codex CLI | eza、htop、tree、jq |
 | Integrations | Commitizen、git-cz、VS Code 命令 | — | — |
+
+新安装的 GUI 应用会放在当前用户的 `~/Applications`。Suitup 也会只读检查共享的 `/Applications`，已有应用直接复用，不复制、不升级。Shuttle 保持其明确的 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的 sandbox/覆盖路径，不是自动回退到共享位置。
 
 Ghostty 应用、所有可安装的 Apps 选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
 
@@ -40,11 +42,19 @@ GitHub CLI（`gh`）是可选的、默认不勾选的 Developer tools 选项。S
 
 AltTab 是可选的、默认不勾选的 Apps 选项：免费的 Windows 风格 `Option-Tab` 窗口切换器，支持 Apple Silicon 和 Intel 上的 macOS 12 或更高版本。Suitup 从官方项目的 GitHub release ZIP 安装 AltTab 11.10.2；参见 [AltTab 官方网站](https://alt-tab-macos.netlify.app/)。
 
-- 选择 AltTab 会同时规划 `/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。Review 中应用显示在 Install，偏好设置目标显示在 Configuration。
+- 选择 AltTab 会同时规划 `~/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。Review 中应用显示在 Install，偏好设置目标显示在 Configuration。
 - 偏好文件不存在时，Suitup 写入内置 plist；如果文件已存在，则逐字节保留，报告为 reuse，不合并也不覆盖用户键值。
-- 已存在的 `/Applications/AltTab.app` 会被复用，不会更新。Suitup 不启动应用，也不授予 macOS 权限。
+- 已存在于 `~/Applications` 或 `/Applications` 的 AltTab 会被复用，不会更新。Suitup 不启动应用，也不授予 macOS 权限。
 - 上游免费应用可能提供可选的 14 天 Pro 试用；Suitup 不购买、也不配置任何付费计划。
 - 如果应用安装失败，依赖的偏好写入会被跳过。
+
+## Pap.er
+
+Pap.er 是可选的、默认不勾选的 Apps 选项：来自官方 [paperapp.net](https://www.paperapp.net/) 直接下载的 macOS 壁纸应用。Suitup 从官方 DMG 安装 Pap.er 5.6.5 到 `~/Applications/pap.er.app`，或复用已存在的应用；不会启动 Pap.er，也不会更改壁纸。
+
+- 官方站点称 pap.er 自 2017 年起提供免费的高质量壁纸体验，并计划推出功能更丰富的付费版本。Suitup 不使用 Homebrew 或 Mac App Store，也不管理任何付费计划。
+- Pap.er 5.x 要求 macOS 11 或更高。已存在的应用保持原样。
+- 官方站点没有宣传开源发布；Suitup 不会声称 Pap.er 是开源软件。
 
 ## Ghostty
 

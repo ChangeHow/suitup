@@ -55,7 +55,7 @@ describe("catalog contract", () => {
       selectable: false,
       defaultOnFresh: false,
     });
-    expect(byId.get("alttab-app").targets).toEqual(["/Applications/AltTab.app"]);
+    expect(byId.get("alttab-app").targets).toEqual(["~/Applications/AltTab.app"]);
 
     expect(byId.get("shuttle")).toMatchObject({
       installer: "shuttle",
@@ -75,6 +75,15 @@ describe("catalog contract", () => {
       platforms: ["darwin"],
       defaultOnFresh: false,
       targets: ["~/.local/bin/gh"],
+    });
+    expect(byId.get("paper")).toMatchObject({
+      label: "Pap.er",
+      installer: "paper-app",
+      source: "official",
+      kind: "software",
+      platforms: ["darwin"],
+      defaultOnFresh: false,
+      targets: ["~/Applications/pap.er.app"],
     });
   });
 

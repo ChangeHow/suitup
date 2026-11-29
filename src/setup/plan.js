@@ -2,6 +2,17 @@ import { isAbsolute, join, resolve } from "node:path";
 import { deepFreeze } from "./immutable.js";
 
 const DEFAULT_INSPECT = async () => ({});
+const USER_APPLICATIONS = "~/Applications/";
+const SHUTTLE_APPLICATIONS = "~/Applications/Loomhand/";
+
+/** Keep Review targets on the same explicit applications root the adapters use. */
+function applicationTarget(target, applicationsDir) {
+  if (!applicationsDir) return target;
+  if (!target.startsWith(USER_APPLICATIONS) || target.startsWith(SHUTTLE_APPLICATIONS)) {
+    return target;
+  }
+  return join(applicationsDir, target.slice(USER_APPLICATIONS.length));
+}
 
 function blocker(kind, ids, message) {
   return { kind, ids: [...ids], message };
@@ -59,7 +70,7 @@ function isRebuilt(entry, removed, home) {
 export async function createPlan(
   catalog,
   selectedIds,
-  { inspect = DEFAULT_INSPECT, rebuild = null } = {}
+  { inspect = DEFAULT_INSPECT, rebuild = null, applicationsDir = null } = {}
 ) {
   if (!Array.isArray(selectedIds)) {
     throw new TypeError("selectedIds must be an array");
@@ -302,7 +313,7 @@ export async function createPlan(
       decision: {
         action,
         reason,
-        targets: [...entry.targets],
+        targets: entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },
     });
   }

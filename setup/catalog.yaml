@@ -193,7 +193,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: true
     targets:
-      - /Applications/Ghostty.app
+      - ~/Applications/Ghostty.app
 
   - id: ghostty-config
     label: Ghostty configuration
@@ -231,7 +231,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: true
     targets:
-      - /Applications/OpenChamber.app
+      - ~/Applications/OpenChamber.app
 
   - id: vscode-app
     label: VS Code
@@ -243,7 +243,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: true
     targets:
-      - /Applications/Visual Studio Code.app
+      - ~/Applications/Visual Studio Code.app
 
   - id: chrome-app
     label: Google Chrome
@@ -255,7 +255,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: true
     targets:
-      - /Applications/Google Chrome.app
+      - ~/Applications/Google Chrome.app
 
   - id: obsidian-app
     label: Obsidian
@@ -267,7 +267,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/Obsidian.app
+      - ~/Applications/Obsidian.app
 
   - id: alfred-app
     label: Alfred
@@ -279,7 +279,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/Alfred 6.app
+      - ~/Applications/Alfred 6.app
 
   - id: raycast
     label: Raycast
@@ -291,7 +291,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/Raycast.app
+      - ~/Applications/Raycast.app
 
   - id: iina-app
     label: IINA
@@ -303,7 +303,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/IINA.app
+      - ~/Applications/IINA.app
 
   - id: keka-app
     label: Keka
@@ -315,7 +315,7 @@ entries:
     platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/Keka.app
+      - ~/Applications/Keka.app
 
   - id: alttab
     label: AltTab
@@ -355,14 +355,15 @@ entries:
 
   - id: paper
     label: Pap.er
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: macOS wallpaper app from the official paperapp.net direct DMG. Free at the time of writing; the developer plans a richer paid version. Suitup reuses an existing Pap.er and never launches it or changes the wallpaper.
     group: apps
-    source: manual
-    installer: manual
+    source: official
+    installer: paper-app
     kind: software
+    platforms: [darwin]
     defaultOnFresh: false
     targets:
-      - /Applications/Pap.er.app
+      - ~/Applications/pap.er.app
 
   - id: font-monaspace
     label: Monaspace
@@ -638,4 +639,4 @@ entries:
     selectable: false
     defaultOnFresh: false
     targets:
-      - /Applications/AltTab.app
+      - ~/Applications/AltTab.app

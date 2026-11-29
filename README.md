@@ -216,12 +216,15 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   conf.d/                              # Behavior, appearance, window, keybindings
   themes/suitup                        # Theme preset written by ghostty-theme
 
-~/Applications/Loomhand/
-  Shuttle.app                          # Shuttle (when selected and absent)
+~/Applications/
+  *.app                                # Newly installed GUI apps (when selected)
+  Loomhand/Shuttle.app                 # Shuttle (when selected and absent)
 
 ~/Library/Preferences/
   com.lwouis.alt-tab-macos.plist       # AltTab preferences (when selected and absent)
 ```
+
+GUI apps install under `~/Applications`. An app already present in the shared `/Applications` folder is reused read-only, without copying or upgrading it; Suitup does not use sudo or change shared apps.
 
 ## Testing
 

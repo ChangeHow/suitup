@@ -322,6 +322,7 @@ export async function runSetupFlow({
       plan = await createPlan(catalog, selectedIds, {
         inspect: engine.inspect,
         rebuild: rebuild && { home: context.home, targets: rebuild.backup.files },
+        applicationsDir: context.env.SUITUP_APPLICATIONS_DIR ?? null,
       });
       return { plan, rebuild };
     },
