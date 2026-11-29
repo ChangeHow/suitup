@@ -21,7 +21,7 @@
 - 精确保存用户显式选择（包括空选择），后续运行原样复用
 - Clean & Install 会备份并校验 Suitup 自有文件，重建其中已选中的自有文件，并在重建或安装失败、被中断时自动恢复
 - 个人 alias、机器覆盖、密钥和无关配置不会进入重建
-- Ghostty 配置与主题预设相互独立；不会覆盖已有 Ghostty 配置，也不会启动 GUI
+- Ghostty 配置和主题可以分别选择；选任一项时，setup 会安装或复用 Ghostty 应用。Suitup 不会覆盖已有 Ghostty 配置，也不会启动 GUI
 - Powerlevel10k 安装成功后询问 Now/Later，不打断安装流程
 - 成功安装后的可选 `Accounts & access` 阶段：补全缺失的全局 Git 身份字段、发起官方 GitHub CLI 登录、只读统计已有的 SSH 公钥文件，并显示 Shuttle 权限的手动步骤；它不检测 macOS 权限是否已开启，没有你的明确操作也不会登录或授权
 - curl 引导使用已有的 Node.js 22+，或校验过 SHA-256 的固定版本私有 Node.js；引导过程不需要 Homebrew、fnm、Nix 或 sudo
@@ -133,7 +133,9 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | `Installing` | `tab`/`shift+tab` 在同时运行的任务之间切换日志窗格，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-`Review configuration` 按动作把解析后的行分组——Configuration、Install、Reuse、Optional account actions 和 Skipped——排成两列并可换行：标题占 40% 宽度，描述占 60%。Configuration 和扩展行显示简短摘要（没有摘要时显示第一个目标路径）和 `+`/`-` 标记。`d` 在焦点行内联展开计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
+选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选子项会自动勾选它所需的选项；要取消必需的父项，请先取消它的子项。手动勾选的父项会在最后一个子项取消后保留。Zinit 和 Oh My Zsh 不能同时选；要从首次运行的默认选择切换到 Oh My Zsh，先取消 Zinit 下的两个插件，再取消 Zinit。
+
+`Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
 
 ### 界面截图
 
@@ -145,11 +147,11 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 ![Setup options 阶段的选择列表，滚动到 Apps 分组](docs/images/setup-selection.webp)
 
-另一次沙箱运行中的选择列表，滚动到 Apps 分组。勾选状态只是那次运行的测试清单：AltTab 在这里被勾选，但它是可选项；IINA 和 Keka 未勾选。页脚显示按键和已选数量。
+早期版本的选择列表，滚动到 Apps 分组。AltTab 在那次沙箱运行中被勾选；首次设置时默认不勾选。
 
 ![Review configuration 阶段：行按 Configuration、Install、Reuse 分组排成两列](docs/images/setup-review.webp)
 
-六个选择解析为八个任务时的 `Review configuration`。Configuration 行显示简短设置摘要；Reuse 下的 AltTab 行是该选择隐含的隐藏应用依赖。`d` 在焦点行内联展开计划设置和文件路径；`tab` 滚动视口。
+早期版本的 `Review configuration` 将六个选择解析为八个任务。Reuse 下的 AltTab 行是由可见的 AltTab 选项带入的应用依赖。
 
 ![Installing 阶段：带状态的任务行、每个运行中任务一个标签页，以及所选任务的日志](docs/images/setup-installing.webp)
 
@@ -241,8 +243,8 @@ Clean & Install 会：
     plugins.zsh                        # 插件声明
     plugin-manager.zsh                 # 选中的插件管理器
     omz.zsh                            # Oh My Zsh 设置（选择时）
-    plugins-standalone.zsh             # 独立插件加载（选择时）
-    syntax-highlighting.zsh            # 独立语法高亮加载（选择时）
+    plugins-standalone.zsh             # Zinit 历史命令建议插件加载（选择时）
+    syntax-highlighting.zsh            # Zinit 语法高亮插件加载（选择时）
     highlighting.zsh                   # 语法高亮样式
     aliases.zsh                        # 共享 aliases
     completion.zsh                     # 原生补全配置

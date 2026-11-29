@@ -30,11 +30,53 @@ export const REVIEW_GROUPS = Object.freeze([
   { action: "skip", label: "Skipped" },
 ]);
 
-/** Group the same resolved rows by action; empty groups are omitted. */
+/**
+ * Group roots by action and keep each child directly after its display parent.
+ * `displayParentId` is optional so existing plans without it stay flat.
+ */
 export function reviewGroups(rows) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const parentById = new Map();
+  const children = new Map();
+
+  for (const row of rows) {
+    const parentId =
+      typeof row.displayParentId === "string" &&
+      row.displayParentId !== row.id &&
+      byId.has(row.displayParentId)
+        ? row.displayParentId
+        : null;
+    parentById.set(row.id, parentId);
+    if (parentId) {
+      if (!children.has(parentId)) children.set(parentId, []);
+      children.get(parentId).push(row);
+    }
+  }
+
+  const entries = [];
+  const visited = new Set();
+  const walk = (row, depth, rootAction) => {
+    if (visited.has(row.id)) return;
+    visited.add(row.id);
+    entries.push({ row, depth, rootAction });
+    for (const child of children.get(row.id) ?? []) {
+      walk(child, depth + 1, rootAction);
+    }
+  };
+
+  for (const row of rows) {
+    if (parentById.get(row.id) === null) walk(row, 0, row.decision?.action);
+  }
+  // A malformed parent cycle has no root; show each remaining row once.
+  for (const row of rows) {
+    if (!visited.has(row.id)) walk(row, 0, row.decision?.action);
+  }
+
   return REVIEW_GROUPS.map((group) => ({
     ...group,
-    rows: rows.filter((row) => row.decision?.action === group.action),
+    rows: entries
+      .filter((entry) => entry.rootAction === group.action)
+      .map((entry) => ({ ...entry.row, depth: entry.depth })),
   })).filter((group) => group.rows.length > 0);
 }
 
@@ -80,8 +122,22 @@ export function skipReasonDetail(row) {
   return SKIP_REASON_DETAILS[row.decision?.reason] ?? row.decision?.reason ?? "skipped";
 }
 
+function dependencyTitle(id, rowTitles) {
+  if (rowTitles instanceof Map) return rowTitles.get(id) ?? id;
+  return rowTitles?.[id] ?? id;
+}
+
+/** Planned dependency line; row titles win when the caller supplies the plan rows. */
+export function dependencySummary(row, rowTitles = null) {
+  const required = Array.isArray(row.requiredDependencies) ? row.requiredDependencies : null;
+  const ids = required ?? (Array.isArray(row.dependencies) ? row.dependencies : []);
+  if (ids.length === 0) return null;
+  const label = required ? "requires" : "depends on";
+  return `${label} ${ids.map((id) => dependencyTitle(id, rowTitles)).join(", ")}`;
+}
+
 /** Lines of a focused row's reason/dependency/file detail, ready for display. */
-export function rowDetail(row, width = 76) {
+export function rowDetail(row, width = 76, rowTitles = null) {
   const lines = [];
   if (row.extension) {
     const { source, account, files } = row.extension;
@@ -104,9 +160,8 @@ export function rowDetail(row, width = 76) {
   if (row.implied) {
     lines.push("included as a dependency");
   }
-  if (row.dependencies.length > 0) {
-    lines.push(`depends on ${row.dependencies.join(", ")}`);
-  }
+  const dependencyLine = dependencySummary(row, rowTitles);
+  if (dependencyLine) lines.push(dependencyLine);
   if (Array.isArray(row.focus) && row.focus.length > 0) {
     lines.push(...row.focus);
   }

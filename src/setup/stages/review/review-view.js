@@ -4,9 +4,9 @@ import { fontRecipeLines } from "../../font-preset.js";
 import { theme } from "../../shared/theme.js";
 import { padTo, truncate, wrapLine, wrapList } from "../../shared/text.js";
 import {
+  dependencySummary,
   hasRowDetails,
   reviewGroups,
-  reviewRows,
   rowDetail,
   skipReasonDetail,
   skipReasonLabel,
@@ -24,35 +24,57 @@ function columnWidths(width) {
 }
 
 function dependencySuffix(row) {
-  const dependencies = row.dependencies ?? [];
+  const required = new Set(
+    Array.isArray(row.requiredDependencies) ? row.requiredDependencies : []
+  );
+  const dependencies = (row.dependencies ?? []).filter((id) => !required.has(id));
   return dependencies.length > 0 ? ` \u00b7 after ${dependencies.join(", ")}` : "";
 }
 
-function rowDescription(row) {
-  if (row.decision.action === "skip") return skipReasonLabel(row);
-  if (row.extension) return rowDetail(row).join(" \u00b7 ");
-  if (typeof row.preview === "string" && row.preview.length > 0) {
-    return `${row.preview}${dependencySuffix(row)}`;
-  }
-  if (row.kind === "config") {
+function actionCue(row, groupAction) {
+  const action = row.decision?.action;
+  return action && groupAction && action !== groupAction ? action : "";
+}
+
+function rowDescription(row, groupAction = null, rowTitles = null) {
+  let description = "";
+  if (row.decision.action === "skip") {
+    description = skipReasonLabel(row);
+  } else if (row.extension) {
+    description = rowDetail(row, 76, rowTitles).join(" \u00b7 ");
+  } else if (typeof row.preview === "string" && row.preview.length > 0) {
+    description = `${row.preview}${dependencySuffix(row)}`;
+  } else if (row.kind === "config") {
     const targets = row.decision.targets ?? [];
     const first = targets[0] ?? "";
     const more = targets.length > 1 ? ` and ${targets.length - 1} more` : "";
-    return first ? `${first}${more}${dependencySuffix(row)}` : "";
+    description = first ? `${first}${more}${dependencySuffix(row)}` : "";
+  } else {
+    const fontRecipes = fontRecipeLines(row);
+    if (fontRecipes.length > 0) {
+      description = `${fontRecipes.join(" or ")}${dependencySuffix(row)}`;
+    }
   }
-  const fontRecipes = fontRecipeLines(row);
-  if (fontRecipes.length > 0) return `${fontRecipes.join(" or ")}${dependencySuffix(row)}`;
-  return "";
+  const outsideBranch = (row.requiredDependencies ?? []).filter((id) => {
+    const title = rowTitles?.get(id);
+    return id !== row.displayParentId && title && title !== row.title;
+  });
+  const requires = outsideBranch.length > 0 && row.decision.action !== "skip"
+    ? `requires ${outsideBranch.map((id) => rowTitles.get(id)).join(", ")}`
+    : "";
+  return [actionCue(row, groupAction), description, requires].filter(Boolean).join(" \u00b7 ");
 }
 
-function rowContent(row, labelWidth, descWidth, expanded) {
-  const description = rowDescription(row);
+function rowContent(row, labelWidth, descWidth, expanded, { groupAction = null, rowTitles = null } = {}) {
+  const description = rowDescription(row, groupAction, rowTitles);
   const descLines = description ? wrapLine(description, descWidth) : [];
-  const labelLines = row.kind === "config" || row.extension
-    ? wrapLine(row.title, Math.max(1, labelWidth - 2)).map((line, index) =>
-        `${index === 0 ? (expanded ? "- " : "+ ") : "  "}${line}`
-      )
-    : wrapLine(row.title, labelWidth);
+  const marker = row.kind === "config" || row.extension ? (expanded ? "- " : "+ ") : "";
+  const depth = Math.min(Math.max(0, row.depth), Math.floor((labelWidth - marker.length - 4) / 2));
+  const prefix = `${"  ".repeat(depth)}${marker}`;
+  const labelLines = wrapLine(row.title, Math.max(1, labelWidth - prefix.length)).map(
+    (line, index) =>
+      index === 0 ? `${prefix}${line}` : `${" ".repeat(prefix.length)}${line}`
+  );
   return {
     labelLines,
     descLines,
@@ -60,7 +82,7 @@ function rowContent(row, labelWidth, descWidth, expanded) {
   };
 }
 
-function expandedLines(row, width) {
+function expandedLines(row, width, rowTitles = null) {
   const lines = [];
   if (row.decision?.action === "skip") {
     lines.push({ type: "section", text: "  Skipped" });
@@ -75,8 +97,11 @@ function expandedLines(row, width) {
     });
   }
   if (row.implied) lines.push({ type: "detail", text: "  included as a dependency" });
-  if ((row.dependencies?.length ?? 0) > 0) {
-    lines.push({ type: "detail", text: `  depends on ${row.dependencies.join(", ")}` });
+  const dependencyLine = dependencySummary(row, rowTitles);
+  if (dependencyLine) {
+    for (const part of wrapLine(dependencyLine, width - 2)) {
+      lines.push({ type: "detail", text: `  ${part}` });
+    }
   }
   if (row.extension) {
     for (const line of targetLines(row, width - 4)) {
@@ -127,11 +152,9 @@ function expandedLines(row, width) {
 
 function buildLayout(plan, expanded, { width, labelWidth, descWidth, dryRun }) {
   const groups = reviewGroups(plan.rows);
-  const ordered = reviewRows(plan.rows);
+  const ordered = groups.flatMap((group) => group.rows);
   const indexById = new Map(ordered.map((row, index) => [row.id, index]));
-  const contents = new Map(
-    plan.rows.map((row) => [row.id, rowContent(row, labelWidth, descWidth, expanded.has(row.id))])
-  );
+  const rowTitles = new Map(plan.rows.map((row) => [row.id, row.title]));
   const lines = [];
   const ranges = [];
 
@@ -141,7 +164,10 @@ function buildLayout(plan, expanded, { width, labelWidth, descWidth, dryRun }) {
     }
     lines.push({ type: "heading", key: `heading:${group.action}`, text: group.label, action: group.action });
     for (const row of group.rows) {
-      const content = contents.get(row.id);
+      const content = rowContent(row, labelWidth, descWidth, expanded.has(row.id), {
+        groupAction: group.action,
+        rowTitles,
+      });
       const start = lines.length;
       for (let index = 0; index < content.height; index += 1) {
         lines.push({
@@ -153,7 +179,7 @@ function buildLayout(plan, expanded, { width, labelWidth, descWidth, dryRun }) {
         });
       }
       if (expanded.has(row.id)) {
-        for (const line of expandedLines(row, width)) {
+        for (const line of expandedLines(row, width, rowTitles)) {
           lines.push({ ...line, key: `expanded:${row.id}:${lines.length}` });
         }
         lines.push({ type: "blank", key: `expanded-end:${row.id}` });

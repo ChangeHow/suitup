@@ -13,17 +13,21 @@ Current catalog groups, in list order:
 | Group | Prechecked on a first run | Opt-in | Manual install only |
 |-------|---------------------------|--------|---------------------|
 | Foundations | Homebrew (installs Homebrew only) | — | — |
-| Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit | Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting | — |
+| Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit and its zsh-autosuggestions and zsh-syntax-highlighting plugins | Oh My Zsh | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er, Maple Mono NF CN, Monaspace | Itsycal, Postman, Space Mono |
-| Developer tools | fnm and Node.js, Bun, pnpm | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, OpenCode TUI, Codex CLI | eza, htop, tree, jq |
-| Integrations | Commitizen, git-cz, VS Code command | — | — |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er | Itsycal, Postman |
+| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon | Space Mono |
+| Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI | eza, htop, tree, jq |
+| Agents | — | OpenCode TUI, Codex CLI | — |
+| Integrations | VS Code command | — | — |
 
 Newly installed GUI apps go under the current user's `~/Applications`. Suitup also looks in the shared `/Applications` folder read-only and reuses an app already there instead of copying or upgrading it. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
-Ghostty app, every installable Apps choice, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
+Ghostty, the installable Apps and Fonts choices, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
-Zinit and Oh My Zsh conflict with each other. Shell aliases, Powerlevel10k, Zinit, Oh My Zsh, and the standalone plugins imply Zsh configuration; pnpm, OpenCode TUI, Codex CLI, and Commitizen imply fnm and Node.js; git-cz implies Commitizen; the VS Code command implies VS Code; AltTab implies the AltTab app.
+The two Zsh plugins require Zinit. Zinit and Oh My Zsh require Zsh configuration and conflict with each other; Shell aliases and Powerlevel10k also require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
+
+On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
 Choices in the last column have no verified non-Homebrew installer in this release. They stay visible, review lists them as Skipped with the reason `manual install required`, and they do not block the rest of the plan.
 
@@ -58,7 +62,7 @@ Pap.er is an optional, unchecked Apps choice: a macOS wallpaper app from the off
 
 ## Font presets
 
-Maple Mono NF CN and Monaspace are optional, unchecked Apps choices. They are separate from the raw-color `ghostty-theme` preset: Suitup installs font files into `~/Library/Fonts`, reuses known files, and prints the exact `font-family` line for the Ghostty config layer that sets your font. The font preset itself installs files only; selecting `Ghostty configuration` too adds the family to the fresh managed appearance. Neither path edits an existing unowned config; the font preset does not change `font-size`, launch Ghostty, or switch the current font.
+Maple Mono NF CN and Monaspace are optional choices in **Fonts**. Suitup installs font files into `~/Library/Fonts`, reuses known files, and prints the exact `font-family` line for your Ghostty config. Selecting `Ghostty configuration` too adds the family to a fresh managed appearance. The font preset does not edit an existing config, change `font-size`, or launch Ghostty.
 
 | Preset | Families | Official package | Notes |
 |--------|----------|------------------|-------|
@@ -91,7 +95,7 @@ The font preset does not write or change `font-size`; keep your current value. F
 
 ## Ghostty
 
-Ghostty app, Ghostty configuration, and Ghostty theme are separate choices.
+Ghostty configuration and theme can be selected separately. In setup, either requires the Ghostty app; Suitup reuses an app already installed in the user's or shared Applications folder. The standalone `suitup ghostty-theme` command does not require or install the app.
 
 - The fresh managed configuration sets `font-size = 16`, `window-padding-x = 4`, `window-padding-y = 4`, `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
 - For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you.
@@ -103,7 +107,7 @@ Ghostty app, Ghostty configuration, and Ghostty theme are separate choices.
 - If `~/.config/ghostty/config` already exists and Suitup does not own it, `suitup ghostty-theme` still stages only the preset at `~/.config/ghostty/themes/suitup`; it never edits that config.
 - The command refuses to overwrite a same-named theme file that Suitup does not own.
 - `suitup ghostty-theme` writes only the palette file and never writes `theme = suitup` itself. The setup configuration row adds it only when both `Ghostty configuration` and `Ghostty theme` are selected.
-- Suitup never changes the Ghostty app choice and never launches Ghostty.
+- Suitup never launches Ghostty.
 
 To use the theme on an existing or unmanaged config, add this line yourself:
 

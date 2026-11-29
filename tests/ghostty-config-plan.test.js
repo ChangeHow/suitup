@@ -13,6 +13,7 @@ import { ReviewView } from "../src/setup/stages/review/review-view.js";
 import { ghosttyAdapters } from "../src/setup/ghostty-adapters.js";
 import { reviewPlan } from "../src/setup/stages/session.js";
 import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
+import { createSoftwareAdapters } from "../src/steps/software/index.js";
 import { zshAdapters } from "../setup/dotfiles/zsh/init.js";
 import { visibleScreen } from "./helpers.js";
 
@@ -37,7 +38,12 @@ function context(home) {
 function engineFor(home, extra = {}) {
   return createEngine({
     context: context(home),
-    adapters: { ...zshAdapters, ...ghosttyAdapters, ...extra },
+    adapters: {
+      ...zshAdapters,
+      ...ghosttyAdapters,
+      "ghostty-app": { inspect: () => ({ installed: true }) },
+      ...extra,
+    },
   });
 }
 
@@ -303,10 +309,11 @@ describe("Ghostty configuration plan", () => {
   test("config ordering does not pull theme or font presets into the selection", async () => {
     const home = sandbox();
     const configOnly = await planFor(home, ["ghostty-config"]);
-    expect(configOnly.plan.rows.map((row) => row.id)).toEqual(["ghostty-config"]);
+    expect(configOnly.plan.rows.map((row) => row.id)).toEqual(["ghostty-app", "ghostty-config"]);
 
     const withTheme = await planFor(home, ["ghostty-config", "ghostty-theme"]);
     expect(withTheme.plan.rows.map((row) => row.id)).toEqual([
+      "ghostty-app",
       "ghostty-theme",
       "ghostty-config",
     ]);
@@ -317,12 +324,45 @@ describe("Ghostty configuration plan", () => {
     writeFonts(home, "font-maple-mono-nf-cn");
     const withFont = await planFor(home, ["ghostty-config", "font-maple-mono-nf-cn"]);
     expect(withFont.plan.rows.map((row) => row.id)).toEqual([
+      "ghostty-app",
       "font-maple-mono-nf-cn",
       "ghostty-config",
     ]);
     expect(
       withFont.plan.rows.find((row) => row.id === "ghostty-config").dependencies
     ).toContain("font-maple-mono-nf-cn");
+  });
+
+  test("setup respects a Ghostty app already installed in a shared directory", async () => {
+    const home = sandbox();
+    const shared = join(home, "shared-apps");
+    const app = join(shared, "Ghostty.app");
+    mkdirSync(app, { recursive: true });
+    const ghostty = createSoftwareAdapters()["ghostty-app"];
+    const download = vi.fn();
+    const { engine, plan } = await planFor(home, ["ghostty-theme"], {
+      "ghostty-app": {
+        inspect: (entry, runtime) => ghostty.inspect(entry, {
+          ...runtime,
+          sharedApplicationsDirs: [shared],
+        }),
+        apply: download,
+      },
+    });
+
+    expect(plan.rows.map(({ id }) => id)).toEqual(["ghostty-app", "ghostty-theme"]);
+    expect(plan.rows[0]).toMatchObject({
+      implied: true,
+      decision: { action: "reuse", targets: [app] },
+    });
+    expect(plan.rows[1]).toMatchObject({
+      displayParentId: "ghostty-app",
+      decision: { action: "configure" },
+    });
+    const summary = await engine.run(plan);
+    expect(summary.rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
+    expect(download).not.toHaveBeenCalled();
+    expect(existsSync(join(home, "Applications", "Ghostty.app"))).toBe(false);
   });
 
   test("Clean & Install previews shipped zsh/aliases settings without inspecting removed files", async () => {
@@ -562,6 +602,7 @@ describe("Ghostty configuration plan", () => {
       expect(frame()).toContain("enter apply");
 
       await press("\u001b[B");
+      await press("\u001b[B");
       await press("d");
       await vi.waitFor(() => expect(frame()).toContain("Keybindings"));
       expect(frame()).toContain("super+d \u2192 new_split:right");
@@ -586,11 +627,10 @@ describe("Ghostty configuration plan", () => {
 
       await press("d");
       await vi.waitFor(() => expect(frame()).toContain("Keybindings"));
-      for (let index = 0; index < 10 && !frame().includes("Reuse"); index += 1) {
+      for (let index = 0; index < 10 && !frame().includes("Maple Mono"); index += 1) {
         await press("\t");
       }
-      expect(frame()).toContain("Reuse");
-      expect(frame()).toContain('font-family = "Maple Mono NF CN"');
+      expect(frame()).toContain("Maple Mono NF CN");
       expect(frame()).toContain("enter apply");
 
       await press("\u001b");

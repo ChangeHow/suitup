@@ -238,7 +238,7 @@ function npmEnvironment(context) {
     npm_config_userconfig: npmrc,
     NPM_CONFIG_USERCONFIG: npmrc,
     PNPM_HOME: pnpmHome(context),
-    PATH: withPath(context, [npmBin(context), localBin(context), fnmDefaultBin(context)]),
+    PATH: withPath(context, [fnmDefaultBin(context), npmBin(context)]),
   };
 }
 
@@ -618,6 +618,11 @@ function homebrewAdapter(deps) {
 }
 
 function fnmNodeAdapter(deps) {
+  function hasDefaultRuntime(context) {
+    const bin = fnmDefaultBin(context);
+    return isExecutable(join(bin, "node")) && isExecutable(join(bin, "npm"));
+  }
+
   async function ensureFnm(context) {
     const candidates = [join(localBin(context), "fnm"), join(fnmDir(context), "fnm")];
     let fnm = findCommand(context, "fnm", candidates);
@@ -666,11 +671,12 @@ function fnmNodeAdapter(deps) {
         join(fnmDir(context), "fnm"),
       ]);
       return {
-        installed: Boolean(fnm) && isExecutable(join(fnmDefaultBin(context), "node")),
+        installed: Boolean(fnm) && hasDefaultRuntime(context),
       };
     },
     async apply(entry, context) {
       const fnm = await ensureFnm(context);
+      if (hasDefaultRuntime(context)) return;
       const environment = {
         ...context.env,
         FNM_DIR: fnmDir(context),
@@ -693,8 +699,8 @@ function fnmNodeAdapter(deps) {
         log: context.log,
       });
 
-      if (!isExecutable(join(fnmDefaultBin(context), "node"))) {
-        throw new Error("fnm installed Node.js but did not create the default Node.js runtime");
+      if (!hasDefaultRuntime(context)) {
+        throw new Error("fnm did not provide both node and npm in its default runtime");
       }
     },
   };
@@ -1095,7 +1101,8 @@ function ghosttyAppAdapter(deps) {
   return {
     lane: "applications",
     inspect(entry, context) {
-      return { installed: Boolean(findApp(context, "Ghostty.app")) };
+      const app = findApp(context, "Ghostty.app");
+      return app ? { installed: true, targets: [app] } : { installed: false };
     },
     async apply(entry, context) {
       if (context.platform !== "darwin") {

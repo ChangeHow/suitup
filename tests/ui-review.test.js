@@ -14,6 +14,7 @@ import {
   DETAIL_PAGE_SIZE,
   paginateLines,
   reviewGroups,
+  reviewRows,
   rowDetail,
   rowsWithDepth,
   targetLines,
@@ -137,6 +138,13 @@ function mixedPlan() {
   };
 }
 
+function nestedPlan(nodeAction = "reuse") {
+  const catalog = loadCatalog({ platform: "darwin" });
+  return createPlan(catalog, ["zinit", "git-cz", "codex"], {
+    inspect: async (entry) => ({ installed: nodeAction === "reuse" && entry.id === "fnm-node" }),
+  });
+}
+
 describe("review model", () => {
   test("keeps dependency depth and exposes files for the focused row", () => {
     const rows = rowsWithDepth([
@@ -220,6 +228,41 @@ describe("review model", () => {
     ]);
   });
 
+  test("keeps each row once and nests cross-action children after their display parent", async () => {
+    const plan = await nestedPlan();
+    const snapshot = JSON.stringify(plan);
+    const groups = reviewGroups(plan.rows);
+    const ordered = reviewRows(plan.rows);
+    const titles = new Map(plan.rows.map((row) => [row.id, row.title]));
+
+    expect(groups.map((group) => group.label)).toEqual(["Configuration", "Install", "Reuse"]);
+    expect(groups.map((group) => group.rows.map((row) => row.id))).toEqual([
+      ["zsh-config", "zinit"],
+      ["codex"],
+      ["fnm-node", "commitizen", "git-cz"],
+    ]);
+    expect(ordered.map((row) => row.id)).toEqual([
+      "zsh-config",
+      "zinit",
+      "codex",
+      "fnm-node",
+      "commitizen",
+      "git-cz",
+    ]);
+    expect(new Set(ordered.map((row) => row.id)).size).toBe(plan.rows.length);
+    expect(ordered.find((row) => row.id === "git-cz").depth).toBe(2);
+    expect(JSON.stringify(plan)).toBe(snapshot);
+    expect(rowDetail(plan.rows.find((row) => row.id === "git-cz"), 76, titles)).toEqual([
+      "requires Commitizen",
+      "file (1): ~/.czrc",
+    ]);
+    expect(rowDetail(plan.rows.find((row) => row.id === "codex"), 76, titles)).toEqual([
+      "requires fnm and Node.js",
+      "installer: codex",
+      "file (1): ~/.local/bin/codex",
+    ]);
+  });
+
   test("pages every full target path for a focused row", () => {
     const targets = Array.from(
       { length: 19 },
@@ -282,6 +325,60 @@ describe("review screen", () => {
       expect(output).toContain("d expand");
       expect(output.split("\n").length).toBeLessThanOrEqual(columns === 80 ? 24 : 32);
     }
+  });
+
+  test("nests cross-action children once with action cues at both review sizes", async () => {
+    for (const parentAction of ["install", "reuse"]) {
+      const plan = await nestedPlan(parentAction);
+      for (const [columns, rows] of [[80, 24], [100, 32]]) {
+        const output = plain(
+          renderToString(
+            createElement(ReviewView, { plan, columns, rows }),
+            { columns }
+          )
+        );
+        const lines = output.split("\n");
+        const configHeading = lines.findIndex((line) => line.trim() === "Configuration");
+        const parentHeading = lines.findIndex(
+          (line) => line.trim() === (parentAction === "install" ? "Install" : "Reuse")
+        );
+        const fnm = lines.findIndex((line) => line.trim() === "fnm and Node.js");
+        const commitizen = lines.findIndex((line) => line.includes("Commitizen"));
+        const gitCz = lines.findIndex((line) => line.includes("git-cz"));
+        const zinit = lines.findIndex((line) => line.includes("Zinit"));
+
+        expect(configHeading).toBeLessThan(parentHeading);
+        expect(parentHeading).toBeLessThan(fnm);
+        expect(fnm + 1).toBe(commitizen);
+        expect(commitizen + 1).toBe(gitCz);
+        expect(lines[gitCz].startsWith("      + git-cz")).toBe(true);
+        expect(lines[gitCz]).toContain("configure \u00b7 ~/.czrc");
+        expect(lines[zinit].startsWith("    Zinit")).toBe(true);
+        expect(lines[zinit]).toContain("install");
+        expect(output.match(/git-cz/g)).toHaveLength(1);
+        expect(output).toContain("enter apply");
+        expect(lines.length).toBeLessThanOrEqual(rows);
+      }
+    }
+  });
+
+  test("expanded nested rows show required dependency titles and files", async () => {
+    const output = plain(
+      renderToString(
+        createElement(ReviewView, {
+          plan: await nestedPlan(),
+          columns: 100,
+          rows: 32,
+          expanded: new Set(["git-cz"]),
+        }),
+        { columns: 100 }
+      )
+    );
+
+    expect(output).toContain("requires Commitizen");
+    expect(output).not.toContain("requires commitizen");
+    expect(output).toContain("1. ~/.czrc");
+    expect(output.split("\n").length).toBeLessThanOrEqual(32);
   });
 
   test("shows the exact font-family recipe in the font row and focused details", () => {

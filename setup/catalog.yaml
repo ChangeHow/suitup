@@ -21,22 +21,28 @@ groups:
     description: Zsh startup files, prompt, and plugin manager.
   - id: ghostty
     label: Ghostty
-    description: The terminal app and its independent configuration choices.
+    description: The terminal app and its optional configuration and theme.
     selectable: false
   - id: apps
     label: Apps
     description: Desktop applications.
+  - id: fonts
+    label: Fonts
+    description: Font presets and manual font options.
   - id: developer-tools
     label: Developer tools
     description: Runtimes and command-line tools.
+  - id: agents
+    label: Agents
+    description: Terminal coding agents.
   - id: integrations
     label: Integrations
-    description: Editor commands and commit conventions.
+    description: Editor command integration.
 
 entries:
   - id: homebrew
     label: Homebrew
-    description: Optional package manager. Installs Homebrew only; Suitup never uses it to install other software.
+    description: Optional package manager; Suitup does not use it to install other tools.
     group: foundations
     source: homebrew
     installer: homebrew
@@ -153,39 +159,33 @@ entries:
 
   - id: zsh-autosuggestions
     label: zsh-autosuggestions
-    description: Standalone history suggestions for shells without Zinit or Oh My Zsh.
+    description: Suggest commands from your shell history.
     group: shell
     source: git
     installer: zsh-autosuggestions
     kind: software
-    dependsOn: [zsh-config]
-    defaultOnFresh: false
-    targets:
-      - ~/.config/zsh/shared/plugins-standalone.zsh
-      - ~/.config/zsh/shared/plugins.zsh
+    dependsOn: [zinit]
+    defaultOnFresh: true
     resources:
       - from: dotfiles/zsh/shared/plugins-standalone.zsh
         to: ~/.config/zsh/shared/plugins-standalone.zsh
 
   - id: zsh-syntax-highlighting
     label: zsh-syntax-highlighting
-    description: Standalone command highlighting for shells without Zinit or Oh My Zsh.
+    description: Highlight Zsh commands as you type.
     group: shell
     source: git
     installer: zsh-syntax-highlighting
     kind: software
-    dependsOn: [zsh-config]
-    defaultOnFresh: false
-    targets:
-      - ~/.config/zsh/shared/syntax-highlighting.zsh
-      - ~/.config/zsh/shared/plugins.zsh
+    dependsOn: [zinit]
+    defaultOnFresh: true
     resources:
       - from: dotfiles/zsh/shared/syntax-highlighting.zsh
         to: ~/.config/zsh/shared/syntax-highlighting.zsh
 
   - id: ghostty-app
     label: Ghostty App
-    description: Terminal emulator. Default checked on first run only.
+    description: Native terminal emulator for macOS.
     group: ghostty
     source: official
     installer: ghostty-app
@@ -197,11 +197,12 @@ entries:
 
   - id: ghostty-config
     label: Ghostty configuration
-    description: Modular behavior, window, and keybinding files. Co-selected theme/font presets add their activation line to the managed appearance; the app choice is independent.
+    description: Window and keybinding defaults. Applies selected theme and font to a fresh config.
     group: ghostty
     source: dotfile
     installer: ghostty-config
     kind: config
+    dependsOn: [ghostty-app]
     defaultOnFresh: false
     after:
       - ghostty-theme
@@ -216,18 +217,19 @@ entries:
 
   - id: ghostty-theme
     label: Ghostty theme
-    description: Theme preset only. Independent of the app and configuration choices.
+    description: Suitup color palette; apply with Ghostty configuration or activate manually.
     group: ghostty
     source: dotfile
     installer: ghostty-theme
     kind: config
+    dependsOn: [ghostty-app]
     defaultOnFresh: false
     targets:
       - ~/.config/ghostty/themes/suitup
 
   - id: openchamber-desktop
     label: OpenChamber Desktop
-    description: Primary desktop application, installed from its official GitHub release.
+    description: Desktop workspace for coding agents.
     group: apps
     source: official
     installer: openchamber-desktop
@@ -239,7 +241,7 @@ entries:
 
   - id: vscode-app
     label: VS Code
-    description: Visual Studio Code application from the official Microsoft download service.
+    description: Microsoft's code editor and extension platform.
     group: apps
     source: official
     installer: vscode-app
@@ -251,7 +253,7 @@ entries:
 
   - id: chrome-app
     label: Google Chrome
-    description: Google Chrome from Google's official universal macOS disk image. Prechecked on first run only.
+    description: Google's web browser for macOS.
     group: apps
     source: official
     installer: chrome-app
@@ -263,7 +265,7 @@ entries:
 
   - id: obsidian-app
     label: Obsidian
-    description: Note-taking app from the official Obsidian GitHub release, as a universal macOS disk image.
+    description: Local Markdown notes with links between them.
     group: apps
     source: official
     installer: obsidian-app
@@ -275,7 +277,7 @@ entries:
 
   - id: alfred-app
     label: Alfred
-    description: Launcher from the official alfredapp.com universal disk image. Alfred 6 is installed; an existing Alfred app is reused.
+    description: App launcher and file search. Installs Alfred 6 or reuses an existing Alfred.
     group: apps
     source: official
     installer: alfred-app
@@ -287,7 +289,7 @@ entries:
 
   - id: raycast
     label: Raycast
-    description: Raycast from its official download service. Apple Silicon receives Raycast 2 on macOS Tahoe or later and Raycast 1 before Tahoe; Intel receives Raycast 1. Raycast requires macOS 13 or later.
+    description: Launcher for macOS 13+. Raycast 2 on Apple Silicon with Tahoe or later; Raycast 1 otherwise.
     group: apps
     source: official
     installer: raycast-app
@@ -299,7 +301,7 @@ entries:
 
   - id: iina-app
     label: IINA
-    description: Free, open-source media player from the official IINA disk image. Requires macOS 12 on Apple Silicon and macOS 11 on Intel. Opt-in.
+    description: Free, open-source media player. Requires macOS 12+ on Apple Silicon or 11+ on Intel.
     group: apps
     source: official
     installer: iina-app
@@ -311,7 +313,7 @@ entries:
 
   - id: keka-app
     label: Keka
-    description: Free archiver from the official Keka web download. The paid App Store listing is the same app; Suitup uses only the free download. Opt-in.
+    description: File archiver from the official Keka web download, which is free.
     group: apps
     source: official
     installer: keka-app
@@ -323,7 +325,7 @@ entries:
 
   - id: alttab
     label: AltTab
-    description: Windows-style Option-Tab window switcher for macOS. Installs the free app and Suitup's supplied preferences; existing preferences are left untouched.
+    description: Windows-style Option-Tab switcher for macOS 12+. Keeps existing preferences.
     group: apps
     source: official
     installer: alttab-preferences
@@ -337,7 +339,7 @@ entries:
 
   - id: itsycal
     label: Itsycal
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: Menu bar calendar. Install manually.
     group: apps
     source: manual
     installer: manual
@@ -348,7 +350,7 @@ entries:
 
   - id: postman
     label: Postman
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: API client. Install manually.
     group: apps
     source: manual
     installer: manual
@@ -359,7 +361,7 @@ entries:
 
   - id: paper
     label: Pap.er
-    description: macOS wallpaper app from the official paperapp.net direct DMG. Free at the time of writing; the developer plans a richer paid version. Suitup reuses an existing Pap.er and never launches it or changes the wallpaper.
+    description: Wallpaper browser from the official paperapp.net DMG. Suitup never launches it or changes the wallpaper.
     group: apps
     source: official
     installer: paper-app
@@ -371,8 +373,8 @@ entries:
 
   - id: font-maple-mono-nf-cn
     label: Maple Mono NF CN
-    description: Maple Mono NF CN from the official Maple Mono GitHub release (Nerd Font icons and CJK). Optional; installs four terminal faces into ~/Library/Fonts and prints the exact font-family line. Suitup never edits Ghostty config.
-    group: apps
+    description: Four terminal faces with Nerd Font icons and CJK. Prints the font-family line.
+    group: fonts
     source: official
     installer: font-maple-mono-nf-cn
     kind: software
@@ -387,8 +389,8 @@ entries:
 
   - id: font-monaspace
     label: Monaspace Neon / Argon
-    description: Plain Monaspace static fonts from the official GitHub release (not Nerd Font). Installs the Neon and Argon terminal faces into ~/Library/Fonts and prints the exact font-family line; Suitup never edits Ghostty config.
-    group: apps
+    description: Neon and Argon terminal faces without Nerd Font icons. Prints the font-family line.
+    group: fonts
     source: official
     installer: font-monaspace
     kind: software
@@ -409,8 +411,8 @@ entries:
 
   - id: font-space-mono
     label: Space Mono
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
-    group: apps
+    description: Monospace typeface. Install manually.
+    group: fonts
     source: manual
     installer: manual
     kind: software
@@ -418,7 +420,7 @@ entries:
 
   - id: fnm-node
     label: fnm and Node.js
-    description: fnm from its official installer and Node.js LTS. The runtime is separate from the private Node.js Suitup uses to run itself.
+    description: Node.js LTS and npm for your tools, managed by fnm.
     group: developer-tools
     source: official
     installer: fnm-node
@@ -430,7 +432,7 @@ entries:
 
   - id: bun
     label: Bun
-    description: Standalone JavaScript runtime installed from the official Bun release archive.
+    description: JavaScript runtime and package manager.
     group: developer-tools
     source: official
     installer: bun
@@ -442,7 +444,7 @@ entries:
 
   - id: pnpm
     label: pnpm
-    description: Pinned to 11.21.0. Global npm packages use ~/.local and PNPM_HOME stays independent.
+    description: JavaScript package manager, pinned to 11.21.0.
     group: developer-tools
     source: npm
     installer: pnpm
@@ -454,7 +456,7 @@ entries:
 
   - id: bat
     label: bat
-    description: Installed from the official sharkdp/bat GitHub release archive.
+    description: View files with syntax highlighting and Git change markers.
     group: developer-tools
     source: official
     installer: bat
@@ -466,7 +468,7 @@ entries:
 
   - id: eza
     label: eza
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: Colorful replacement for ls. Install manually.
     group: developer-tools
     source: manual
     installer: manual
@@ -475,7 +477,7 @@ entries:
 
   - id: fzf
     label: fzf
-    description: Installed from the official junegunn/fzf GitHub release archive.
+    description: Interactive fuzzy finder for your terminal.
     group: developer-tools
     source: official
     installer: fzf
@@ -487,7 +489,7 @@ entries:
 
   - id: fd
     label: fd
-    description: Installed from the official sharkdp/fd GitHub release archive.
+    description: Find files and directories by name.
     group: developer-tools
     source: official
     installer: fd
@@ -499,7 +501,7 @@ entries:
 
   - id: atuin
     label: atuin
-    description: Installed from the official atuinsh/atuin GitHub release archive.
+    description: Search and optionally sync your shell history.
     group: developer-tools
     source: official
     installer: atuin
@@ -511,7 +513,7 @@ entries:
 
   - id: zoxide
     label: zoxide
-    description: Installed from the official ajeetdsouza/zoxide GitHub release archive.
+    description: Jump to frequently used directories.
     group: developer-tools
     source: official
     installer: zoxide
@@ -523,7 +525,7 @@ entries:
 
   - id: ripgrep
     label: ripgrep
-    description: Installed from the official BurntSushi/ripgrep GitHub release archive.
+    description: Fast recursive text search with rg.
     group: developer-tools
     source: official
     installer: ripgrep
@@ -535,7 +537,7 @@ entries:
 
   - id: mole
     label: Mole
-    description: macOS cleanup CLI from its official install script. Installs the command only; Suitup never runs cleanup.
+    description: macOS cleanup command. Suitup never runs cleanup.
     group: developer-tools
     source: official
     installer: mole
@@ -547,7 +549,7 @@ entries:
 
   - id: shuttle
     label: Shuttle
-    description: Free local computer-use runtime for OpenChamber CUA. Installs Shuttle.app and the shuttle command; macOS permissions and MCP registration stay manual.
+    description: Runtime for OpenChamber CUA on macOS 13.5+. Permissions and MCP setup are manual.
     group: developer-tools
     source: official
     installer: shuttle
@@ -560,7 +562,7 @@ entries:
 
   - id: gh
     label: GitHub CLI
-    description: Official GitHub CLI. Installs the gh command only; signing in and any permissions stay optional and explicit.
+    description: Work with GitHub from the terminal. Sign-in is optional.
     group: developer-tools
     source: official
     installer: github-cli
@@ -572,7 +574,7 @@ entries:
 
   - id: htop
     label: htop
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: Interactive process monitor. Install manually.
     group: developer-tools
     source: manual
     installer: manual
@@ -581,7 +583,7 @@ entries:
 
   - id: tree
     label: tree
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: Display a directory tree. Install manually.
     group: developer-tools
     source: manual
     installer: manual
@@ -590,41 +592,17 @@ entries:
 
   - id: jq
     label: jq
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+    description: Query and transform JSON. Install manually.
     group: developer-tools
     source: manual
     installer: manual
     kind: software
     defaultOnFresh: false
 
-  - id: opencode-tui
-    label: OpenCode TUI
-    description: Optional standalone terminal client. Not checked by default and independent of OpenChamber Desktop.
-    group: developer-tools
-    source: npm
-    installer: opencode-tui
-    kind: software
-    dependsOn: [fnm-node]
-    defaultOnFresh: false
-    targets:
-      - ~/.local/bin/opencode
-
-  - id: codex
-    label: Codex CLI
-    description: Optional Codex terminal client. Not recommended and not checked by default.
-    group: developer-tools
-    source: npm
-    installer: codex
-    kind: software
-    dependsOn: [fnm-node]
-    defaultOnFresh: false
-    targets:
-      - ~/.local/bin/codex
-
   - id: commitizen
     label: Commitizen
-    description: Commit convention tooling. Commitizen supplies the git-cz shim; the separate npm git-cz package is not installed.
-    group: integrations
+    description: Interactive commit messages. Supplies the cz and git-cz commands.
+    group: developer-tools
     source: npm
     installer: commitizen
     kind: software
@@ -636,8 +614,8 @@ entries:
 
   - id: git-cz
     label: git-cz
-    description: Commitizen project configuration. Existing ~/.czrc settings are never overwritten.
-    group: integrations
+    description: Commitizen settings for git-cz. Keeps an existing ~/.czrc.
+    group: developer-tools
     source: dotfile
     installer: git-cz-config
     kind: config
@@ -647,9 +625,33 @@ entries:
       - from: dotfiles/commitizen/.czrc
         to: ~/.czrc
 
+  - id: opencode-tui
+    label: OpenCode TUI
+    description: OpenCode's coding agent for the terminal.
+    group: agents
+    source: npm
+    installer: opencode-tui
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/opencode
+
+  - id: codex
+    label: Codex CLI
+    description: OpenAI's coding agent for the terminal.
+    group: agents
+    source: npm
+    installer: codex
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/codex
+
   - id: vscode-code
     label: VS Code command
-    description: The code command for the installed VS Code app. Same-name commands are not overwritten.
+    description: Open VS Code from the terminal. Keeps an existing code command.
     group: integrations
     source: official
     installer: vscode-code

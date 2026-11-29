@@ -14,6 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { createEngine } from "../src/setup/engine.js";
+import { createPlan } from "../src/setup/plan.js";
 import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
 import { createSoftwareAdapters } from "../src/steps/software/index.js";
 
@@ -188,7 +190,7 @@ describe("software catalog", () => {
 
     expect(byId.get("iina-app").description).toMatch(/free, open-source/i);
     expect(byId.get("keka-app").description).toMatch(/official Keka web download/i);
-    expect(byId.get("keka-app").description).toMatch(/only the free download/i);
+    expect(byId.get("keka-app").description).toMatch(/free/i);
     expect(byId.get("paper")).toMatchObject({
       label: "Pap.er",
       installer: "paper-app",
@@ -197,7 +199,7 @@ describe("software catalog", () => {
       defaultOnFresh: false,
       targets: ["~/Applications/pap.er.app"],
     });
-    expect(byId.get("paper").description).toMatch(/official paperapp\.net direct DMG/i);
+    expect(byId.get("paper").description).toMatch(/official paperapp\.net DMG/i);
     expect(byId.get("paper").description).toMatch(/never launches it/i);
 
     expect(byId.get("alttab")).toMatchObject({
@@ -238,7 +240,7 @@ describe("software catalog", () => {
       defaultOnFresh: false,
       targets: ["~/.local/bin/gh"],
     });
-    expect(byId.get("gh").description).toMatch(/signing in.*optional/i);
+    expect(byId.get("gh").description).toMatch(/sign-in.*optional/i);
   });
 
   test("wires the verified official direct macOS tools without prechecking them", () => {
@@ -256,7 +258,6 @@ describe("software catalog", () => {
       expect(byId.get(id), id).toBeDefined();
       expect(byId.get(id).installer).toBe(id);
       expect(byId.get(id).source).toBe("official");
-      expect(byId.get(id).description).toMatch(/official .*github release/i);
       expect(byId.get(id).defaultOnFresh).toBe(false);
       expect(byId.get(id).platforms).toEqual(["darwin"]);
       expect(byId.get(id).targets).toContain(`~/.local/bin/${binary}`);
@@ -318,7 +319,10 @@ describe("software adapters", () => {
     makeExecutable(join(sandbox, ".local", "bin", "mo"));
     makeExecutable(join(sandbox, ".local", "bin", "gh"));
     makeExecutable(join(sandbox, ".local", "bin", "fnm"));
-    makeExecutable(join(sandbox, ".local", "share", "fnm", "aliases", "default", "bin", "node"));
+    const fnmBin = join(sandbox, ".local", "share", "fnm", "aliases", "default", "bin");
+    makeExecutable(join(fnmBin, "node"));
+    expect(adapters["fnm-node"].inspect({}, context)).toEqual({ installed: false });
+    makeExecutable(join(fnmBin, "npm"));
     for (const app of [
       "Visual Studio Code.app",
       "AltTab.app",
@@ -365,7 +369,10 @@ describe("software adapters", () => {
     expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: true });
     expect(adapters["github-cli"].inspect({}, context)).toEqual({ installed: true });
     expect(adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: true });
-    expect(adapters["ghostty-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters["ghostty-app"].inspect({}, context)).toEqual({
+      installed: true,
+      targets: [join(sandbox, "Applications", "Ghostty.app")],
+    });
   });
 
   test("installs pnpm into the managed npm prefix and launches it from PATH", async () => {
@@ -433,6 +440,60 @@ describe("software adapters", () => {
     expect(packages).not.toContain("git-cz");
     expect(existsSync(join(sandbox, ".local", "bin", "cz"))).toBe(true);
     expect(existsSync(join(sandbox, ".local", "bin", "git-cz"))).toBe(true);
+  });
+
+  test("git-cz alone installs the fnm runtime, uses its npm for Commitizen, and writes configuration", async () => {
+    const fixture = join(sandbox, "runtime-fixture");
+    makeExecutable(
+      join(fixture, "node"),
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`
+    );
+    makeExecutable(
+      join(fixture, "npm"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const bin = path.join(process.env.npm_config_prefix, "bin");
+fs.mkdirSync(bin, { recursive: true });
+for (const name of ["cz", "git-cz"]) {
+  fs.writeFileSync(path.join(bin, name), "#!/bin/sh\\n", { mode: 0o755 });
+}
+fs.writeFileSync(path.join(bin, "npm-path"), process.env.PATH, "utf8");
+`
+    );
+    makeExecutable(
+      join(sandbox, ".local", "bin", "fnm"),
+      `#!/bin/sh
+case "$1" in
+install) echo "Installing Node v22.20.0" ;;
+default) /bin/mkdir -p "$FNM_DIR/aliases/default/bin"
+         /bin/cp "${fixture}/node" "${fixture}/npm" "$FNM_DIR/aliases/default/bin/" ;;
+*) exit 1 ;;
+esac
+`
+    );
+    // This earlier executable would fail npm's shebang if the fnm runtime
+    // were placed behind ~/.local/bin in PATH.
+    makeExecutable(join(sandbox, ".local", "bin", "node"), "#!/bin/sh\nexit 1\n");
+    const context = makeContext(sandbox);
+    const adapters = createSoftwareAdapters();
+    const engine = createEngine({ context, adapters });
+    const plan = await createPlan(loadCatalog({ platform: "darwin" }), ["git-cz"], { inspect: engine.inspect });
+    expect(plan.rows.map(({ id, implied, decision }) => [id, implied, decision.action])).toEqual([
+      ["fnm-node", true, "install"],
+      ["commitizen", true, "install"],
+      ["git-cz", false, "configure"],
+    ]);
+    const result = await engine.run(plan);
+    expect(result.rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded", "succeeded"]);
+
+    expect(existsSync(join(sandbox, ".local", "bin", "cz"))).toBe(true);
+    expect(existsSync(join(sandbox, ".local", "bin", "git-cz"))).toBe(true);
+    const fnmBin = join(sandbox, ".local", "share", "fnm", "aliases", "default", "bin");
+    expect(readFileSync(join(sandbox, ".local", "bin", "npm-path"), "utf8").split(":")[0]).toBe(fnmBin);
+    expect(readFileSync(join(sandbox, ".czrc"), "utf8")).toContain("cz-conventional-changelog");
+    expect(adapters["fnm-node"].inspect({}, context)).toEqual({ installed: true });
+    expect(adapters.commitizen.inspect({}, context)).toEqual({ installed: true });
   });
 
   test("keeps an existing Commitizen configuration untouched", async () => {

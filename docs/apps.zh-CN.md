@@ -13,17 +13,21 @@
 | 分组 | 首次运行预选 | 可选（不勾选） | 仅手动安装 |
 |------|-------------|---------------|-----------|
 | Foundations | Homebrew（仅安装 Homebrew 本身） | — | — |
-| Shell | Zsh 配置、aliases、Powerlevel10k、Zinit | Oh My Zsh、zsh-autosuggestions、zsh-syntax-highlighting | — |
+| Shell | Zsh 配置、aliases、Powerlevel10k、Zinit 及其插件 zsh-autosuggestions 和 zsh-syntax-highlighting | Oh My Zsh | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er、Maple Mono NF CN、Monaspace | Itsycal、Postman、Space Mono |
-| Developer tools | fnm + Node.js、Bun、pnpm | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI、OpenCode TUI、Codex CLI | eza、htop、tree、jq |
-| Integrations | Commitizen、git-cz、VS Code 命令 | — | — |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er | Itsycal、Postman |
+| Fonts | — | Maple Mono NF CN、Monaspace Neon / Argon | Space Mono |
+| Developer tools | fnm + Node.js、Bun、pnpm、Commitizen、git-cz | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI | eza、htop、tree、jq |
+| Agents | — | OpenCode TUI、Codex CLI | — |
+| Integrations | VS Code 命令 | — | — |
 
 新安装的 GUI 应用会放在当前用户的 `~/Applications`。Suitup 也会只读检查共享的 `/Applications`，已有应用直接复用，不复制、不升级。Shuttle 保持其明确的 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的 sandbox/覆盖路径，不是自动回退到共享位置。
 
-Ghostty 应用、所有可安装的 Apps 选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
+Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
 
-Zinit 与 Oh My Zsh 互斥。aliases、Powerlevel10k、Zinit、Oh My Zsh 和独立插件隐含 Zsh 配置；pnpm、OpenCode TUI、Codex CLI 和 Commitizen 隐含 fnm + Node.js；git-cz 隐含 Commitizen；VS Code 命令隐含 VS Code；AltTab 隐含 AltTab 应用。
+两个 Zsh 插件都需要 Zinit。Zinit 和 Oh My Zsh 都需要 Zsh 配置，两者互斥；aliases 和 Powerlevel10k 也需要 Zsh 配置。pnpm、OpenCode TUI、Codex CLI 和 Commitizen 需要 fnm + Node.js；git-cz 会设置 Commitizen，并需要 Commitizen 及其 Node.js 运行环境。VS Code 命令需要 VS Code，AltTab 会一并安装或复用 AltTab 应用。
+
+全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
 最后一列的选项在本版本中没有已验证的非 Homebrew 安装方式。它们仍然可见，review 中列为 Skipped 并注明原因 `manual install required`，但不会阻止计划中的其余部分。
 
@@ -58,7 +62,7 @@ Pap.er 是可选的、默认不勾选的 Apps 选项：来自官方 [paperapp.ne
 
 ## 字体预设
 
-Maple Mono NF CN 和 Monaspace 是可选的、默认不勾选的 Apps 选项。它们与 raw-color 的 `ghostty-theme` 预设分开：Suitup 把字体文件安装到 `~/Library/Fonts`，复用已有文件，并打印需要添加到设置字体的 Ghostty 配置层的准确 `font-family` 行。字体预设本身只安装文件；如果同时选择 `Ghostty configuration`，Suitup 会把该 family 加入全新的受管外观。两条路径都不会编辑已有的非 Suitup 配置；字体预设不会修改 `font-size`、不会启动 Ghostty，也不会切换当前字体。
+Maple Mono NF CN 和 Monaspace 是 **Fonts** 下的可选项。Suitup 把字体文件安装到 `~/Library/Fonts`，复用已有文件，并打印 Ghostty 配置要用的 `font-family` 行。同时选择 `Ghostty configuration` 时，Suitup 会把该字体加入全新的受管外观。字体预设不会修改已有配置或 `font-size`，也不会启动 Ghostty。
 
 | 预设 | 字体 family | 官方包 | 说明 |
 |------|-------------|--------|------|
@@ -91,7 +95,7 @@ font-family = "Monaspace Argon"
 
 ## Ghostty
 
-Ghostty 应用、Ghostty 配置和 Ghostty 主题是彼此独立的选项。
+Ghostty 配置和主题可以分别选择。在 setup 中，两项都需要 Ghostty 应用；用户或共享 Applications 目录里已有应用时会直接复用。独立的 `suitup ghostty-theme` 命令不需要也不安装应用。
 
 - 全新的受管配置设置 `font-size = 16`、`window-padding-x = 4`、`window-padding-y = 4`、`background-blur-radius = 20`、`background-opacity = 0.85`、`unfocused-split-opacity = 0.35`、`window-inherit-working-directory = false`，并保留原有的分屏、分屏导航和关闭快捷键。
 - 对于全新的受管配置，只选择 `Ghostty configuration` 时不会写入 `theme` 或 `font-family`；它会应用 16 pt/内边距基线，字体 family 和配色选择仍由你决定。
@@ -103,7 +107,7 @@ Ghostty 应用、Ghostty 配置和 Ghostty 主题是彼此独立的选项。
 - 如果 `~/.config/ghostty/config` 已存在且不属于 Suitup，`suitup ghostty-theme` 仍只会把预设放到 `~/.config/ghostty/themes/suitup`，绝不会编辑该配置文件。
 - 如果同名主题文件不属于 Suitup，命令会拒绝覆盖。
 - `suitup ghostty-theme` 只写配色文件，本身从不写入 `theme = suitup`。只有在同时选择 `Ghostty configuration` 和 `Ghostty theme` 时，setup 的配置行才会加入这一行。
-- Suitup 不会改变 Ghostty 应用选择，也不会启动 Ghostty。
+- Suitup 不会启动 Ghostty。
 
 要在已有或非受管配置中启用主题，请自行加入：
 

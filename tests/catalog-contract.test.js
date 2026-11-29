@@ -20,8 +20,10 @@ describe("catalog contract", () => {
 
     for (const id of ["ghostty-app", "ghostty-config", "ghostty-theme"]) {
       expect(byId.get(id).group).toBe("ghostty");
-      expect(byId.get(id).dependsOn).toEqual([]);
     }
+    expect(byId.get("ghostty-app").dependsOn).toEqual([]);
+    expect(byId.get("ghostty-config").dependsOn).toEqual(["ghostty-app"]);
+    expect(byId.get("ghostty-theme").dependsOn).toEqual(["ghostty-app"]);
     expect(byId.get("ghostty-app").defaultOnFresh).toBe(true);
     expect(byId.get("ghostty-config").defaultOnFresh).toBe(false);
     expect(byId.get("ghostty-config").after).toEqual([

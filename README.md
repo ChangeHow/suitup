@@ -21,7 +21,7 @@ Named after Barney's catchphrase from [How I Met Your Mother](https://www.themov
 - Explicit choices are saved exactly (including an empty selection) and reused on later runs
 - Clean & Install backs up and verifies Suitup-owned files, rebuilds the ones whose rows are selected, and restores the backup if the rebuild or install fails or is interrupted
 - Personal aliases, machine overrides, secrets, and unrelated files never enter a rebuild
-- Optional Ghostty configuration and an independent theme preset; Suitup never overwrites an existing Ghostty config or launches the GUI
+- Optional Ghostty configuration and theme; setup installs or reuses the app when either is selected. Suitup never overwrites an existing Ghostty config or launches the GUI
 - Powerlevel10k setup offers Now/Later after install instead of interrupting the flow
 - An optional `Accounts & access` stage after a successful install fills in missing Git identity fields, starts the official GitHub CLI sign-in, counts existing SSH public key files read-only, and shows the manual steps for Shuttle permissions; it does not check whether macOS permissions are granted, and nothing is signed in or granted without an explicit action
 - Curl bootstrap uses an existing Node.js 22+ or a pinned, checksum-verified private Node.js runtime; no Homebrew, fnm, Nix, or sudo required for bootstrap
@@ -133,7 +133,9 @@ In Review, focus an extension row and press `d` to inspect its source, planned n
 | `Installing` | `tab`/`shift+tab` switch the log pane between running tasks, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-`Review configuration` groups the resolved rows by action — Configuration, Install, Reuse, Optional account actions, and Skipped — in two wrapping columns: the title takes 40% of the width and the description 60%. Configuration and extension rows show a short summary where available (otherwise the first target path) and a `+`/`-` marker. `d` expands the focused row inline to show its planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
+The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Choosing a child checks its required entries automatically. Uncheck the child before removing a parent it needs; parents you checked independently stay selected when their children are removed. Zinit and Oh My Zsh cannot be selected together. To switch to Oh My Zsh from the fresh defaults, first uncheck the Zinit plugins and then Zinit.
+
+`Review configuration` keeps the same nesting for dependencies in a group. Top-level rows are grouped by action; a child with a different action shows it inline. `d` expands the focused row to show prerequisites, planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
 
 ### Screens
 
@@ -145,11 +147,11 @@ The first stage on a later run, with Previous selections focused.
 
 ![Selection list in the Setup options stage, scrolled to the Apps group](docs/images/setup-selection.webp)
 
-The selection list, scrolled to the Apps group, in a separate sandbox run. The checked boxes are that run's test selection only: AltTab is checked here although it is opt-in, and IINA and Keka are unchecked. The footer shows the keys and the number of selected items.
+The selection list, scrolled to Apps in an earlier build. AltTab is checked for that sandbox run; it's opt-in on a fresh setup.
 
 ![Review configuration stage: rows grouped as Configuration, Install, and Reuse in two columns](docs/images/setup-review.webp)
 
-`Review configuration` for six choices resolved into eight tasks. Configuration rows show a short settings summary; the AltTab row under Reuse is the hidden app dependency that choice implies. `d` expands the focused row inline to show its planned settings and file paths; `tab` scrolls the viewport.
+`Review configuration` in an earlier build, where six choices resolved into eight tasks. The AltTab row under Reuse is the app implied by the visible AltTab option.
 
 ![Installing stage: task rows with their state, a tab per running task, and the selected task's log](docs/images/setup-installing.webp)
 
@@ -241,8 +243,8 @@ The summary then adds an `Accounts & access:` line naming the items that still n
     plugins.zsh                        # Plugin declarations
     plugin-manager.zsh                 # Selected plugin manager
     omz.zsh                            # Oh My Zsh settings (when selected)
-    plugins-standalone.zsh             # Standalone plugins (when selected)
-    syntax-highlighting.zsh            # Standalone highlighting (when selected)
+    plugins-standalone.zsh             # Zinit autosuggestions loader (when selected)
+    syntax-highlighting.zsh            # Zinit syntax highlighting loader (when selected)
     highlighting.zsh                   # Syntax highlighting styles
     aliases.zsh                        # Shared aliases
     completion.zsh                     # Native completion setup

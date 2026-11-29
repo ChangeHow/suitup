@@ -1,19 +1,22 @@
 import { PassThrough } from "node:stream";
 import { renderToString } from "ink";
 import { createElement } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { fetchExtension } from "../src/setup/extension.js";
 import { chooseSetup } from "../src/setup/stages/session.js";
 import {
   hasManagedFiles,
   managedFiles,
   reentryChoices,
   resolveInitialSelection,
+  selectionTree,
   toggleSelection,
   visibleSelection,
 } from "../src/setup/stages/options/selection.js";
 import { SelectionView } from "../src/setup/stages/options/selection-view.js";
 import { theme } from "../src/setup/shared/theme.js";
+import { visibleScreen } from "./helpers.js";
 
 function findElement(node, predicate) {
   if (!node || typeof node !== "object") return null;
@@ -45,8 +48,8 @@ function fixtureCatalog() {
   return {
     entries: [
       entry("ghostty-app", { label: "Ghostty App", defaultOnFresh: true }),
-      entry("ghostty-config", { label: "Ghostty configuration", kind: "config" }),
-      entry("ghostty-theme", { label: "Ghostty theme", kind: "config" }),
+      entry("ghostty-config", { label: "Ghostty configuration", kind: "config", dependsOn: ["ghostty-app"] }),
+      entry("ghostty-theme", { label: "Ghostty theme", kind: "config", dependsOn: ["ghostty-app"] }),
     ],
     groups: [{ id: "ghostty", label: "Ghostty", selectable: false, order: 0 }],
   };
@@ -67,6 +70,11 @@ function sendAfter(stdin, input, delay = 80) {
   setTimeout(() => stdin.write(input), delay);
 }
 
+async function press(stdin, key) {
+  stdin.write(key);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
 describe("selection state", () => {
   test("fresh prechecks apply only with no saved history", () => {
     const catalog = fixtureCatalog();
@@ -85,11 +93,16 @@ describe("selection state", () => {
   });
 
   test("toggling keeps independent choices and supports an empty result", () => {
-    let selected = ["ghostty-app"];
-    selected = toggleSelection(selected, "ghostty-config");
-    selected = toggleSelection(selected, "ghostty-app");
-    expect(selected).toEqual(["ghostty-config"]);
-    expect(toggleSelection(selected, "ghostty-config")).toEqual([]);
+    const tree = selectionTree(fixtureCatalog());
+    const { selectedIds } = toggleSelection(tree, ["ghostty-app"], "ghostty-config");
+    expect(selectedIds).toEqual(["ghostty-app", "ghostty-config"]);
+    expect(toggleSelection(tree, selectedIds, "ghostty-app")).toEqual({
+      selectedIds,
+      notice: "Required by Ghostty configuration. Uncheck it first.",
+    });
+    const withoutChild = toggleSelection(tree, selectedIds, "ghostty-config").selectedIds;
+    expect(withoutChild).toEqual(["ghostty-app"]);
+    expect(toggleSelection(tree, withoutChild, "ghostty-app").selectedIds).toEqual([]);
   });
 
   test("reentry choices appear only with managed files, and Previous only with history", () => {
@@ -136,16 +149,51 @@ describe("selection state", () => {
     expect(resolveInitialSelection({ catalog }).selectedIds).not.toContain("alttab-app");
   });
 
-  test("the Ghostty group heading is not focusable and its three choices stay siblings", () => {
+  test("the Ghostty heading is not focusable and setup options nest under its app", () => {
     const catalog = fixtureCatalog();
     const focus = catalog.entries.findIndex((entry) => entry.id === "ghostty-app");
     const { items } = visibleSelection(catalog, focus, 20);
 
     expect(items[0]).toMatchObject({ type: "group", label: "Ghostty" });
-    expect(items.slice(1).map((item) => [item.type, item.entry.id])).toEqual([
-      ["entry", "ghostty-app"],
-      ["entry", "ghostty-config"],
-      ["entry", "ghostty-theme"],
+    expect(items.slice(1).map((item) => [item.type, item.entry.id, item.depth])).toEqual([
+      ["entry", "ghostty-app", 0],
+      ["entry", "ghostty-config", 1],
+      ["entry", "ghostty-theme", 1],
+    ]);
+  });
+
+  test("refuses new effective manager conflicts and lets a saved conflict be cleared", () => {
+    const tree = selectionTree(loadCatalog({ platform: "darwin" }));
+    const alternate = ["oh-my-zsh"];
+    expect(toggleSelection(tree, alternate, "zsh-autosuggestions")).toEqual({
+      selectedIds: alternate,
+      notice: "Zinit conflicts with Oh My Zsh. Uncheck one choice.",
+    });
+    expect(toggleSelection(tree, ["zsh-autosuggestions"], "oh-my-zsh").selectedIds).toEqual([
+      "zsh-autosuggestions",
+    ]);
+    expect(
+      toggleSelection(tree, ["oh-my-zsh", "zsh-autosuggestions"], "oh-my-zsh").selectedIds
+    ).toEqual(["zsh-autosuggestions"]);
+  });
+
+  test("keeps Fonts and Agents in their own ordered groups and nests visible plugins", () => {
+    const { entries } = selectionTree(loadCatalog({ platform: "darwin" }));
+    const choicesIn = (group) => entries.filter(({ entry }) => entry.group === group)
+      .map(({ entry }) => entry.id);
+    expect(choicesIn("fonts")).toEqual(["font-maple-mono-nf-cn", "font-monaspace", "font-space-mono"]);
+    expect(choicesIn("agents")).toEqual(["opencode-tui", "codex"]);
+    const zinit = entries.findIndex(({ entry }) => entry.id === "zinit");
+    expect(entries.slice(zinit, zinit + 3).map(({ entry, depth }) => [entry.id, depth])).toEqual([
+      ["zinit", 1],
+      ["zsh-autosuggestions", 2],
+      ["zsh-syntax-highlighting", 2],
+    ]);
+    expect(entries.filter(({ entry }) => ["fnm-node", "commitizen", "git-cz"].includes(entry.id))
+      .map(({ entry, depth }) => [entry.id, depth])).toEqual([
+      ["fnm-node", 0],
+      ["commitizen", 1],
+      ["git-cz", 2],
     ]);
   });
 });
@@ -169,7 +217,7 @@ describe("selection screen", () => {
     expect(output).not.toContain("\u276f");
     expect(lines).toContain("  Ghostty");
     expect(lines).toContain("   \u25a0 Ghostty App");
-    expect(lines).toContain("   \u25a1 Ghostty configuration");
+    expect(lines).toContain("     \u25a1 Ghostty configuration");
     expect(lines).toContain("     ghostty-app description");
     expect(output).toContain("1 selected");
   });
@@ -190,7 +238,133 @@ describe("selection screen", () => {
     expect(secondary.props.color).toBe(theme.focusMuted);
   });
 
+  test.each([[80, 24], [100, 32]])("shows every stock description in full at %ix%i", (columns, rows) => {
+    const catalog = loadCatalog({ platform: "darwin" });
+    const tree = selectionTree(catalog);
+    for (const { entry, index, depth } of tree.entries) {
+      const lines = renderToString(createElement(SelectionView, {
+        catalog, tree, selectedIds: [], focusIndex: index, columns, rows: rows - 2,
+      }), { columns }).split("\n");
+      const at = lines.findIndex((line) => line.trim() === `□ ${entry.label}`);
+      const indent = " ".repeat(5 + 2 * depth);
+      const description = [];
+      for (const line of lines.slice(at + 1, at + 4)) {
+        if (!line.startsWith(indent) || /^\s*[■□] /.test(line)) break;
+        description.push(line.trim());
+      }
 
+      expect(at, entry.id).toBeGreaterThan(0);
+      expect(description.length, entry.id).toBeLessThanOrEqual(2);
+      expect(description.join(" "), entry.id).toBe(entry.description);
+      expect(entry.description).not.toContain("…");
+      expect([...entry.description].length).toBeLessThanOrEqual(200);
+      expect(lines.length).toBeLessThanOrEqual(rows - 2);
+      expect(lines.findLast((line) => line.trim())).toContain("space toggle");
+    }
+  });
+
+  test("a supported long CJK extension description uses two complete terminal rows without an ellipsis", async () => {
+    const description = "這是企業延伸設定說明".repeat(16);
+    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      version: 1,
+      id: "example",
+      label: "Example",
+      entries: [{
+        id: "prefs",
+        label: "Workspace preferences",
+        description,
+        files: [{ path: "settings.json", content: "{}\n" }],
+      }],
+    })));
+    let extension;
+    try {
+      extension = await fetchExtension(new URL("https://fixture.invalid/extension.json"));
+    } finally {
+      request.mockRestore();
+    }
+    const catalog = loadCatalog({ platform: "darwin", extension });
+    const tree = selectionTree(catalog);
+    for (const columns of [80, 100]) {
+      const lines = renderToString(createElement(SelectionView, {
+        catalog, tree, selectedIds: [], focusIndex: tree.entries.length - 1, columns, rows: 22,
+      }), { columns }).split("\n");
+      const start = lines.findIndex((line) => line.includes("□ Workspace preferences")) + 1;
+      const visible = lines.slice(start, start + 2).map((line) => line.trim());
+      expect(lines).toContain("  Extension: Example");
+      const charsPerLine = Math.floor((columns - 7) / 2);
+      expect(visible).toEqual([
+        description.slice(0, charsPerLine),
+        description.slice(charsPerLine, charsPerLine * 2),
+      ]);
+      expect(lines[start + 2]).toBe("");
+      expect(lines.findLast((line) => line.trim())).toContain("space toggle");
+    }
+  });
+
+  test("selection renders checked implied parents and saves only the explicit child", async () => {
+    const catalog = fixtureCatalog();
+    const { stdin, stdout } = ttyStreams();
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 80, 24).join("\n");
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
+      await press(stdin, "\u001b[B");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(screen()).toContain("2 selected · 1 required"));
+      expect(screen()).toContain("   ■ Ghostty App\n");
+      expect(screen()).toContain("     ■ Ghostty configuration\n");
+      expect(screen()).toContain("     □ Ghostty theme\n");
+
+      await press(stdin, "\u001b[A");
+      await vi.waitFor(() => expect(screen()).toContain("Required by Ghostty configuration"));
+      await press(stdin, " ");
+      expect(screen()).toContain("2 selected · 1 required");
+
+      await press(stdin, "\u001b[B");
+      await vi.waitFor(() => expect(screen()).not.toContain("Required by Ghostty configuration"));
+      stdin.write(" ");
+      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
+      expect(screen()).toContain("   □ Ghostty App\n");
+
+      stdin.write(" ");
+      await vi.waitFor(() => expect(screen()).toContain("2 selected · 1 required"));
+      stdin.write("\r");
+      await expect(pending).resolves.toEqual({ selectedIds: ["ghostty-config"], clean: false });
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
+
+  test("keys reject a new Oh My Zsh conflict without unchecking the saved manager", async () => {
+    const shipped = loadCatalog({ platform: "darwin" });
+    const catalog = {
+      ...shipped,
+      entries: shipped.entries.filter(({ group }) => group === "shell"),
+      groups: shipped.groups.filter(({ id }) => id === "shell"),
+    };
+    const { stdin, stdout } = ttyStreams(100, 32);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 100, 32).join("\n");
+    const previous = { selectedIds: ["oh-my-zsh"] };
+    const pending = chooseSetup({ catalog, previous, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(screen()).toContain("■ Oh My Zsh"));
+      const index = selectionTree(catalog).entries.findIndex(({ entry }) => entry.id === "zsh-autosuggestions");
+      for (let step = 0; step < index; step += 1) await press(stdin, "\u001b[B");
+      stdin.write(" ");
+      await vi.waitFor(() => expect(screen()).toContain("Zinit conflicts with Oh My Zsh"));
+      expect(screen()).toContain("■ Oh My Zsh");
+      expect(screen()).toContain("□ Zinit");
+      expect(screen()).toContain("□ zsh-autosuggestions");
+      stdin.write("\r");
+      await expect(pending).resolves.toEqual({ selectedIds: ["oh-my-zsh"], clean: false });
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
 
   test("a saved empty selection does not reapply fresh prechecks", async () => {
     const { stdin, stdout } = ttyStreams();

@@ -170,6 +170,42 @@ describe("installation plan", () => {
     expect(inspect).not.toHaveBeenCalled();
   });
 
+  test("reports a saved plugin's implied Zinit conflict and blocks the dependent", async () => {
+    const catalog = loadCatalog({ platform: "darwin" });
+    const plan = await createPlan(catalog, ["oh-my-zsh", "zsh-autosuggestions"]);
+
+    expect(plan.selectedIds).toEqual(["oh-my-zsh", "zsh-autosuggestions"]);
+    expect(plan.blockers).toEqual([
+      expect.objectContaining({ kind: "conflict", ids: ["zinit", "oh-my-zsh"] }),
+    ]);
+    expect(plan.rows.find(({ id }) => id === "zinit")).toMatchObject({
+      implied: true,
+      decision: { action: "skip", reason: "conflict" },
+    });
+    expect(plan.rows.find(({ id }) => id === "zsh-autosuggestions")).toMatchObject({
+      displayParentId: "zinit",
+      decision: { action: "skip", reason: "dependency-blocked" },
+    });
+  });
+
+  test("uses the first visible same-group requirement for display and keeps every edge", async () => {
+    const catalog = makeCatalog([
+      { id: "child", dependsOn: ["hidden", "other-group", "parent", "parent", "second"], after: ["second"] },
+      { id: "hidden", selectable: false },
+      { id: "other-group", group: "apps" },
+      { id: "second" },
+      { id: "parent" },
+    ]);
+    const plan = await createPlan(catalog, ["child", "child"]);
+    expect(plan.selectedIds).toEqual(["child", "child"]);
+    expect(plan.rows.map(({ id }) => id)).toEqual(["hidden", "other-group", "second", "parent", "child"]);
+    expect(plan.rows.at(-1)).toMatchObject({
+      displayParentId: "parent",
+      dependencies: ["hidden", "other-group", "parent", "second"],
+      requiredDependencies: ["hidden", "other-group", "parent", "second"],
+    });
+  });
+
   test("reports dependency cycles instead of recursing forever", async () => {
     const catalog = makeCatalog([
       { id: "a", dependsOn: ["b"] },

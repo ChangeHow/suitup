@@ -1,13 +1,22 @@
-import { createElement as h, useEffect, useState } from "react";
+import { createElement as h, useEffect, useMemo, useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
+import { resolveRequiredEntries } from "../../dependencies.js";
 import { theme } from "../../shared/theme.js";
-import { padTo, truncate } from "../../shared/text.js";
-import { isSelected, selectableEntries, toggleSelection, visibleSelection } from "./selection.js";
+import {
+  LABEL_OFFSET,
+  padSelectionLine,
+  pickerStatus,
+  selectionTree,
+  toggleSelection,
+  visibleSelection,
+} from "./selection.js";
 
 export function SelectionView({
   catalog,
+  tree = selectionTree(catalog),
   selectedIds,
   focusIndex,
+  notice = "",
   clean = false,
   dryRun = false,
   noManagedFiles = false,
@@ -15,13 +24,14 @@ export function SelectionView({
   rows = 24,
 }) {
   const width = Math.max(24, columns);
-  // The title, subtitle, footer and two padding lines use eight rows.
-  const visibleLines = Math.max(4, rows - 8);
-  const { items } = visibleSelection(catalog, focusIndex, visibleLines);
-  const childIndent = 1;
-  const rowWidth = Math.max(12, width - 3);
-  const labelOffset = 2;
-  const count = selectedIds.length;
+  const status = notice || pickerStatus(tree, selectedIds, tree.entries[focusIndex]?.entry);
+  // Reserve title, subtitle, footer, padding and a line for dependency guidance.
+  const visibleLines = rows - (status ? 9 : 8);
+  const { items } = visibleSelection(catalog, focusIndex, visibleLines, width, tree);
+  const effective = resolveRequiredEntries(tree.entryById, selectedIds).ids;
+  const checkedRows = tree.entries.filter(({ entry }) => effective.has(entry.id));
+  const count = checkedRows.length;
+  const impliedCount = checkedRows.filter(({ entry }) => !selectedIds.includes(entry.id)).length;
 
   return h(
     Box,
@@ -44,28 +54,29 @@ export function SelectionView({
 
         const entry = item.entry;
         const focused = item.index === focusIndex;
-        const checked = isSelected(selectedIds, entry.id);
+        const checked = effective.has(entry.id);
+        const rowWidth = item.width;
         const first = `${checked ? "\u25a0" : "\u25a1"} ${entry.label}`;
-        const second = `${" ".repeat(labelOffset)}${truncate(entry.description, rowWidth - labelOffset)}`;
+        const pad = (line) => focused ? padSelectionLine(line, rowWidth) : line;
 
         return h(
           Box,
           {
             key: entry.id,
             flexDirection: "column",
-            marginLeft: childIndent,
+            marginLeft: item.indent,
             width: rowWidth,
             backgroundColor: focused ? theme.focus : undefined,
           },
           h(
             Text,
             { color: focused ? theme.focusText : theme.text, wrap: "truncate" },
-            focused ? padTo(first, rowWidth) : first
+            pad(first)
           ),
-          h(
-            Text,
-            { color: focused ? theme.focusMuted : theme.muted, wrap: "truncate" },
-            focused ? padTo(second, rowWidth) : second
+          ...item.description.map((line, index) =>
+            h(Text, { key: index, color: focused ? theme.focusMuted : theme.muted },
+              pad(`${" ".repeat(LABEL_OFFSET)}${line}`)
+            )
           )
         );
       })
@@ -73,10 +84,13 @@ export function SelectionView({
     h(
       Box,
       { marginTop: 1, flexDirection: "column" },
+      status ? h(Text, { color: theme.yellow, wrap: "truncate" }, status) : null,
       h(
         Text,
         { color: count === 0 ? theme.yellow : theme.green },
-        count === 0 ? "Nothing selected \u00b7 enter continues with an empty setup" : `${count} selected`
+        count === 0
+          ? "Nothing selected \u00b7 enter continues with an empty setup"
+          : `${count} selected${impliedCount ? ` \u00b7 ${impliedCount} required` : ""}`
       ),
       h(
         Text,
@@ -100,12 +114,13 @@ export function SelectionApp({
   const size = useWindowSize();
   const columns = columnsOverride ?? size.columns;
   const rows = rowsOverride ?? size.rows;
-  const [selectedIds, setSelectedIds] = useState(initialSelectedIds);
+  const [selection, setSelection] = useState({ selectedIds: initialSelectedIds, notice: "" });
   const [focusIndex, setFocusIndex] = useState(0);
-  const entries = selectableEntries(catalog);
+  const tree = useMemo(() => selectionTree(catalog), [catalog]);
+  const { selectedIds, notice } = selection;
 
   useEffect(() => {
-    setSelectedIds(initialSelectedIds);
+    setSelection({ selectedIds: initialSelectedIds, notice: "" });
   }, [initialSelectedIds]);
 
   useInput((input, key) => {
@@ -114,21 +129,16 @@ export function SelectionApp({
       return;
     }
 
-    if (key.upArrow) {
-      setFocusIndex((index) => Math.max(0, index - 1));
-      return;
-    }
-
-    if (key.downArrow) {
-      setFocusIndex((index) => Math.max(0, Math.min(entries.length - 1, index + 1)));
+    if (key.upArrow || key.downArrow) {
+      const movement = key.upArrow ? -1 : 1;
+      setFocusIndex((index) => Math.max(0, Math.min(tree.entries.length - 1, index + movement)));
+      setSelection((current) => current.notice ? { ...current, notice: "" } : current);
       return;
     }
 
     if (input === " ") {
-      setSelectedIds((ids) => {
-        const entry = entries[focusIndex];
-        return entry ? toggleSelection(ids, entry.id) : ids;
-      });
+      const item = tree.entries[focusIndex];
+      if (item) setSelection((current) => toggleSelection(tree, current.selectedIds, item.entry.id));
       return;
     }
 
@@ -139,8 +149,10 @@ export function SelectionApp({
 
   return h(SelectionView, {
     catalog,
+    tree,
     selectedIds,
     focusIndex,
+    notice,
     clean,
     dryRun,
     noManagedFiles,

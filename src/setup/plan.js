@@ -1,4 +1,5 @@
 import { isAbsolute, join, resolve } from "node:path";
+import { displayParents, resolveRequiredEntries, selectionConflicts } from "./dependencies.js";
 import { deepFreeze } from "./immutable.js";
 
 const DEFAULT_INSPECT = async () => ({});
@@ -26,7 +27,7 @@ function addOnce(blockers, seen, next) {
 }
 
 function dependencyIds(entry, entryById, candidateIds) {
-  return [...entry.dependsOn, ...(entry.after ?? [])].filter(
+  return [...new Set([...entry.dependsOn, ...(entry.after ?? [])])].filter(
     (id) => candidateIds.has(id) && entryById.has(id)
   );
 }
@@ -88,32 +89,20 @@ export async function createPlan(
   const removed = removedTargets(rebuild);
   const blockers = [];
   const blockerKeys = new Set();
-  const candidateIds = new Set();
-  const missingDependencyIds = new Set();
-  const queue = [...new Set(explicitIds)];
-
-  while (queue.length > 0) {
-    const id = queue.shift();
-
+  const { ids: candidateIds, missing } = resolveRequiredEntries(entryById, explicitIds);
+  const visibleParents = displayParents(entryById);
+  for (const id of explicit) {
     if (!entryById.has(id)) {
       addOnce(blockers, blockerKeys, blocker("missing", [id], `Unknown selection: ${id}`));
-      continue;
     }
-
-    if (candidateIds.has(id)) continue;
-    candidateIds.add(id);
-
-    for (const dependency of entryById.get(id).dependsOn) {
-      if (!entryById.has(dependency)) {
-        missingDependencyIds.add(id);
-        addOnce(
-          blockers,
-          blockerKeys,
-          blocker("missing", [id, dependency], `${id} requires missing entry ${dependency}`)
-        );
-      } else if (!candidateIds.has(dependency)) {
-        queue.push(dependency);
-      }
+  }
+  for (const [id, dependencies] of missing) {
+    for (const dependency of dependencies) {
+      addOnce(
+        blockers,
+        blockerKeys,
+        blocker("missing", [id, dependency], `${id} requires missing entry ${dependency}`)
+      );
     }
   }
 
@@ -167,21 +156,10 @@ export async function createPlan(
     );
   }
 
-  const conflictPairs = new Map();
+  const conflictPairs = selectionConflicts(entryById, candidateIds);
   const conflictIds = new Set();
-  for (const id of [...candidateIds].sort(byCatalogOrder)) {
-    for (const conflict of entryById.get(id).conflicts) {
-      if (conflict === id || !candidateIds.has(conflict)) continue;
-      const key = [id, conflict].sort().join("\u0000");
-      if (!conflictPairs.has(key)) {
-        conflictPairs.set(key, [id, conflict]);
-        conflictIds.add(id);
-        conflictIds.add(conflict);
-      }
-    }
-  }
-
   for (const pair of conflictPairs.values()) {
+    for (const id of pair) conflictIds.add(id);
     addOnce(
       blockers,
       blockerKeys,
@@ -207,7 +185,7 @@ export async function createPlan(
     ...cycleIds,
     ...conflictIds,
     ...unavailableIds,
-    ...missingDependencyIds,
+    ...missing.keys(),
     ...manualIds,
   ]);
   let changed = true;
@@ -272,7 +250,7 @@ export async function createPlan(
     } else if (conflictIds.has(id)) {
       action = "skip";
       reason = "conflict";
-    } else if (missingDependencyIds.has(id)) {
+    } else if (missing.has(id)) {
       action = "skip";
       reason = "missing-dependency";
     } else if (manualIds.has(id)) {
@@ -320,10 +298,12 @@ export async function createPlan(
       id,
       title: entry.label,
       group: entry.group,
-      dependencies: [
+      displayParentId: visibleParents.get(id) ?? null,
+      requiredDependencies: [...new Set(entry.dependsOn)],
+      dependencies: [...new Set([
         ...entry.dependsOn,
         ...(entry.after ?? []).filter((dependency) => dependenciesWithin.get(id)?.includes(dependency)),
-      ],
+      ])],
       selected,
       implied: !selected,
       installer: entry.installer,
@@ -350,7 +330,9 @@ export async function createPlan(
       decision: {
         action,
         reason,
-        targets: entry.targets.map((target) => applicationTarget(target, applicationsDir)),
+        targets: action === "reuse" && Array.isArray(inspection.targets)
+          ? [...inspection.targets]
+          : entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },
     };
     if (entry.extension) {

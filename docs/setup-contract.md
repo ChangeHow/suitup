@@ -81,7 +81,9 @@ Returns a frozen catalog in declaration order:
       id,
       title,
       group,
-      dependencies,
+      displayParentId,    // first visible required parent in the same group, or null
+      requiredDependencies,
+      dependencies,       // required dependencies and applicable `after` edges
       selected,           // explicitly selected
       implied,            // included only because another entry needs it
       installer,
@@ -106,7 +108,7 @@ Returns a frozen catalog in declaration order:
 }
 ```
 
-Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The read-only `inspect(entry, { catalog, selected, selectedIds })` returns `{ installed?, configured?, preview?, focus?, details?, existingTargets? }`. Extension rows use `existingTargets` to mark proposed files as create or keep. The engine forwards the reviewed `selectedIds` to both `inspect` and `apply`; adapters may use them to resolve display or conditional activation, never to add rows.
+Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The read-only `inspect(entry, { catalog, selected, selectedIds })` returns `{ installed?, configured?, preview?, focus?, details?, targets?, existingTargets? }`. On reuse, `targets` can report actual paths, such as an existing shared Ghostty app. Extension rows use `existingTargets` to mark proposed files as create or keep. The engine forwards the reviewed `selectedIds` to both `inspect` and `apply`; adapters may use them to resolve display or conditional activation, never to add rows.
 
 `rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its file were absent and is not inspected, because the current state will not exist when the engine runs. A row that owns none keeps its inspected decision. Without `rebuild`, inspection is unchanged.
 
@@ -160,7 +162,9 @@ The interactive setup session uses one alternate-screen Ink viewport. Its header
 
 `suitup setup --dry-run` resolves that same plan, including a proposed Clean & Install rebuild when owned files exist. Confirming review exits successfully without persisting the selection or entering install, Accounts & access, or the Powerlevel10k follow-up. `install.sh --dry-run` (also `install.sh setup --dry-run`) checks for a usable terminal before preparing a disposable runtime from the requested ref. It runs the same CLI against the user's actual environment and removes the runtime on exit without publishing an app or launcher.
 
-Review renders one top-anchored visual-line scroll viewport over the grouped rows. Configuration rows show a short `preview` when present; `d` toggles the focused row's inline settings and file paths or its extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, blockers, rebuild cues, and footer stay fixed. The displayed settings are derived from the same resolved templates/resources the adapters write; no separate settings list is maintained.
+The picker computes implied checks from `dependsOn` and does not persist them. It rejects changes that introduce a conflict without removing any current pick. Entries stay in their catalog categories; dependencies within a category nest under the first visible parent, while additional prerequisites are named separately.
+
+Review uses the same nesting in one top-anchored visual-line scroll viewport. Root rows are grouped by action, and children with different actions show them inline. This display order does not change the engine's plan. Configuration rows show a short `preview` when present; `d` toggles the focused row's prerequisites, settings, paths, or extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, blockers, rebuild cues, and footer stay fixed. Displayed settings come from the templates and resources the adapters write.
 
 Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
 
