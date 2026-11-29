@@ -89,14 +89,22 @@ When no Suitup-managed files exist yet, the first stage opens the selection list
 
 ### Preview setup without changes
 
-Run these commands with an installed Suitup that supports the flags. Use `~/.local/bin/suitup` in place of `suitup` if needed.
+Preview the `v3` branch directly from a terminal, without installing Suitup first:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SUITUP_REF=v3 bash -s -- --dry-run
+```
+
+The bootstrap previews the requested ref using your current home, paths, and saved choices. It prepares the app and its production dependencies in a temporary directory with dependency scripts disabled, downloading the pinned Node.js runtime there only if needed. The directory is removed on exit; your launcher, installed app, and npm cache are unchanged. `setup --dry-run` also works, and `--extension <HTTPS URL>` can be added in either order after `setup`.
+
+With a compatible Suitup already installed, use `suitup` or `~/.local/bin/suitup`:
 
 ```bash
 suitup setup --dry-run
 suitup setup --dry-run --extension 'https://intranet.example.invalid/suitup/team-v1.json'
 ```
 
-Dry-run downloads the extension if requested, uses the same picker and plan as a real run, and offers the same Clean & Install path when there are owned files to rebuild. On a fresh home it says there are no Suitup-managed files to rebuild. Confirm or cancel review: neither saves your selections, creates a backup, removes files, installs anything, or starts account or Powerlevel10k follow-ups. You can repeat the preview from the same saved selection. `install.sh` rejects `--dry-run` before bootstrapping so a preview cannot install or upgrade the launcher, Node.js, or dependencies.
+Dry-run downloads the extension if requested, uses the same picker and plan as a real run, and offers the same Clean & Install path when there are owned files to rebuild. On a fresh home it says there are no Suitup-managed files to rebuild. Confirming or cancelling review leaves your selections and files unchanged, creates no backup, installs no catalog items, and starts no account or Powerlevel10k follow-ups. You can repeat the preview from the same saved selection.
 
 ### Add a private setup extension
 

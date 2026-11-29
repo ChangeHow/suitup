@@ -89,14 +89,22 @@ Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶�
 
 ### 只预览，不执行
 
-使用已安装且支持这些参数的 Suitup。若 `suitup` 不在 `PATH` 中，可换成 `~/.local/bin/suitup`。
+在终端里直接预览 `v3` 分支，无需先安装 Suitup：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SUITUP_REF=v3 bash -s -- --dry-run
+```
+
+引导脚本使用当前用户目录、路径和已保存的选择预览指定版本。应用及运行依赖放在临时目录，依赖的安装脚本禁用；仅在需要时才把固定版本的 Node.js 下载到同一临时目录。退出时清理该目录，已有启动器、应用和 npm 缓存保持原样。也可以写成 `setup --dry-run`，用 `setup` 时，`--extension <HTTPS URL>` 可放在 `--dry-run` 前或后。
+
+如果已安装支持这些参数的 Suitup，可用 `suitup` 或 `~/.local/bin/suitup`：
 
 ```bash
 suitup setup --dry-run
 suitup setup --dry-run --extension 'https://intranet.example.invalid/suitup/team-v1.json'
 ```
 
-Dry-run 会下载显式指定的扩展，使用与正式安装相同的选择界面和计划。有可重建的自有文件时，可按原流程选择 Clean & Install；在全新的用户目录中，会提示没有可重建的文件。确认或取消审阅都不会保存选择、创建备份、删除文件、安装任何内容，或进入账号操作和 Powerlevel10k 后续流程。可以用同一份已保存的选择反复预览。`install.sh` 在引导前直接拒绝 `--dry-run`，避免预览安装或升级启动器、Node.js 和依赖。
+Dry-run 会下载显式指定的扩展，使用与正式安装相同的选择界面和计划。有可重建的自有文件时，可按原流程选择 Clean & Install；在全新的用户目录中，会提示没有可重建的文件。确认或取消审阅都会保留原有选择和文件，不会创建备份、安装目录中的组件，或进入账号操作和 Powerlevel10k 后续流程。可以用同一份已保存的选择反复预览。
 
 ### 添加私有 Setup 扩展
 

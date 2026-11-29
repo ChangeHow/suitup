@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Suitup bootstrap: installs a durable launcher under ~/.local/bin without
-# Homebrew, fnm, Nix, sudo, or edits to any shell startup file.
+# Suitup bootstrap: installs a durable launcher or runs a disposable preview.
+# Neither path uses Homebrew, fnm, Nix, sudo, or edits shell startup files.
 
 set -euo pipefail
 
@@ -32,22 +32,65 @@ NPM_BIN=""
 APP_DIR=""
 APP_ENTRY=""
 WANTS_EXTENSION=0
+DRY_RUN=0
+WORK_DIR=""
 CLEANUP_DIRS=()
+PREVIEW_PID=""
+PREVIEW_STARTING=0
+PENDING_INTERRUPT=0
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'suitup: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   local dir
-  if [ "${#CLEANUP_DIRS[@]}" -gt 0 ]; then
-    for dir in "${CLEANUP_DIRS[@]}"; do
-      [ -n "${dir}" ] && rm -rf "${dir}"
-    done
+  trap '' HUP INT TERM
+  if [ -n "${PREVIEW_PID}" ]; then
+    # Bash background commands can inherit an ignored SIGINT. Terminate the
+    # child and wait for it before deleting the files it was using.
+    kill -TERM "${PREVIEW_PID}" 2>/dev/null || true
+    wait "${PREVIEW_PID}" 2>/dev/null || true
   fi
-  rm -rf "${WORK_DIR}"
+  for dir in "${CLEANUP_DIRS[@]:-}"; do
+    if [ -n "${dir}" ]; then
+      rm -rf "${dir}"
+    fi
+  done
+  if [ -n "${WORK_DIR}" ]; then
+    rm -rf "${WORK_DIR}"
+  fi
 }
-trap 'exit 130' INT
-trap 'exit 143' TERM
+
+interrupt() {
+  local status="$1"
+  if [ "${PREVIEW_STARTING}" = 1 ]; then
+    # Finish recording the temp directory or child PID before cleanup runs.
+    PENDING_INTERRUPT="${status}"
+    return
+  fi
+  exit "${status}"
+}
+
+finish_preview_start() {
+  PREVIEW_STARTING=0
+  if [ "${PENDING_INTERRUPT}" != 0 ]; then
+    exit "${PENDING_INTERRUPT}"
+  fi
+}
+
+run_preview_command() {
+  local status=0
+  PREVIEW_STARTING=1
+  "$@" <&3 &
+  PREVIEW_PID=$!
+  finish_preview_start
+  wait "${PREVIEW_PID}" || status=$?
+  PREVIEW_PID=""
+  return "${status}"
+}
+
+trap 'interrupt 130' INT
+trap 'interrupt 143' TERM
 
 print_usage() {
   cat <<'EOF'
@@ -58,16 +101,17 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- setup
   curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- ghostty-theme
   curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- help
+  curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SUITUP_REF=v3 bash -s -- --dry-run
 
 Setup options (use a compatible app ref):
-  setup --extension <HTTPS URL>
+  setup [--dry-run] [--extension <HTTPS URL>]
 
-Setup is interactive and requires a terminal. The bootstrap installs Suitup
-under ~/.local/share/suitup and a launcher at ~/.local/bin/suitup. It does not
-use Homebrew, fnm, Nix, sudo, or edit shell startup files.
+Setup is interactive and requires a terminal. A regular bootstrap installs
+Suitup under ~/.local/share/suitup and a launcher at ~/.local/bin/suitup.
+It does not use Homebrew, fnm, Nix, sudo, or edit shell startup files.
 
-Run setup --dry-run with an installed Suitup that supports it.
-The bootstrap does not install or upgrade Suitup for a dry-run.
+Dry-run previews setup using a temporary runtime and needs no installed
+Suitup. It does not save selections, apply the plan, or publish a launcher.
 EOF
 }
 
@@ -81,7 +125,9 @@ validate_setup_options() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --dry-run)
-        usage_error 'Run `suitup setup --dry-run` with a compatible installed launcher. The bootstrap made no changes.'
+        [ "${DRY_RUN}" = 0 ] || usage_error 'Invalid or repeated setup option. Run the bootstrap with `help`.'
+        DRY_RUN=1
+        shift
         ;;
       --extension)
         [ -z "${extension}" ] && [ "$#" -ge 2 ] || usage_error '--extension requires one HTTPS URL.'
@@ -155,6 +201,7 @@ check_isolation_paths() {
     done
   fi
 
+  [ "${DRY_RUN}" = 0 ] || return 0
   log "Home: ${HOME}"
   log "App data: ${DATA_DIR}"
   log "Launcher: ${LAUNCHER}"
@@ -211,7 +258,13 @@ detect_compatible_node() {
   npm_path="$(command -v npm)"
   major="$(node_major "${node_path}")" || return 1
   [ "${major}" -ge 22 ] || return 1
-  "${npm_path}" -v >/dev/null 2>&1 || return 1
+  if [ "${DRY_RUN}" = 1 ]; then
+    node_path="$(canon_path "${node_path}")"
+    npm_path="$(canon_path "${npm_path}")"
+    preview_npm "${node_path}" "${npm_path}" "${WORK_DIR}/home" -v >/dev/null 2>&1 || return 1
+  else
+    "${npm_path}" -v >/dev/null 2>&1 || return 1
+  fi
 
   detected_node="${node_path}"
   detected_npm="${npm_path}"
@@ -228,6 +281,24 @@ sha256_of() {
   fi
 }
 
+download_file() {
+  local args=(--fail --show-error --silent --location "$1" --output "$2")
+  if [ "${DRY_RUN}" = 1 ]; then
+    run_preview_command env -u SSLKEYLOGFILE curl -q "${args[@]}"
+  else
+    curl "${args[@]}"
+  fi
+}
+
+extract_archive() {
+  local args=(-xzf "$1" --strip-components=1 -C "$2")
+  if [ "${DRY_RUN}" = 1 ]; then
+    run_preview_command env -u TAR_OPTIONS -u GZIP tar "${args[@]}"
+  else
+    tar "${args[@]}"
+  fi
+}
+
 install_private_node() {
   local platform_arch base archive expected actual extract stage runtime_root runtime_dir
   platform_arch="$(node_platform_arch)" || die "Unsupported platform: $(uname -s) $(uname -m)"
@@ -235,15 +306,14 @@ install_private_node() {
   archive="node-v${NODE_VERSION}-${platform_arch}.tar.gz"
 
   log "Downloading Node.js ${NODE_VERSION} checksums"
-  curl --fail --show-error --silent --location "${base}/SHASUMS256.txt" \
-    --output "${WORK_DIR}/SHASUMS256.txt" || die "Could not download Node.js checksums."
+  download_file "${base}/SHASUMS256.txt" "${WORK_DIR}/SHASUMS256.txt" \
+    || die "Could not download Node.js checksums."
 
   expected="$(awk -v name="${archive}" '$2 == name { print $1; exit }' "${WORK_DIR}/SHASUMS256.txt")"
   [ -n "${expected}" ] || die "No checksum found for ${archive}."
 
   log "Downloading ${archive}"
-  curl --fail --show-error --silent --location "${base}/${archive}" \
-    --output "${WORK_DIR}/${archive}" || die "Could not download ${archive}."
+  download_file "${base}/${archive}" "${WORK_DIR}/${archive}" || die "Could not download ${archive}."
 
   actual="$(sha256_of "${WORK_DIR}/${archive}")"
   if [ "${actual}" != "${expected}" ]; then
@@ -253,10 +323,15 @@ install_private_node() {
 
   extract="${WORK_DIR}/node-extract"
   mkdir -p "${extract}"
-  tar -xzf "${WORK_DIR}/${archive}" --strip-components=1 -C "${extract}" \
-    || die "Could not extract ${archive}."
+  extract_archive "${WORK_DIR}/${archive}" "${extract}" || die "Could not extract ${archive}."
   [ -x "${extract}/bin/node" ] || die "Extracted Node.js archive has no bin/node."
   [ -x "${extract}/bin/npm" ] || die "Extracted Node.js archive has no bin/npm."
+
+  if [ "${DRY_RUN}" = 1 ]; then
+    NODE_BIN="${extract}/bin/node"
+    NPM_BIN="${extract}/bin/npm"
+    return
+  fi
 
   runtime_root="${DATA_DIR}/runtime"
   runtime_dir="${runtime_root}/node-v${NODE_VERSION}-${platform_arch}"
@@ -269,8 +344,7 @@ install_private_node() {
     CLEANUP_DIRS+=("${stage}")
     rm -rf "${stage}"
     mkdir -p "${stage}"
-    tar -xzf "${WORK_DIR}/${archive}" --strip-components=1 -C "${stage}" \
-      || die "Could not stage ${archive}."
+    extract_archive "${WORK_DIR}/${archive}" "${stage}" || die "Could not stage ${archive}."
     [ -x "${stage}/bin/node" ] || die "Staged Node.js archive has no bin/node."
     rm -rf "${runtime_dir}"
     mv "${stage}" "${runtime_dir}" || die "Could not publish the private Node.js runtime."
@@ -349,6 +423,28 @@ app_version() {
     "${dir}/package.json" 2>/dev/null
 }
 
+download_app_archive() {
+  log "Downloading Suitup app from ${ARCHIVE_URL}"
+  download_file "${ARCHIVE_URL}" "${WORK_DIR}/suitup.tar.gz" \
+    || die "Could not download the Suitup app archive."
+}
+
+extract_app_archive() {
+  local destination="$1"
+  extract_archive "${WORK_DIR}/suitup.tar.gz" "${destination}" \
+    || die "Could not extract the Suitup app archive."
+  if [ "${WANTS_EXTENSION}" = 1 ] && [ ! -f "${destination}/src/setup/extension.js" ]; then
+    die "This Suitup archive does not support --extension. Use a compatible ref (for v3, set SUITUP_REF=v3)."
+  fi
+}
+
+check_app_files() {
+  local dir="$1"
+  [ -f "${dir}/src/cli.js" ] || die "Suitup app archive has no src/cli.js."
+  [ -f "${dir}/setup/catalog.yaml" ] || die "Suitup app archive is missing setup/catalog.yaml."
+  [ -d "${dir}/setup/dotfiles" ] || die "Suitup app archive is missing setup/dotfiles."
+}
+
 install_app() {
   local app_root="${DATA_DIR}/app" staging version app_id existing archive_sha
   app_root="${DATA_DIR}/app"
@@ -359,15 +455,9 @@ install_app() {
   rm -rf "${staging}"
   mkdir -p "${staging}"
 
-  log "Downloading Suitup app from ${ARCHIVE_URL}"
-  curl --fail --show-error --silent --location "${ARCHIVE_URL}" \
-    --output "${WORK_DIR}/suitup.tar.gz" || die "Could not download the Suitup app archive."
+  download_app_archive
   archive_sha="$(sha256_of "${WORK_DIR}/suitup.tar.gz")"
-  tar -xzf "${WORK_DIR}/suitup.tar.gz" --strip-components=1 -C "${staging}" \
-    || die "Could not extract the Suitup app archive."
-  if [ "${WANTS_EXTENSION}" = 1 ] && [ ! -f "${staging}/src/setup/extension.js" ]; then
-    die "This Suitup archive does not support --extension. Use a compatible ref (for v3, set SUITUP_REF=v3)."
-  fi
+  extract_app_archive "${staging}"
 
   version="$(app_version "${staging}")" || die "Suitup app archive has no readable package.json."
   app_id="v${version}"
@@ -387,9 +477,7 @@ install_app() {
       die "npm ci failed; no launcher was written."
     fi
 
-    [ -f "${staging}/src/cli.js" ] || die "Suitup app archive has no src/cli.js."
-    [ -f "${staging}/setup/catalog.yaml" ] || die "Suitup app archive is missing setup/catalog.yaml."
-    [ -d "${staging}/setup/dotfiles" ] || die "Suitup app archive is missing setup/dotfiles."
+    check_app_files "${staging}"
 
     printf '%s' "${archive_sha}" > "${staging}/.suitup-archive" \
       || die "Could not record the app archive checksum."
@@ -400,6 +488,91 @@ install_app() {
 
   APP_ENTRY="${APP_DIR}/src/cli.js"
   [ -f "${APP_ENTRY}" ] || die "Installed Suitup app has no entry point."
+}
+
+preview_npm() {
+  local node_path="$1" npm_path="$2" directory="$3" previous_dir="${PWD}" status=0
+  shift 3
+  # Run npm without inherited npm settings (including prefix and log paths)
+  # or user config. The CLI itself will still see the user's real environment.
+  cd "${directory}" || return 1
+  run_preview_command env -i \
+    PATH="$(dirname "${node_path}"):${PATH}" \
+    HOME="${WORK_DIR}/home" TMPDIR="${WORK_DIR}/tmp" \
+    npm_config_cache="${WORK_DIR}/npm/cache" \
+    npm_config_logs_dir="${WORK_DIR}/npm/cache/_logs" \
+    npm_config_userconfig="${WORK_DIR}/npm/user.npmrc" \
+    npm_config_globalconfig="${WORK_DIR}/npm/global.npmrc" \
+    npm_config_global=false \
+    npm_config_update_notifier=false \
+    "${npm_path}" "$@" --prefix "${directory}" || status=$?
+  cd "${previous_dir}" || return 1
+  return "${status}"
+}
+
+check_preview_options() {
+  local config="${APP_DIR}/src/cli-config.js" status=0
+  # Some refs predate dry-run. Never run their CLI with a flag it might ignore.
+  if [ -f "${config}" ]; then
+    run_preview_command "${NODE_BIN}" --input-type=module -e '
+      import { pathToFileURL } from "node:url";
+      const [config, ...args] = process.argv.slice(1);
+      const { parseSetupOptions } = await import(pathToFileURL(config));
+      try {
+        if (parseSetupOptions(["--dry-run"]).dryRun !== true) process.exit(1);
+      } catch {
+        process.exit(1);
+      }
+      try {
+        if (parseSetupOptions(args).dryRun !== true) process.exitCode = 1;
+      } catch (error) {
+        console.error(`suitup: ${error.message}`);
+        process.exitCode = 2;
+      }
+    ' "${config}" "$@" || status=$?
+    case "${status}" in
+      0) return ;;
+      2) exit 2 ;;
+    esac
+  fi
+  die "This Suitup archive does not support --dry-run. Use a compatible ref (for v3, set SUITUP_REF=v3)."
+}
+
+prepare_preview() {
+  local major
+  mkdir -p "${WORK_DIR}/home" "${WORK_DIR}/tmp"
+  if detect_compatible_node; then
+    log "Using Node.js ${detected_node}"
+    NODE_BIN="${detected_node}"
+    NPM_BIN="${detected_npm}"
+  else
+    install_private_node
+  fi
+  major="$(node_major "${NODE_BIN}")" || die "Could not determine the Node.js version."
+  [ "${major}" -ge 22 ] || die "Dry-run requires Node.js 22 or newer."
+
+  APP_DIR="${WORK_DIR}/app"
+  mkdir -p "${APP_DIR}"
+  download_app_archive
+  extract_app_archive "${APP_DIR}"
+  check_app_files "${APP_DIR}"
+  check_preview_options "$@"
+  [ -f "${APP_DIR}/package-lock.json" ] || die "Suitup app archive has no package-lock.json."
+
+  log "Preparing temporary Suitup dependencies"
+  preview_npm "${NODE_BIN}" "${NPM_BIN}" "${APP_DIR}" \
+    ci --omit=dev --ignore-scripts --no-fund --no-audit \
+      || die "Could not prepare Suitup's temporary dependencies."
+  APP_ENTRY="${APP_DIR}/src/cli.js"
+}
+
+preview_setup() {
+  # Inherited Node options can run hooks or put caches, coverage, and logs
+  # outside the temporary workspace.
+  local -x NODE_OPTIONS="" NODE_V8_COVERAGE="" NODE_REDIRECT_WARNINGS="" NODE_DISABLE_COMPILE_CACHE=1
+  log "Preparing a temporary Suitup runtime for dry-run"
+  prepare_preview "$@"
+  run_preview_command "${NODE_BIN}" "${APP_ENTRY}" setup "$@"
 }
 
 write_launcher() {
@@ -427,12 +600,16 @@ launch_app() {
 }
 
 main() {
-  local command=""
+  local command="" temporary_root
   if [ "$#" -gt 0 ]; then
     command="$1"
     shift
   fi
 
+  if [ "${command}" = "--dry-run" ]; then
+    set -- "${command}" "$@"
+    command="setup"
+  fi
   case "${command}" in
     help|-h|--help)
       print_usage
@@ -457,6 +634,23 @@ main() {
   esac
 
   open_tty
+  if [ "${DRY_RUN}" = 1 ]; then
+    check_isolation_paths
+    temporary_root="${TMPDIR:-/tmp}"
+    case "${temporary_root}" in
+      /*) ;;
+      *) temporary_root="${PWD}/${temporary_root}" ;;
+    esac
+    trap 'interrupt 129' HUP
+    trap cleanup EXIT
+    PREVIEW_STARTING=1
+    WORK_DIR="$(trap '' HUP INT TERM; exec mktemp -d "${temporary_root}/suitup-preview.XXXXXX")"
+    finish_preview_start
+    require_tools
+    preview_setup "$@"
+    return
+  fi
+
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/suitup-install.XXXXXX")"
   trap cleanup EXIT
   require_tools
