@@ -11,6 +11,7 @@ import {
   readdirSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -921,28 +922,81 @@ function vscodeAppAdapter(deps) {
 }
 
 function alttabAppAdapter(deps) {
+  async function isValidBundle(app, context) {
+    const contents = join(app, "Contents");
+    const plist = join(contents, "Info.plist");
+    try {
+      if (!statSync(plist, { throwIfNoEntry: false })?.isFile()) return false;
+      const { stdout } = await deps.runProcess(
+        "/usr/bin/plutil",
+        ["-extract", "CFBundleExecutable", "raw", "-expect", "string", "-o", "-", plist],
+        { env: context.env, signal: context.signal }
+      );
+      const name = stdout.replace(/\n$/, "");
+      if (!name || name.includes("/")) return false;
+      const executable = statSync(join(contents, "MacOS", name), { throwIfNoEntry: false });
+      return Boolean(executable?.isFile() && executable.size > 0 && (executable.mode & 0o111));
+    } catch {
+      return false;
+    }
+  }
+
+  function brokenBundleMessage(target) {
+    return `AltTab is incomplete or unreadable. Move ${target} aside or repair it, then rerun setup.`;
+  }
+
+  async function inspect(entry, context) {
+    const [userRoot, ...sharedRoots] = applicationsDirs(context);
+    const target = join(userRoot, ALTTAB_APP);
+    for (const app of [target, ...sharedRoots.map((root) => join(root, ALTTAB_APP))]) {
+      if (await isValidBundle(app, context)) return { installed: true, targets: [app] };
+    }
+    if (pathExists(target)) {
+      return { installed: false, blocked: true, blockReason: brokenBundleMessage(target) };
+    }
+    return { installed: false };
+  }
+
   return {
     lane: "applications",
-    inspect(entry, context) {
-      return { installed: Boolean(findApp(context, ALTTAB_APP)) };
-    },
+    inspect,
     async apply(entry, context) {
       if (context.platform !== "darwin") {
         throw new Error("The AltTab app installer is currently scoped to macOS");
       }
-      if (findApp(context, ALTTAB_APP)) return;
+      const installed = await inspect(entry, context);
+      if (installed.installed) return;
+      if (installed.blocked) throw new Error(installed.blockReason);
 
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-alttab-"));
-      const archive = join(workDirectory, "AltTab-11.10.2.zip");
+      const root = applicationsRoot(context);
+      const target = join(root, ALTTAB_APP);
+      const workDirectory = mkdtempSync(join(root, ".suitup-alttab-"));
       try {
+        const archive = join(workDirectory, "AltTab-11.10.2.zip");
         await deps.download(ALTTAB_ZIP_URL, archive, {
           fetchImpl: deps.fetchImpl,
           signal: context.signal,
         });
-        const root = applicationsRoot(context);
-        await extractZip(archive, root, context, deps);
-        if (!findApp(context, ALTTAB_APP)) {
-          throw new Error("AltTab installation finished without creating the app bundle");
+        const extracted = join(workDirectory, "extracted");
+        await extractZip(archive, extracted, context, deps);
+        const staged = join(extracted, ALTTAB_APP);
+        if (!lstatSync(staged, { throwIfNoEntry: false })?.isDirectory() ||
+            !(await isValidBundle(staged, context))) {
+          throw new Error("The AltTab ZIP contains a missing or incomplete AltTab.app bundle.");
+        }
+
+        if (pathExists(target)) {
+          if (await isValidBundle(target, context)) return;
+          throw new Error(brokenBundleMessage(target));
+        }
+        try {
+          renameSync(staged, target);
+        } catch (error) {
+          // Another setup may have published its validated bundle first.
+          if (!pathExists(target)) throw error;
+          if (!(await isValidBundle(target, context))) {
+            throw new Error(brokenBundleMessage(target), { cause: error });
+          }
         }
       } finally {
         rmSync(workDirectory, { recursive: true, force: true });

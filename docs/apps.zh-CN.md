@@ -48,7 +48,8 @@ AltTab 是可选的、默认不勾选的 Apps 选项：免费的 Windows 风格 
 
 - 选择 AltTab 会同时规划 `~/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。Review 中应用显示在 Install，偏好设置目标显示在 Configuration。
 - 偏好文件不存在时，Suitup 写入内置 plist；如果文件已存在，则逐字节保留，报告为 reuse，不合并也不覆盖用户键值。
-- 已存在于 `~/Applications` 或 `/Applications` 的 AltTab 会被复用，不会更新。Suitup 不启动应用，也不授予 macOS 权限。
+- `~/Applications` 或 `/Applications` 中的 AltTab，如果其 `Info.plist` 指向 `Contents/MacOS` 中非空且可执行的文件，Suitup 就会复用。残缺的共享副本会保留原样。如果没有可用副本且 `~/Applications/AltTab.app` 已被占用，Review 会将 AltTab 标为跳过，并提示先移开或修复该副本，再重试。
+- Suitup 在临时目录解压并检查新应用后，才将其移入 `~/Applications`。解压失败不会在最终路径留下残缺的应用。Suitup 不启动应用，也不授予 macOS 权限。
 - 上游免费应用可能提供可选的 14 天 Pro 试用；Suitup 不购买、也不配置任何付费计划。
 - 如果应用安装失败，依赖的偏好写入会被跳过。
 

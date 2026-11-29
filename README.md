@@ -272,6 +272,8 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 
 GUI apps install under `~/Applications`. An app already present in the shared `/Applications` folder is reused read-only, without copying or upgrading it; Suitup does not use sudo or change shared apps.
 
+AltTab is checked before reuse or installation. If an incomplete user copy blocks installation, Review shows where to move it aside or repair it; Suitup leaves it untouched. See the [AltTab app guide](docs/apps.md#alttab).
+
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 
 ## Testing
