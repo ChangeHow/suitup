@@ -54,6 +54,20 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 
 If `~/.local/bin` is not on your `PATH`, the bootstrap prints a note; it does not edit your shell files for you.
 
+### Clean up before reinstalling
+
+Preview the files and software that can be moved out of their active locations on macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/delete.sh | bash -s -- suitup --homebrew
+```
+
+Preview writes nothing and does not invoke an uninstaller or `sudo`. Rerun with `--apply` from a terminal to act on the list. `CLEAN SUITUP` moves confirmed Suitup files to a private recovery directory and prints its manifest. `MOVE MATCHING SOFTWARE` also moves the identified apps, fonts, tools, and settings that Suitup may have reused. Personal and edited files, app data, credentials, and saved preference backups are kept. Some macOS preferences cannot be automatically restored because setup did not record their previous values.
+
+To recover a moved item, use the manifest to find its original path.
+
+Omit `--homebrew` to keep Homebrew, or use `homebrew [--apply]` for just Homebrew. Only a verified Apple Silicon prefix (`/opt/homebrew`) is supported. `DELETE HOMEBREW` and the official uninstaller's own prompt are both required. This removes all Homebrew packages at that prefix, including pre-existing ones, without a recovery copy. Homebrew caches and logs and Apple Command Line Tools are kept.
+
 ### Clone locally
 
 ```bash
