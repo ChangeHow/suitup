@@ -1258,7 +1258,6 @@ esac
         "pap.er.app",
         "https://updates.paperapp.net/app/pap.er_v5.6.5_71_f9947c843c7e65.dmg",
       ],
-      ["ghostty-app", "Ghostty.app", "https://release.files.ghostty.org/stable/Ghostty.dmg"],
     ]) {
       mountedApp = app;
       await adapters[id].apply({ id }, { ...context, log: () => {} });
@@ -1272,6 +1271,64 @@ esac
       "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json",
       expect.any(Object)
     );
+  });
+
+  test.each(["arm64", "x64"])("installs Ghostty's official stable universal DMG on %s", async (arch) => {
+    const context = makeContext(sandbox, { arch });
+    const harness = dmgHarness("Ghostty.app");
+    const appcast = "https://release.files.ghostty.org/appcast.xml";
+    const expected = "https://release.files.ghostty.org/1.4.0/Ghostty.dmg";
+    const fetchImpl = vi.fn(async (url) => {
+      expect(url).toBe(appcast);
+      return new Response(`<rss><channel>
+  <item><enclosure url="${expected}" /></item>
+  <item><enclosure url="https://release.files.ghostty.org/1.3.1/Ghostty.dmg" /></item>
+  <item><enclosure url="https://release.files.ghostty.org/1.5.0-tip/Ghostty.dmg" /></item>
+</channel></rss>`);
+    });
+    const download = vi.fn(async (url, destination) => {
+      if (url === "https://release.files.ghostty.org/stable/Ghostty.dmg") {
+        throw new Error(`Download failed (404 Not Found): ${url}`);
+      }
+      expect(url).toBe(expected);
+      await harness.download(url, destination);
+    });
+    const { "ghostty-app": ghostty } = createSoftwareAdapters({ ...harness, download, fetchImpl });
+
+    expect(await ghostty.inspect({}, context)).toMatchObject({ installed: false });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await ghostty.apply({}, context);
+    expect(readdirSync(context.env.SUITUP_APPLICATIONS_DIR)).toEqual(["Ghostty.app"]);
+    await ghostty.apply({}, context);
+    expect(harness.downloads).toEqual([expected]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test("reports a Ghostty stable appcast HTTP failure before downloading a DMG", async () => {
+    const context = makeContext(sandbox);
+    const harness = dmgHarness("Ghostty.app");
+    const { "ghostty-app": ghostty } = createSoftwareAdapters({
+      ...harness,
+      fetchImpl: async () => new Response(null, { status: 503 }),
+    });
+    await expect(ghostty.apply({}, context)).rejects.toThrow(/Ghostty stable appcast \(HTTP 503\)/);
+    expect(harness.download).not.toHaveBeenCalled();
+    expect(readdirSync(context.env.SUITUP_APPLICATIONS_DIR)).toEqual([]);
+  });
+
+  test("skips a new Ghostty install on macOS 12 before fetching release metadata", async () => {
+    const context = makeContext(sandbox);
+    const fetchImpl = vi.fn();
+    const { "ghostty-app": ghostty } = createSoftwareAdapters({
+      runProcess: async () => ({ stdout: "12.7\n" }),
+      fetchImpl,
+    });
+    expect(await ghostty.inspect({}, context)).toMatchObject({
+      installed: false,
+      blocked: true,
+      blockReason: "Ghostty requires macOS 13 or later",
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test("installs into the user Applications folder even when a shared folder is writable", async () => {

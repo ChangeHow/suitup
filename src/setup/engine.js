@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { createSoftwareAdapters } from "../steps/software/index.js";
 import { createLogEvent, createStatusEvent } from "./events.js";
 import { deepFreeze } from "./immutable.js";
@@ -15,7 +16,8 @@ function normalizeContext(context = {}) {
 }
 
 function sanitizeText(value) {
-  return String(value ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  return stripVTControlCharacters(String(value ?? ""))
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "");
 }
 
 function sanitizeInspection(inspection) {

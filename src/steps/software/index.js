@@ -1249,7 +1249,29 @@ function openchamberAdapter(deps) {
 function ghosttyAppAdapter(deps) {
   return dmgAppAdapter(deps, {
     name: GHOSTTY_APP,
-    resolveDmg: () => ({ url: "https://release.files.ghostty.org/stable/Ghostty.dmg", filename: "Ghostty.dmg" }),
+    async resolveBlock(context) {
+      const major = await macosMajorVersion(context, deps);
+      return major !== null && major < 13 ? "Ghostty requires macOS 13 or later" : null;
+    },
+    async resolveDmg(context) {
+      const appcastUrl = "https://release.files.ghostty.org/appcast.xml";
+      const response = await deps.fetchImpl(appcastUrl, {
+        signal: context.signal,
+        headers: { "user-agent": "suitup" },
+      });
+      if (!response.ok) {
+        throw new Error(`Could not read the Ghostty stable appcast (HTTP ${response.status}): ${appcastUrl}`);
+      }
+      const appcast = await response.text();
+      // The feed includes old releases. Accept only stable DMG enclosures from Ghostty.
+      const releases = [...appcast.matchAll(
+        /<enclosure\b[^>]*\surl=["'](https:\/\/release\.files\.ghostty\.org\/\d+\.\d+\.\d+\/Ghostty\.dmg)["']/g
+      )].map((match) => match[1]);
+      releases.sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
+      const [url] = releases;
+      if (!url) throw new Error(`No stable Ghostty DMG found in the official appcast: ${appcastUrl}`);
+      return { url, filename: "Ghostty.dmg" };
+    },
   });
 }
 

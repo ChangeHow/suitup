@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ZSH_DOTFILES_DIR } from "../src/constants.js";
 import { managedZshFiles, zshAdapters } from "../setup/dotfiles/zsh/init.js";
@@ -10,6 +11,7 @@ import { loadCatalog } from "../src/setup/catalog.js";
 import { createEngine } from "../src/setup/engine.js";
 import { statePath } from "../src/setup/state.js";
 import { runSetupFlow } from "../src/setup-flow.js";
+import { exitCodeForResult } from "../src/cli.js";
 import { brandArtLines } from "../src/setup/shared/brand-art.js";
 import * as realUi from "../src/setup/stages/session.js";
 
@@ -544,6 +546,99 @@ describe("Clean & Install with the real engine", () => {
 });
 
 describe("final outcome summary", () => {
+  test.each([[false, 80, 24], [true, 100, 32], [false, 152, 40]])(
+    "prints failures after restoring the terminal (interrupted=%s, %i×%i)",
+    async (interrupted, columns, rows) => {
+      const f = await fixture();
+      f.context.env.TERM_PROGRAM = "Apple_Terminal";
+      f.context.env.COLORTERM = "truecolor";
+      const ids = ["ghostty-app", "ghostty-theme", "cursor-size", "trackpad-tap-to-click"];
+      const catalog = {
+        ...f.catalog,
+        entries: f.catalog.entries.filter((entry) => ids.includes(entry.id))
+          .map((entry) => ({ ...entry, defaultOnFresh: true })),
+      };
+      const failing = (message) => ({
+        inspect: () => ({}),
+        apply() { throw new Error(message); },
+      });
+      let release;
+      const engine = createEngine({
+        context: f.context,
+        adapters: {
+          "ghostty-app": failing("\x1b[31mFixture download failed (503).\x1b[0m " +
+            "https://example.invalid/private-fixture?token=query-fixture token=credential-fixture\n    at fixture stack"),
+          "ghostty-theme": { inspect: () => ({}) },
+          "cursor-size": failing("Could not apply and verify pointer size: 2.85×. " +
+            "Adjust it in System Settings → Accessibility → Display → Pointer size."),
+          "trackpad-tap-to-click": {
+            inspect: () => ({}),
+            apply(_, { signal }) {
+              return new Promise((resolve) => {
+                release = resolve;
+                signal.addEventListener("abort", resolve, { once: true });
+              });
+            },
+          },
+        },
+      });
+      const stdout = new PassThrough();
+      stdout.isTTY = true;
+      stdout.columns = columns;
+      stdout.rows = rows;
+      let output = "";
+      stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+      const stdin = new PassThrough();
+      stdin.isTTY = true;
+      stdin.setRawMode = () => {};
+      const controller = new AbortController();
+      const setup = run(f, { engine, catalog, ui: realUi, stdin, stdout, signal: controller.signal });
+      const printed = (text) => vi.waitFor(() => expect(output).toContain(text));
+      let result;
+      try {
+        await printed("Select the components");
+        stdin.write("\r");
+        await printed("enter apply");
+        stdin.write("\r");
+        await printed("Running: Trackpad tap to click");
+        await printed("3/4 processed");
+        expect(output).toContain("\x1b[?1049h");
+        expect(output).not.toContain("\x1b[?1049l");
+        expect(output).not.toContain("Installation errors:");
+        if (interrupted) stdin.write("\u0003");
+        else release();
+        result = await setup;
+      } finally {
+        controller.abort();
+        await setup;
+      }
+      expect(exitCodeForResult(result)).toBe(interrupted ? 130 : 1);
+      expect(result.summary.failed).toEqual(expect.arrayContaining(["ghostty-app", "cursor-size"]));
+      const leave = "\x1b[?1049l";
+      const after = output.slice(output.lastIndexOf(leave) + leave.length);
+      const text = stripVTControlCharacters(after);
+      const compact = text.replace(/\s+/g, " ");
+      expect(text).toContain(interrupted ? "Suitup: interrupted." : "Suitup: setup finished with failures.");
+      expect(text).not.toContain("Suitup: setup complete.");
+      expect(compact).toContain("Installation errors: failed: Ghostty App Fixture download failed (503).");
+      expect(compact).toContain("failed: Pointer size Could not apply and verify pointer size: 2.85×. " +
+        "Adjust it in System Settings → Accessibility → Display → Pointer size.");
+      expect(compact).toContain("Ghostty theme: Skipped because Ghostty App failed.");
+      expect(compact).not.toContain("failed: Ghostty theme");
+      expect(after).not.toMatch(/\x1b_G|\x1b\[31m|\[31m|private-fixture|query-fixture|credential-fixture|at fixture stack/);
+      if (interrupted) {
+        expect(after).not.toContain("\x1b[48;2;");
+      } else {
+        const outputLines = after.replace(/^\x1b\[\?25h/, "").split("\n");
+        const artwork = brandArtLines(true);
+        expect(outputLines.slice(0, artwork.length).map(
+          (line, index) => line.slice(0, artwork[index].length),
+        )).toEqual(artwork);
+        expect(text.split("\n").find((line) => line.includes("Suitup:")).indexOf("Suitup:")).toBe(39);
+      }
+    },
+  );
+
   test("reports failed tasks and manual-install choices after the install screen", async () => {
     const f = await fixture({
       ui: makeUi({
@@ -565,7 +660,7 @@ describe("final outcome summary", () => {
     expect(f.stdout.text).toContain("Suitup: setup finished with failures.");
     expect(f.stdout.text).toContain("Manual install required: Itsycal");
     expect(f.stdout.text).toContain("failed: fnm and Node.js");
-    expect(f.stdout.text).not.toContain(firstArtLine);
+    expect(f.stdout.text).toContain(firstArtLine);
   });
 
   test("optional accounts outcome never overwrites a successful install", async () => {

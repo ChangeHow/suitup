@@ -1,4 +1,6 @@
-import { rowsWithDepth } from "../review/plan-view.js";
+import { stripVTControlCharacters } from "node:util";
+import { wrapLine } from "../../shared/text.js";
+import { rowsWithDepth, skipReasonDetail } from "../review/plan-view.js";
 
 /** Build the initial per-task install model from the resolved plan. */
 export function createInstallState(plan) {
@@ -7,6 +9,7 @@ export function createInstallState(plan) {
       id: row.id,
       title: row.title,
       depth: row.depth,
+      dependencies: row.dependencies ?? [],
       status: "pending",
       percent: null,
       logs: [],
@@ -30,7 +33,7 @@ export function applyInstallEvent(state, event) {
       ...state,
       tasks: state.tasks.map((task) =>
         task.id === event.taskId
-          ? { ...task, logs: [...task.logs, { stream: event.stream, text: event.text }].slice(-400) }
+          ? { ...task, logs: [...task.logs, { stream: event.stream, text: safeTaskText(event.text) }].slice(-400) }
           : task
       ),
     };
@@ -45,6 +48,8 @@ export function applyInstallEvent(state, event) {
         ...task,
         status: event.status,
         percent: percent ?? task.percent,
+        error: event.status === "failed" ? safeTaskText(event.error) : undefined,
+        reason: event.status === "skipped" ? event.reason : undefined,
       };
     }),
   };
@@ -62,6 +67,48 @@ export function installTaskAnchor(tasks) {
     (last, task, index) => (task.status !== "pending" ? index : last),
     0
   );
+}
+
+function safeTaskText(value) {
+  return stripVTControlCharacters(String(value ?? ""))
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "")
+    .replace(/https?:\/\/[^\s<>"'`]+/gi, (url) => {
+      try {
+        return new URL(url).origin;
+      } catch {
+        return "[URL omitted]";
+      }
+    })
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [redacted]")
+    .replace(
+      /(\b(?:password|passwd|authorization|(?:access[_-]?)?token|secret|api[_-]?key)\b["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi,
+      "$1[redacted]",
+    );
+}
+
+/** Fit a diagnostic and its manual instructions without surfacing a stack trace. */
+export function taskDiagnosticLines(message, width, limit = 6) {
+  const text = safeTaskText(message).split(/\r?\n[ \t]+at /, 1)[0].trim();
+  if (!text) return [];
+  const lines = wrapLine(text.slice(0, 2000), width);
+  const visible = lines.slice(0, limit);
+  if (lines.length > limit || text.length > 2000) {
+    visible[visible.length - 1] = `${visible.at(-1).slice(0, width - 1)}…`;
+  }
+  return visible;
+}
+
+export function taskSkipExplanation(task, tasks) {
+  if (task.reason === "dependency-failed" || task.reason === "dependency-skipped") {
+    const status = task.reason === "dependency-failed" ? "failed" : "skipped";
+    const dependency = task.dependencies?.map((id) => tasks.find((item) => item.id === id))
+      .find((item) => item?.status === status);
+    if (status === "failed") return `Skipped because ${dependency?.title ?? "a dependency"} failed.`;
+    return `Skipped because ${dependency?.title ?? "a dependency"} was skipped.`;
+  }
+  if (task.reason === "cancelled") return "Skipped because the run was interrupted.";
+  if (!task.reason || task.reason === "skipped") return "Skipped.";
+  return `Skipped: ${skipReasonDetail({ decision: { reason: task.reason } })}.`;
 }
 
 export function taskLogEntries(task) {
@@ -82,8 +129,10 @@ export function summarizeInstall(state, { cancelled = false } = {}) {
   const tasks = state.tasks.map((task) => ({
     id: task.id,
     title: task.title,
-    status: task.status,
-    percent: task.percent,
+      status: task.status,
+      percent: task.percent,
+      ...(task.error && { error: task.error }),
+      ...(task.reason && { reason: task.reason }),
   }));
   const failed = tasks.filter((task) => task.status === "failed").map((task) => task.id);
   const completed = tasks.filter((task) => task.status === "succeeded").length;

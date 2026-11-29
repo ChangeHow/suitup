@@ -6,12 +6,12 @@ const GAP = 3;
 const DIVIDER_MAX = 32;
 const MIN_SUMMARY_WIDTH = "Tasks: 0 succeeded, 0 skipped, 0 failed.".length;
 
-export function printCompletion(stdout, env, notes) {
+export function printCompletion(stdout, env, notes, { failed = false } = {}) {
   const imageTerminal = supportsBrandImage(env);
   const trueColor = env.COLORTERM === "truecolor" || env.COLORTERM === "24bit" || imageTerminal;
   const color = stdout.isTTY && !env.NO_COLOR && env.TERM !== "dumb" && trueColor;
   const columns = stdout.isTTY ? stdout.columns : undefined;
-  const title = color
+  const title = failed ? "Suitup: setup finished with failures." : color
     ? "\u001b[1m\u001b[38;5;153mSuitup: setup complete.\u001b[0m"
     : "Suitup: setup complete.";
   const sidebarWidth = columns - BRAND_WIDTH - GAP - 1;

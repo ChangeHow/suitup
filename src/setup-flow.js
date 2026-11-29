@@ -14,6 +14,7 @@ import {
 import { fontPresetLine } from "./setup/font-preset.js";
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
+import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
 
 function isCancelledResult(result) {
   return result === "cancelled" || result?.cancelled === true || result?.status === "cancelled";
@@ -81,7 +82,8 @@ function taskOutcomes(plan, summary) {
       id: row.id,
       title: row.title,
       action: row.decision.action,
-      reason: row.decision.reason,
+      reason: result?.reason ?? row.decision.reason,
+      dependencies: row.dependencies,
       status: result?.status ?? (row.decision.action === "reuse" ? "succeeded" : "unknown"),
       error: result?.error,
     };
@@ -93,15 +95,29 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
   const failed = outcomes.filter((row) => row.status === "failed");
   const skipped = outcomes.filter((row) => row.status === "skipped");
-  const manual = outcomes.filter((row) => row.reason === "manual-install");
+  const manual = plan.rows.filter((row) => row.decision.reason === "manual-install");
 
   const lines = [`Tasks: ${succeeded} succeeded, ${skipped.length} skipped, ${failed.length} failed.`];
+  const width = Math.max(24, Math.min(stdout.columns ?? 80, 100));
+  const addDetail = (message, indent) => {
+    for (const line of taskDiagnosticLines(message, width - indent.length)) lines.push(`${indent}${line}`);
+  };
 
-  for (const row of failed) {
-    lines.push(`  failed: ${row.title}${row.error ? ` — ${row.error}` : ""}`);
+  if (failed.length > 0) {
+    lines.push("Installation errors:");
+    for (const row of failed) {
+      addDetail(`failed: ${row.title}`, "  ");
+      addDetail(row.error || "No error details were reported.", "    ");
+    }
   }
-  if (summary?.error && failed.length === 0) {
-    lines.push(`  error: ${summary.error}`);
+  if (summary?.error) {
+    lines.push("Setup error:");
+    addDetail(summary.error, "  ");
+  }
+  const blocked = skipped.filter((row) => row.reason === "dependency-failed" || row.reason === "dependency-skipped");
+  if (blocked.length > 0) {
+    lines.push("Skipped dependencies:");
+    for (const row of blocked) addDetail(`${row.title}: ${taskSkipExplanation(row, outcomes)}`, "  ");
   }
   if (manual.length > 0) {
     lines.push(
@@ -126,9 +142,10 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   } else if (rebuild && rebuildOutcome?.backedUp) {
     if (rebuildOutcome.restoreError) {
       lines.push(
-        `Clean & Install could not restore the backup (${rebuildOutcome.restoreError}). ` +
+        "Clean & Install could not restore the backup. " +
           `The original managed files are still in ${rebuildOutcome.directory}.`
       );
+      addDetail(rebuildOutcome.restoreError, "  ");
     } else {
       lines.push(`Clean & Install backup: ${rebuildOutcome.directory}.`);
     }
@@ -140,16 +157,13 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
 
   if (accounts) lines.push(accountsOutcomeLine(accounts));
 
-  if (status === "applied") {
+  if (status !== "cancelled") {
     const { printCompletion } = await import("./setup/shared/completion.js");
-    printCompletion(stdout, env, lines);
+    printCompletion(stdout, env, lines, { failed: status === "failed" });
     return;
   }
 
-  const title = status === "cancelled"
-    ? "Suitup: interrupted. Remaining tasks were not run."
-    : "Suitup: setup finished with failures.";
-  stdout.write(`${[title, ...lines].join("\n")}\n`);
+  stdout.write(`${["Suitup: interrupted. Remaining tasks were not run.", ...lines].join("\n")}\n`);
 }
 
 /** Optional follow-ups never change the installation status or exit code. */

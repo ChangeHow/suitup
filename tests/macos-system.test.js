@@ -284,6 +284,21 @@ test("input settings use only the reviewed typed and current-user preferences, t
   expect(f.sideEffects()).toEqual([]);
 });
 
+test("tap to click preserves native boolean and integer representations", async () => {
+  const f = fixture({
+    [`${TRACKPADS[0]} Clicking`]: ["boolean", "1", "<true/>"],
+    [`${TRACKPADS[1]} Clicking`]: ["boolean", "0", "<false/>"],
+    "-currentHost NSGlobalDomain com.apple.mouse.tapBehavior": ["integer", "0", "<integer>0</integer>"],
+  });
+  const plan = await f.plan(["trackpad-tap-to-click"]);
+  expect((await f.engine.run(plan)).rows[0].status).toBe("succeeded");
+  expect(f.writes()).toEqual([
+    [DEFAULTS, "write", TRACKPADS[1], "Clicking", "-bool", "true"],
+    [DEFAULTS, "-currentHost", "write", "NSGlobalDomain", "com.apple.mouse.tapBehavior", "-int", "1"],
+  ]);
+  expect((await f.plan(["trackpad-tap-to-click"])).rows[0].decision.action).toBe("reuse");
+});
+
 test("a denied pointer write leaves the preset unmet and gives the exact Settings path", async () => {
   const f = fixture({ [POINTER.join(" ")]: ["float", "1", "<real>1</real>"] });
   f.failures.set(POINTER.join(" "), new Error("Permission denied"));

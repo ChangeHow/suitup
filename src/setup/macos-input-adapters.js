@@ -1,4 +1,4 @@
-import { macOSPreferenceOptions, readPreference, writePreference } from "./macos-preferences.js";
+import { macOSPreferenceOptions, readTypedPreference, writePreference } from "./macos-preferences.js";
 
 const POINTER_SETTINGS = "System Settings → Accessibility → Display → Pointer size";
 const TRACKPAD_SETTINGS = "System Settings → Trackpad → Point & Click";
@@ -9,15 +9,18 @@ const TRACKPAD_SCOPES = [
 ];
 const CURRENT_HOST_GLOBAL = ["-currentHost", "NSGlobalDomain"];
 
-function preference(scope, key, type, args, matches) {
-  return { scope, key, type, args, matches };
+function preference(scope, key, types, matches) {
+  return { scope, key, types, matches };
 }
 
 async function pendingPreferences(preferences, options) {
   const pending = [];
   for (const item of preferences) {
-    const current = await readPreference(item.scope, item.key, item.type, options);
-    if (!item.matches(current)) pending.push(item);
+    const types = Object.keys(item.types);
+    const current = await readTypedPreference(item.scope, item.key, types, options);
+    if (!item.matches(current?.value ?? null)) {
+      pending.push({ ...item, args: item.types[current?.type ?? types[0]] });
+    }
   }
   return pending;
 }
@@ -74,17 +77,23 @@ function inputAdapter({ preferences, preview, settings, notes = [], lane }) {
 
 export const cursorSizeAdapter = inputAdapter({
   preferences: [
-    preference(["com.apple.universalaccess"], "mouseDriverCursorSize", "float", ["-float", "2.85"],
+    preference(["com.apple.universalaccess"], "mouseDriverCursorSize", { float: ["-float", "2.85"] },
       (current) => current !== null && Math.abs(Number(current) - 2.85) < 0.01),
   ],
   preview: "Pointer size: 2.85×",
   settings: POINTER_SETTINGS,
 });
 
+// macOS versions and existing setups use both types for tap-to-click.
+// Keep the stored type when changing it, and use integers for absent keys.
+const TAP_TO_CLICK = { integer: ["-int", "1"], boolean: ["-bool", "true"] };
+const THREE_FINGER_DRAG = { boolean: ["-bool", "true"] };
+const isEnabled = (current) => current === "1";
+
 export const tapToClickAdapter = inputAdapter({
   preferences: [
-    ...TRACKPAD_SCOPES.map((scope) => preference(scope, "Clicking", "integer", ["-int", "1"], (current) => current === "1")),
-    preference(CURRENT_HOST_GLOBAL, "com.apple.mouse.tapBehavior", "integer", ["-int", "1"], (current) => current === "1"),
+    ...TRACKPAD_SCOPES.map((scope) => preference(scope, "Clicking", TAP_TO_CLICK, isEnabled)),
+    preference(CURRENT_HOST_GLOBAL, "com.apple.mouse.tapBehavior", TAP_TO_CLICK, isEnabled),
   ],
   preview: "Tap to click: on",
   settings: TRACKPAD_SETTINGS,
@@ -93,8 +102,8 @@ export const tapToClickAdapter = inputAdapter({
 
 export const threeFingerDragAdapter = inputAdapter({
   preferences: [
-    ...TRACKPAD_SCOPES.map((scope) => preference(scope, "TrackpadThreeFingerDrag", "boolean", ["-bool", "true"], (current) => current === "1")),
-    preference(CURRENT_HOST_GLOBAL, "com.apple.trackpad.threeFingerDragGesture", "boolean", ["-bool", "true"], (current) => current === "1"),
+    ...TRACKPAD_SCOPES.map((scope) => preference(scope, "TrackpadThreeFingerDrag", THREE_FINGER_DRAG, isEnabled)),
+    preference(CURRENT_HOST_GLOBAL, "com.apple.trackpad.threeFingerDragGesture", THREE_FINGER_DRAG, isEnabled),
   ],
   preview: "Three-finger drag: on",
   settings: DRAG_SETTINGS,

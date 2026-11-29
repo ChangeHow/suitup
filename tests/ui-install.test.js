@@ -77,6 +77,51 @@ describe("install model", () => {
 });
 
 describe("install screen", () => {
+  test("shows failures and dependency skips even without subprocess output", () => {
+    let state = createInstallState(plan([
+      { ...row("ghostty"), title: "Ghostty App" },
+      { ...row("theme", ["ghostty"]), title: "Ghostty theme" },
+    ]));
+    state = applyInstallEvent(state, {
+      type: "status",
+      taskId: "ghostty",
+      status: "failed",
+      error: "Fixture download failed (503 Service Unavailable).",
+    });
+    state = applyInstallEvent(state, {
+      type: "status",
+      taskId: "theme",
+      status: "skipped",
+      reason: "dependency-failed",
+    });
+    const screen = (focusIndex) => renderToString(
+      createElement(InstallView, { tasks: state.tasks, focusIndex }),
+      { columns: 80 },
+    );
+
+    expect(screen(0)).toContain("Fixture download failed (503 Service Unavailable).");
+    expect(screen(1)).toContain("Skipped because Ghostty App failed.");
+  });
+
+  test.each([[80, 24, 8], [100, 32, 12], [152, 40, 16], [52, 18, 5]])(
+    "splits the setup body between tasks and logs at %i×%i",
+    (columns, rows, expectedHeight) => {
+      const state = createInstallState(plan(Array.from({ length: 25 }, (_, index) => row(`task-${index}`))));
+      const lines = renderToString(
+        createElement(InstallView, { tasks: state.tasks, columns, rows: rows - 2 }),
+        { columns },
+      ).split("\n");
+      const top = lines.findIndex((line) => line.includes("┌"));
+      const bottom = lines.findIndex((line) => line.includes("└"));
+      expect(lines.slice(0, top).filter((line) => line.includes("· TASK-"))).toHaveLength(expectedHeight);
+      expect(bottom - top + 1).toBe(expectedHeight);
+      expect(lines[bottom + 1]).toMatch(/ctrl\+c/i);
+      expect(lines[1]).toContain("0/25 processed · 0 running · 25 waiting");
+      expect(lines[2]).toContain("Running: none");
+      expect(lines).toHaveLength(rows - 2);
+    },
+  );
+
   test("shows installing without a made-up percent and shows a real reported percent", () => {
     let state = createInstallState(plan([row("a"), row("b"), row("c")]));
     state = applyInstallEvent(state, { type: "status", taskId: "a", status: "running" });
@@ -131,21 +176,21 @@ describe("install screen", () => {
       const task = lines.find((line) => line.includes("\u203a Short task"));
       const border = lines.find((line) => line.includes("\u250c"));
       const tabs = lines.find(
-        (line) => line.includes("Short task") && line.includes("A much longer task name")
+        (line) => line.includes("Log: A much longer task name") && line.includes("Short task")
       );
       const hint = lines.find((line) => line.includes("tab / shift+tab log"));
       const log = lines.find((line) => line.includes("line-39"));
 
-      // Frame order: task block, then panel tabs, hints, and log viewport.
+      // Frame order: task block, then panel tabs and logs, then fixed hints.
       expect(lines.indexOf(task)).toBeLessThan(lines.indexOf(border));
       expect(lines.indexOf(border)).toBeLessThan(lines.indexOf(tabs));
-      expect(lines.indexOf(tabs)).toBeLessThan(lines.indexOf(hint));
-      expect(lines.indexOf(hint)).toBeLessThan(lines.indexOf(log));
+      expect(lines.indexOf(tabs)).toBeLessThan(lines.indexOf(log));
+      expect(lines.indexOf(log)).toBeLessThan(lines.indexOf(hint));
 
       // One outer edge for the task block/panel, one inset inside the panel.
       expect(border.indexOf("\u250c")).toBe(2);
       expect(tabs.indexOf("Log: A much longer task name")).toBe(4);
-      expect(hint.indexOf("↑/↓ tasks")).toBe(4);
+      expect(hint.indexOf("↑/↓ tasks")).toBe(2);
       expect(log.indexOf("line-39")).toBe(4);
 
       expect(task.indexOf("\u203a")).toBe(2);
@@ -178,7 +223,8 @@ describe("install screen", () => {
       { columns: 80 }
     );
 
-    expect(output.match(/Only task/g)).toHaveLength(2);
+    expect(output).toContain("Running: Only task");
+    expect(output).toContain("Log: Only task");
     expect(output).toContain("ctrl+c cancel");
     expect(output).not.toContain("tab / shift+tab log");
   });
@@ -195,7 +241,7 @@ describe("showInstall", () => {
       stdin.write(key);
       await expectFrame(text);
     };
-    const rows = Array.from({ length: 8 }, (_, index) => row(`task-${index}`));
+    const rows = Array.from({ length: 12 }, (_, index) => row(`task-${index}`));
     rows[1].title = "OpenChamber";
     let emit;
     const session = showInstall({
@@ -214,46 +260,53 @@ describe("showInstall", () => {
 
     try {
       await expectFrame("Log: TASK-0");
-      expect(frame()).not.toContain("TASK-7");
+      expect(frame()).not.toContain("TASK-11");
       status(0, "succeeded");
       log(1, "OpenChamber installer failed", "stderr");
       status(1, "failed");
-      status(5, "running", 42);
-      log(5, "active task log");
+      status(9, "running", 42);
+      log(9, "active task log");
       await expectFrame("active task log");
       expect(frame()).toContain("42%");
 
-      await press("\u001b[B", "Log: TASK-6");
-      await press("\u001b[B", "Log: TASK-7");
-      expect(frame()).toMatch(/^  · TASK-7$/m);
-      expect(frame().split("\n").filter((line) => /^  [·›✓✗–] /.test(line))).toHaveLength(5);
+      await press("\u001b[B", "Log: TASK-10");
+      await press("\u001b[B", "Log: TASK-11");
+      expect(frame()).toMatch(/^  · TASK-11\s+waiting$/m);
+      expect(frame().split("\n").filter((line) => /^  [·›✓✗–] /.test(line))).toHaveLength(9);
+      expect(frame()).toContain("2/12 processed · 1 running · 9 waiting");
+      expect(frame()).toContain("Running: TASK-9");
       expect(frame()).toContain("↑/↓ tasks");
       expect(frame()).toContain("pgup/pgdn page");
       expect(frame()).toContain("ctrl+c cancel");
       expect(frame()).not.toContain("TASK-0");
 
-      status(5, "succeeded");
+      status(9, "succeeded");
       status(2, "running");
       log(2, "different task started");
-      await vi.waitFor(() => expect(frame()).toMatch(/TASK-5\s+done/));
-      expect(frame()).toContain("Log: TASK-7");
+      await vi.waitFor(() => expect(frame()).toMatch(/TASK-9\s+done/));
+      expect(frame()).toContain("Log: TASK-11");
+      expect(frame()).toContain("3/12 processed · 1 running · 8 waiting");
+      expect(frame()).toContain("Running: TASK-2");
+      expect(frame()).not.toMatch(/^  › TASK-2\s+installing$/m);
       await press("\u001b[5~", "Log: TASK-2");
-      await press("\u001b[6~", "Log: TASK-7");
-      for (const title of ["TASK-6", "TASK-5", "TASK-4", "TASK-3", "TASK-2", "OpenChamber"]) {
-        await press("\u001b[A", `Log: ${title}`);
-      }
+      await press("\u001b[6~", "Log: TASK-11");
+      await press("\u001b[5~", "Log: TASK-2");
+      await press("\u001b[A", "Log: OpenChamber");
       await expectFrame("OpenChamber installer failed");
       expect(frame()).toMatch(/^  ✗ OpenChamber\s+failed$/m);
-      status(3, "running", 70);
+      status(10, "running", 70);
       log(1, "failure details arrived");
       await expectFrame("failure details arrived");
       expect(frame()).toContain("Log: OpenChamber");
-      expect(frame()).toContain("70%");
+      expect(frame()).toContain("3/12 processed · 2 running · 7 waiting");
+      expect(frame()).toContain("Running: TASK-2, TASK-10");
+      expect(frame()).not.toMatch(/^  › TASK-10/m);
       expect(frame()).not.toContain("different task started");
 
       await press("\u001b[A", "Log: TASK-0");
       await press("\t", "different task started");
-      await press("\u001b[Z", "Log: TASK-3");
+      await press("\u001b[Z", "Log: TASK-10");
+      expect(frame()).toContain("70%");
       expect(frame()).toContain("tab / shift+tab log");
     } finally {
       stdin.write("\u0003");

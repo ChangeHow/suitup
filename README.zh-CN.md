@@ -104,7 +104,7 @@ node src/cli.js setup
 
 Setup 展示目录选项，将选择解析成一份计划，并在执行前展示该计划供确认。
 
-Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶段标签固定为 `Setup options`、`Review configuration` 和 `Installing`。只有当前阶段会高亮强调；每个阶段替换主体内容，不能返回上一个阶段。重新进入、选择和 Clean & Install 确认都位于第一阶段的主体中；review 和 install 会替换该主体。在 `Review configuration` 按 Esc 会在不写入任何内容的情况下取消。若计划已被阻止，则输出阻止项摘要并以状态 `2` 退出，而不是重新打开选择界面。最终摘要打印前会恢复终端，屏幕上只保留本次运行的摘要。当可选的 `Accounts & access` 阶段适用时，标题栏在该阶段显示期间会增加这第四个标签。该阶段和 Powerlevel10k 的询问都在最终摘要之前。成功的运行会打印 Suitup 品牌像素图（由仓库自有的 `suitup.mini.png` 生成）：终端足够宽时放在摘要右侧，否则放在摘要上方，无色时为 ASCII 版本；随后立即退出、不再等待按键。中断或失败的运行只打印普通诊断。彩色像素图仅在 Terminal.app 做过原生实测；Ghostty 和 Kitty 的内嵌图输出只校验了发送的协议字节，未在这两个终端实机验收。
+Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶段标签固定为 `Setup options`、`Review configuration` 和 `Installing`。只有当前阶段会高亮强调；每个阶段替换主体内容，不能返回上一个阶段。重新进入、选择和 Clean & Install 确认都位于第一阶段的主体中；review 和 install 会替换该主体。在 `Review configuration` 按 Esc 会在不写入任何内容的情况下取消。若计划已被阻止，则输出阻止项摘要并以状态 `2` 退出，而不是重新打开选择界面。最终摘要打印前会恢复终端。当可选的 `Accounts & access` 阶段适用时，标题栏在该阶段显示期间会增加这第四个标签。该阶段和 Powerlevel10k 的询问都在最终摘要之前。运行结束时，即使有任务失败，也会打印由 `suitup.mini.png` 生成的 Suitup 品牌像素图：终端够宽时与摘要并排，否则放在摘要上方，无色时使用 ASCII 版本。中断时打印普通摘要，保留已记录的错误。两种情况都不需要再按键。彩色像素图仅在 Terminal.app 做过原生实测；Ghostty 和 Kitty 的内嵌图输出只校验了发送的协议字节，未在这两个终端实机验收。
 
 尚不存在 Suitup 管理的文件时，第一阶段直接打开选择列表。已存在时，它会改为打开重新进入菜单：Previous selections 直接带着已保存的选择进入 review，Reselect 打开列表并勾选该选择，Clean & Install… 打开下文说明的确认页。
 
@@ -158,7 +158,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 `Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。
 
-`Installing` 每次最多显示五行，默认跟随运行中的任务。安装期间可以浏览所有任务，包括排队中、已完成和失败的任务。手动选择后，即使安装继续推进，日志窗格也会保留你选中的任务。
+`Installing` 顶部始终显示整体进度和正在运行的任务名。「已处理」包括成功、失败和跳过。任务较多时，列表和日志窗格大致平分空间。列表默认跟随运行中的任务，可以手动浏览等待中、已完成和失败的任务。即使安装继续推进，日志窗格也会保留所选任务的输出，以及失败或跳过的原因。
 
 ### 界面截图
 

@@ -2,11 +2,21 @@ import { createElement as h, useState, useSyncExternalStore } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { theme } from "../../shared/theme.js";
 import { truncate } from "../../shared/text.js";
-import { activeTasks, installTaskAnchor, taskLogEntries } from "./install.js";
+import {
+  activeTasks,
+  installTaskAnchor,
+  taskDiagnosticLines,
+  taskLogEntries,
+  taskSkipExplanation,
+} from "./install.js";
 
-function taskViewportSize(rows) {
-  // Reserve the rest of the body for padding and the log panel.
-  return Math.max(1, Math.min(5, rows - 11));
+function installLayout(rows) {
+  const paddingY = rows >= 14 ? 1 : 0;
+  const gap = paddingY;
+  // Reserve two overview rows and the footer, then split the two panes.
+  const available = rows - 3 - 2 * paddingY - gap;
+  const taskCapacity = Math.max(1, Math.floor(available / 2));
+  return { paddingY, gap, taskCapacity, logCapacity: available - taskCapacity };
 }
 
 function taskWindowStart(focus, size, total, offset = focus - Math.floor(size / 2)) {
@@ -39,7 +49,14 @@ function progressText(task, barWidth) {
   if (task.status === "failed") return "failed";
   if (task.status === "skipped") return "skipped";
   if (task.status === "succeeded") return "done";
-  return "";
+  return "waiting";
+}
+
+function terminalCounts(tasks, active, width) {
+  const waiting = tasks.filter((task) => task.status === "pending").length;
+  const processed = tasks.length - waiting - active.length;
+  const summary = `${processed}/${tasks.length} processed · ${active.length} running · ${waiting} waiting`;
+  return summary.length <= width ? summary : `${processed}/${tasks.length} done  ${active.length} run  ${waiting} wait`;
 }
 
 export function InstallView({
@@ -54,27 +71,38 @@ export function InstallView({
   const width = Math.max(30, columns);
   const taskWidth = Math.max(20, width - 4);
   const barWidth = width >= 90 ? 10 : 8;
-  const viewportSize = taskViewportSize(rows);
-  const start = taskWindowStart(focusIndex, viewportSize, tasks.length, scrollOffset);
-  const topRows = tasks.slice(start, start + viewportSize);
-  const panelHeight = Math.max(6, rows - topRows.length - 3);
-  const logHeight = panelHeight - 5;
+  const { paddingY, gap, taskCapacity, logCapacity } = installLayout(rows);
+  const start = taskWindowStart(focusIndex, taskCapacity, tasks.length, scrollOffset);
+  const topRows = tasks.slice(start, start + taskCapacity);
+  const panelHeight = Math.max(4, Math.min(logCapacity, Math.max(8, topRows.length)));
+  const logHeight = panelHeight - 3;
   const active = activeTasks(tasks);
   const current = tasks[focusIndex];
   const tabs = current ? [current, ...active.filter((task) => task.id !== current.id)] : [];
-  const lines = (logLines ?? taskLogEntries(current)).slice(-logHeight);
+  const failed = current?.status === "failed";
+  const diagnosis = failed
+    ? current.error || "No error details were reported."
+    : current?.status === "skipped" ? taskSkipExplanation(current, tasks) : "";
+  const details = taskDiagnosticLines(diagnosis, taskWidth - 4, Math.min(6, logHeight));
+  const remainingLogLines = logHeight - details.length;
+  const lines = remainingLogLines > 0 ? (logLines ?? taskLogEntries(current)).slice(-remainingLogLines) : [];
+  const narrow = taskWidth < 67;
   const hints = [];
-  if (tasks.length > 1) hints.push("↑/↓ tasks");
-  if (tasks.length > viewportSize) hints.push("pgup/pgdn page");
-  if (tabs.length > 1) hints.push("tab / shift+tab log");
-  hints.push("ctrl+c cancel");
+  if (tasks.length > 1) hints.push(narrow ? "↑/↓" : "↑/↓ tasks");
+  if (tasks.length > taskCapacity) hints.push(narrow ? "PgUp/Dn" : "pgup/pgdn page");
+  if (tabs.length > 1) hints.push(narrow ? "Tab" : "tab / shift+tab log");
+  hints.push(narrow ? "Ctrl+C" : "ctrl+c cancel");
   const footer = interrupted
     ? "interrupted \u2014 waiting for running tasks to stop"
-    : hints.join("  \u00b7  ");
+    : hints.join(narrow ? " " : "  \u00b7  ");
+  const activeTitleWidth = Math.max(7, Math.floor((taskWidth - 9) / Math.max(1, active.length)) - 2);
+  const runningNames = active.map((task) => truncate(task.title, activeTitleWidth)).join(", ");
 
   return h(
     Box,
-    { flexDirection: "column", paddingX: 2, paddingY: 1, width },
+    { flexDirection: "column", paddingX: 2, paddingY, width },
+    h(Text, { bold: true, color: theme.text, wrap: "truncate-end" }, terminalCounts(tasks, active, taskWidth)),
+    h(Text, { color: active.length ? theme.accent : theme.muted, wrap: "truncate-end" }, `Running: ${runningNames || "none"}`),
     h(
       Box,
       { flexDirection: "column", width: taskWidth },
@@ -117,7 +145,7 @@ export function InstallView({
         borderStyle: "single",
         borderColor: theme.border,
         height: panelHeight,
-        marginTop: 1,
+        marginTop: gap,
         paddingX: 1,
         width: taskWidth,
       },
@@ -138,10 +166,16 @@ export function InstallView({
           );
         })
       ),
-      h(Text, { color: theme.faint, wrap: "truncate-end" }, footer),
       h(
         Box,
-        { flexDirection: "column", height: logHeight, marginTop: 1 },
+        { flexDirection: "column", height: logHeight },
+        ...details.map((detail, index) =>
+          h(Text, {
+            key: `detail:${index}`,
+            color: failed ? theme.red : theme.muted,
+            wrap: "truncate-end",
+          }, detail)
+        ),
         ...lines.map((entry, index) =>
           h(
             Text,
@@ -154,7 +188,8 @@ export function InstallView({
           )
         )
       )
-    )
+    ),
+    h(Text, { color: theme.faint, wrap: "truncate-end" }, footer)
   );
 }
 
@@ -171,7 +206,7 @@ export function InstallScreen({
   const { tasks } = state;
   const [manualFocus, setManualFocus] = useState(null);
   const followIndex = installTaskAnchor(tasks);
-  const viewportSize = taskViewportSize(rows);
+  const { taskCapacity } = installLayout(rows);
 
   useInput((input, key) => {
     if (key.ctrl && input === "c") {
@@ -194,13 +229,13 @@ export function InstallScreen({
         const target = active[(start + direction + active.length) % active.length];
         next = tasks.indexOf(target);
       } else {
-        const distance = page ? viewportSize : 1;
+        const distance = page ? taskCapacity : 1;
         const direction = key.upArrow || key.pageUp ? -1 : 1;
         next = Math.max(0, Math.min(index + direction * distance, tasks.length - 1));
       }
       if (next === index) return previous;
-      const offset = taskWindowStart(index, viewportSize, tasks.length, previous?.offset);
-      return { index: next, offset: taskWindowStart(next, viewportSize, tasks.length, offset) };
+      const offset = taskWindowStart(index, taskCapacity, tasks.length, previous?.offset);
+      return { index: next, offset: taskWindowStart(next, taskCapacity, tasks.length, offset) };
     });
   });
 

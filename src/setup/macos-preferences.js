@@ -12,6 +12,11 @@ function preferenceArgs(action, scope, key) {
 }
 
 export async function readPreference(scope, key, type, options) {
+  const result = await readTypedPreference(scope, key, [type], options);
+  return result?.value ?? null;
+}
+
+export async function readTypedPreference(scope, key, types, options) {
   let actualType;
   try {
     const result = await runProcess(DEFAULTS, preferenceArgs("read-type", scope, key), options);
@@ -26,13 +31,14 @@ export async function readPreference(scope, key, type, options) {
     }
     throw new Error(`Could not read preference "${key}".`);
   }
-  if (actualType !== `Type is ${type}`) {
-    throw new Error(`Preference "${key}" has an unexpected type (expected ${type}).`);
+  const type = types.find((candidate) => actualType === `Type is ${candidate}`);
+  if (!type) {
+    throw new Error(`Preference "${key}" has an unexpected type (expected ${types.join(" or ")}).`);
   }
 
   try {
     const result = await runProcess(DEFAULTS, preferenceArgs("read", scope, key), options);
-    return result.stdout.trim();
+    return { type, value: result.stdout.trim() };
   } catch {
     throw new Error(`Could not read preference "${key}".`);
   }
