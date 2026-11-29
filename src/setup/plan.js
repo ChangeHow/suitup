@@ -64,8 +64,8 @@ function isRebuilt(entry, removed, home) {
  * Expand an explicit selection into an ordered, reviewable installation plan.
  *
  * The only external reads are the injected `inspect(entry, context)` and
- * `review(entry, context)` functions. `review` is display-only for rebuilt rows
- * and must read shipped templates, never removed or user-owned files. The plan
+ * `review(entry, context)` functions. `review` is read-only for rebuilt rows
+ * and receives the targets that will be absent. The plan
  * never adds explicit selections, never resolves conflicts, and never
  * authorizes a missing dependency.
  *
@@ -279,11 +279,10 @@ export async function createPlan(
       reason = "accounts-only";
     } else if (removed && isRebuilt(entry, removed, rebuild.home)) {
       // The file is gone before this row runs, so the current state is irrelevant.
-      // A display-only review may still read the shipped template, never the
-      // removed files or any user-owned configuration.
+      // Review may describe startup integration with a file that will remain.
       if (typeof review === "function") {
         inspection =
-          (await review(entry, { catalog, selected, selectedIds: explicitIds })) ?? {};
+          (await review(entry, { catalog, selected, selectedIds: explicitIds, removedTargets: [...removed] })) ?? {};
       }
       action = entry.kind === "software" ? "install" : "configure";
       reason = "rebuild";
@@ -345,10 +344,11 @@ export async function createPlan(
               lines: section.lines.filter((line) => typeof line === "string"),
             }))
         : [],
+      ...(inspection.zshStartup && { zshStartup: inspection.zshStartup }),
       decision: {
         action,
         reason,
-        targets: (action === "reuse" || action === "install") && Array.isArray(inspection.targets)
+        targets: (action === "reuse" || action === "install" || inspection.zshStartup) && Array.isArray(inspection.targets)
           ? [...inspection.targets]
           : entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },

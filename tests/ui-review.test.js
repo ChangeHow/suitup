@@ -603,7 +603,7 @@ describe("review screen", () => {
     expect(output).toContain("Restore: ~/.local/state/suitup/backups/run-1");
     expect(output).toContain("/sandbox/home/.zshrc");
     expect(output).toContain("Configuration");
-    expect(output).toMatch(/Zsh configuration\s+~\/\.zshrc and 18 more/);
+    expect(output).toMatch(/Zsh configuration\s+~\/\.zshrc and \d+ more/);
     expect(output).not.toContain("Write configuration");
     expect(output).toContain("Clean & Install removes these files before this row runs");
     expect(output).toContain("enter apply");

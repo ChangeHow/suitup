@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { ZSH_DOTFILES_DIR } from "../../../src/constants.js";
 import { isSuitupManagedConfig, mergeLineAdditions } from "../../../src/utils/config-diff.js";
+import { appendStartup, DISPATCHER, dispatcherContent, dispatcherState, inspectStartup, startupReview, writeDispatcher } from "./startup.js";
 
 const SOURCE_ROOT = ZSH_DOTFILES_DIR;
 const ZINIT_URL = "https://github.com/zdharma-continuum/zinit.git";
@@ -34,6 +35,7 @@ const DEFAULT_ZSH_CONFIG_FILES = [
 /** Files whose installed path is known to belong to Suitup. Personal local files stay out. */
 const MANAGED_FILES = [
   ...DEFAULT_ZSH_CONFIG_FILES.filter(([, target]) => !target.includes("/local/")),
+  ["zshrc.template", DISPATCHER],
   ["shared/plugins.zsh", ".config/zsh/shared/plugins.zsh"],
   ["shared/aliases.zsh", ".config/zsh/shared/aliases.zsh"],
   ["shared/omz.zsh", ".config/zsh/shared/omz.zsh"],
@@ -119,9 +121,15 @@ function zshConfigResources(entry, context) {
         }))
       : defaultZshConfigResources(context);
   const resources = new Map();
+  const home = contextHome(context);
+  const ancillaryStartup = [join(home, ".zprofile"), join(home, ".zshenv")];
 
   for (const resource of [...declared, ...extraZshConfigResources(context)]) {
     if (resource.source && resource.target && !resources.has(resource.target)) {
+      if (ancillaryStartup.includes(resource.target) && !context.removedTargets?.includes(resource.target)) {
+        const info = lstatSync(resource.target, { throwIfNoEntry: false });
+        if (info && (!info.isFile() || info.nlink !== 1 || !isSuitupManagedConfig(readIfExists(resource.target)))) continue;
+      }
       resources.set(resource.target, resource);
     }
   }
@@ -325,21 +333,20 @@ function zshConfigSummary() {
   return { summary, focus, details };
 }
 
-function zshConfigReview(configured) {
+function zshConfigReview(resources, home, startup, configured, rebuilding = false) {
   const review = zshConfigSummary();
+  const integration = startupReview(startup);
+  const targets = resources
+    .map(({ target }) => target)
+    .filter((target) => startup === "standard" || startup === "append" || target !== join(home, ".zshrc"));
+  if (integration) targets.unshift(join(home, DISPATCHER));
+  const prefix = rebuilding ? "rebuild" : configured ? "already present" : "adds/defaults; preserved";
   return {
-    preview: `${configured ? "already present" : "adds/defaults; preserved"}: ${review.summary}`,
-    focus: review.focus,
-    details: review.details,
-  };
-}
-
-function zshConfigRebuildReview() {
-  const review = zshConfigSummary();
-  return {
-    preview: `rebuild: ${review.summary}`,
-    focus: review.focus,
-    details: review.details,
+    zshStartup: startup,
+    preview: integration ? integration.summary : `${prefix}: ${review.summary}`,
+    focus: integration ? [integration.summary, ...review.focus] : review.focus,
+    details: integration ? [{ title: "Zsh startup", lines: integration.lines }, ...review.details] : review.details,
+    targets: targets.map((target) => target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target),
   };
 }
 
@@ -716,21 +723,41 @@ const ZSH_LANE = "zsh-shared";
 
 const zshConfigAdapter = {
   lane: ZSH_LANE,
-  review() {
-    return zshConfigRebuildReview();
+  review(entry, context) {
+    const home = contextHome(context);
+    const startup = inspectStartup(home, contextEnv(context), context.removedTargets);
+    return zshConfigReview(zshConfigResources(entry, context), home, startup, false, true);
   },
   inspect(entry, context = {}) {
-    const inspection = inspectManagedResources(zshConfigResources(entry, context));
-    return { ...inspection, ...zshConfigReview(inspection.configured) };
+    const home = contextHome(context);
+    const resources = zshConfigResources(entry, context);
+    const startup = inspectStartup(home, contextEnv(context));
+    const startupPath = join(home, ".zshrc");
+    const needsDispatcher = startup !== "standard";
+    const inspection = inspectManagedResources(
+      needsDispatcher ? resources.filter(({ target }) => target !== startupPath) : resources
+    );
+    const configured = inspection.configured && startup !== "append" &&
+      (!needsDispatcher || dispatcherState(home, dispatcherContent(shippedText("zshrc.template"))) === "current");
+    return { configured, ...zshConfigReview(resources, home, startup, configured) };
   },
   async apply(entry, context = {}) {
     const log = applyLog(context);
+    const home = contextHome(context);
+    const env = contextEnv(context);
+    const actualStartup = inspectStartup(home, env);
+    const startup = entry.zshStartup ?? actualStartup;
+    if (startup !== actualStartup && !(startup === "append" && actualStartup === "linked")) {
+      throw new Error("Zsh startup changed after Review; rerun setup to review the new configuration");
+    }
     const resources = zshConfigResources(entry, context);
     const results = [];
+    if (startup !== "standard") results.push(writeDispatcher(home, dispatcherContent(shippedText("zshrc.template"))));
 
     for (const resource of resources) {
-      const label = resource.target.startsWith(contextHome(context))
-        ? `~${resource.target.slice(contextHome(context).length)}`
+      if (startup !== "standard" && resource.target === join(home, ".zshrc")) continue;
+      const label = resource.target.startsWith(home)
+        ? `~${resource.target.slice(home.length)}`
         : resource.target;
       results.push({
         ...applyManagedFile({
@@ -743,7 +770,11 @@ const zshConfigAdapter = {
       });
     }
 
-    const env = contextEnv(context);
+    if (startup === "append") {
+      const changed = appendStartup(home);
+      results.push({ target: join(home, ".zshrc"), changed });
+      if (changed) emit(log, "stdout", "Added the Zsh startup block to ~/.zshrc; existing content preserved");
+    }
     if (env.SHELL && !isZshDefaultShell(env)) {
       emit(
         log,
@@ -859,6 +890,9 @@ const p10kAdapter = {
     }
 
     await ensureClone({ target, url: P10K_URL, context, log, label: "Powerlevel10k" });
+    if (!existsSync(join(target, "powerlevel10k.zsh-theme"))) {
+      throw new Error(`Powerlevel10k theme is missing at ${target}; the existing directory was left untouched`);
+    }
     ensureP10kPrompt(context, log);
 
     if (manager === "zinit") {

@@ -25,6 +25,9 @@ function sanitizeInspection(inspection) {
   const next = {};
   if (typeof result.installed === "boolean") next.installed = result.installed;
   if (typeof result.configured === "boolean") next.configured = result.configured;
+  if (["standard", "append", "linked", "manual", "legacy"].includes(result.zshStartup)) {
+    next.zshStartup = result.zshStartup;
+  }
   if (typeof result.blocked === "boolean") next.blocked = result.blocked;
   if (typeof result.blockReason === "string") next.blockReason = sanitizeText(result.blockReason);
   if (typeof result.preview === "string") next.preview = sanitizeText(result.preview);
@@ -160,10 +163,10 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
   }
 
   /**
-   * Read display metadata without inspecting the installed state.
+   * Read rebuild display metadata and resolve any preserved startup hook.
    *
    * Used for Clean & Install rebuild rows, whose current files are about to be
-   * removed; adapters may only read their shipped templates here.
+   * removed; adapters must treat those files as absent.
    */
   async function review(entry, options = {}) {
     if (!entry || typeof entry !== "object") {
@@ -176,6 +179,7 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
       await adapter.review(entry, {
         ...context,
         selectedIds: Array.isArray(options.selectedIds) ? [...options.selectedIds] : [],
+        removedTargets: options.removedTargets ?? [],
       })
     );
   }

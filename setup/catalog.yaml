@@ -60,6 +60,7 @@ entries:
     installer: zsh-config
     kind: config
     defaultOnFresh: true
+    targets: [~/.zshrc, ~/.config/zsh/shared/startup.zsh]
     resources:
       - from: dotfiles/zsh/zshrc.template
         to: ~/.zshrc

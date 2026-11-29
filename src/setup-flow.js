@@ -90,7 +90,12 @@ function taskOutcomes(plan, summary) {
   });
 }
 
-async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, status, reason, stdout, env }) {
+function needsManualZshStartup(plan) {
+  const startup = plan.rows.find((row) => row.id === "zsh-config")?.zshStartup;
+  return startup === "manual" || startup === "legacy";
+}
+
+async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, p10kManual, status, reason, stdout, env }) {
   const outcomes = taskOutcomes(plan, summary);
   const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
   const failed = outcomes.filter((row) => row.status === "failed");
@@ -144,6 +149,20 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   }
 
   const changes = [];
+  const manualZsh = needsManualZshStartup(plan) && outcomes.some((row) =>
+    row.id === "zsh-config" && row.status === "succeeded"
+  );
+  if (manualZsh) {
+    const startup = plan.rows.find((row) => row.id === "zsh-config").details[0];
+    changes.push(note("Zsh startup:", startup.lines.join(" "), "yellow"));
+  }
+  if (p10kManual) {
+    changes.push(note(
+      "Powerlevel10k:",
+      `${manualZsh ? "After setting up the Zsh startup hook, open" : "Open"} a new Zsh tab and run \`p10k configure\`.`,
+      "focusMuted"
+    ));
+  }
   for (const outcome of outcomes) {
     if (outcome.status !== "succeeded") continue;
     const row = plan.rows.find((candidate) => candidate.id === outcome.id);
@@ -217,19 +236,13 @@ function accountsOutcomeNote(outcome) {
 
 async function askForP10k({
   context,
-  plan,
   selectedIds,
-  summary,
   p10kConfigureResource,
   runP10kWizard,
   confirmAction,
   stdin,
   stdout,
 }) {
-  if (!isSuccessfulSummary(summary)) return null;
-  if (!selectedIds.includes("p10k")) return null;
-  if (!p10kSucceeded(summary, plan)) return null;
-  if (existsSync(join(context.home, ".p10k.zsh"))) return null;
   if (typeof p10kConfigureResource !== "function") return null;
   if (typeof runP10kWizard !== "function") return null;
 
@@ -262,7 +275,7 @@ async function askForP10k({
   });
 
   if (!configureNow) {
-    stdout.write("Powerlevel10k: later. Run `p10k configure` in zsh when you are ready.\n");
+    stdout.write("Powerlevel10k: later. Open a new Zsh tab and run `p10k configure` when you are ready.\n");
     return { ran: false };
   }
 
@@ -448,19 +461,22 @@ export async function runSetupFlow({
 
   // Optional follow-ups happen before the final summary, so the summary is
   // the last thing written and the process can exit without another key.
-  const p10k = isCancelledResult(summary)
-    ? null
-    : await askForP10k({
+  const p10kCanConfigure = resultStatus !== "cancelled" &&
+    !(session.rebuild && resultStatus === "failed") &&
+    session.selectedIds.includes("p10k") &&
+    p10kSucceeded(summary, session.plan) &&
+    !existsSync(join(context.home, ".p10k.zsh"));
+  const p10k = p10kCanConfigure && resultStatus === "applied" && !needsManualZshStartup(session.plan)
+    ? await askForP10k({
         context,
-        plan: session.plan,
         selectedIds: session.selectedIds,
-        summary,
         p10kConfigureResource,
         runP10kWizard,
         confirmAction: ui.confirmAction,
         stdin,
         stdout,
-      });
+      })
+    : null;
 
   await printOutcome({
     plan: session.plan,
@@ -468,6 +484,7 @@ export async function runSetupFlow({
     rebuild: session.rebuild,
     rebuildOutcome,
     accounts: session.accounts,
+    p10kManual: p10kCanConfigure && (p10k === null || p10k.error),
     status: resultStatus,
     reason: resultStatus === "cancelled" ? "install" : null,
     stdout,

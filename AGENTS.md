@@ -46,8 +46,7 @@ The curl bootstrap in `install.sh` uses an existing Node.js 22+ with npm or the 
 
 ## Zsh Architecture
 
-Suitup generates a thin `~/.zshrc` that only orchestrates loading.
-The actual config lives under `~/.config/zsh/`.
+Suitup generates a thin `~/.zshrc` that only orchestrates loading. For a personal regular `~/.zshrc`, Review offers a one-time append of a load block; the same shipped template is used for the managed `~/.config/zsh/shared/startup.zsh` dispatcher. The block is not a whole-file ownership marker. Existing standalone hooks are kept; legacy module hooks, symlinks, and a custom exported `ZDOTDIR` get a manual recipe.
 
 ### Core files
 
@@ -93,11 +92,11 @@ The template should keep the same loading order unless there is a strong reason 
 - creating `~/.config/zsh/core`, `shared`, and `local`
 - copying or line-merging shipped config files without overwriting user-modified files
 - writing `.zshrc`, `.zprofile`, and `.zshenv` from the shipped templates when absent
-- leaving an existing unmarked startup file untouched with an adoption message
+- preserving every existing byte of a personal `.zshrc` when appending the reviewed load block; leaving unowned `.zprofile` and `.zshenv` untouched
 
 This step must remain idempotent.
 
-Suitup-managed zsh files support additive line merging that preserves user lines. Unmarked files are never overwritten and are reported for manual adoption. Prompt/theme, plugin-manager, and personal `local/` files are intentionally excluded because they often contain generated or user-tuned state that cannot be safely reconciled line by line.
+Suitup-managed zsh files support additive line merging that preserves user lines. Unmarked files are never overwritten. Only the reviewed `~/.zshrc` hookup may append to a personal startup file. Clean & Install recognizes fully generated `.zshrc` files by their generated header; legacy append fragments and the new integration block do not confer ownership. Prompt/theme, plugin-manager, and personal `local/` files are intentionally excluded from line merging because they often contain generated or user-tuned state that cannot be safely reconciled line by line.
 
 ## Testing Notes
 

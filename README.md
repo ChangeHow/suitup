@@ -242,9 +242,17 @@ The review groups a selected row that owns a removed file under Configuration in
 
 It never rebuilds `~/.config/zsh/local/` personal files, `~/.p10k.zsh`, secrets, or unrelated configuration, and it never uninstalls packages.
 
+### Zsh startup and shell aliases
+
+Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, press `d` on **Zsh configuration** to see the exact change. For a regular personal `~/.zshrc`, confirming Review appends one load block, keeping all existing lines. It loads the Suitup settings after your existing startup commands and keeps your existing aliases when names overlap. The file stays yours and is excluded from Clean & Install. Suitup also preserves personal `~/.zprofile` and `~/.zshenv` files.
+
+Open a new Zsh tab to pick up the configuration. Review gives a manual load command when it detects a custom exported `$ZDOTDIR`, a symlinked `.zshrc`, or legacy Suitup hooks. If an earlier startup file redirects Zsh or an early `return` skips the appended block, put the block in the `.zshrc` that Zsh actually reads, before the return. You can also move it before settings you want to take precedence over the preset. With the new hook, the shipped `reload-zsh` starts a fresh Zsh while retaining login or non-login mode. Your own `reload-zsh` alias takes precedence.
+
 ### Powerlevel10k
 
-If Powerlevel10k was selected and the run succeeded, Suitup asks Now or Later before the final summary, when `~/.p10k.zsh` does not exist. Now runs the real `p10k configure` wizard inside zsh. Later keeps the installed prompt and leaves `~/.p10k.zsh` for you to create. Existing personal `~/.p10k.zsh` files are always respected.
+After a successful run with Powerlevel10k selected, Suitup asks Now or Later before the final summary if `~/.p10k.zsh` does not exist and no manual Zsh startup step is pending. Now runs the real `p10k configure` wizard inside zsh. Later keeps the installed prompt and leaves `~/.p10k.zsh` for you to create. Existing personal `~/.p10k.zsh` files are always respected.
+
+If Powerlevel10k succeeded or was reused but the wizard did not open, finish any manual Zsh startup step shown in Review, open a new Zsh tab, and run `p10k configure`. This is Powerlevel10k's shell command; it creates `~/.p10k.zsh` through the wizard.
 
 ### Accounts & access
 
@@ -273,7 +281,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   backups/<timestamp>/                 # Verified Clean & Install backups
   backups/dock-*/com.apple.dock.plist    # Private Dock preferences snapshot (when changed)
 
-~/.zshrc                               # Thin orchestrator
+~/.zshrc                               # Generated entrypoint or a hook in your existing file
 ~/.zprofile                            # Login-shell environment
 ~/.zshenv                              # Minimal env for non-interactive shells
 ~/.p10k.zsh                            # Powerlevel10k theme; created by `p10k configure`, never by Suitup
@@ -286,6 +294,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
     paths.zsh                          # PATH + tool bootstrap entries
     options.zsh                        # Zsh shell options
   shared/
+    startup.zsh                        # Managed entrypoint for a personal .zshrc
     tools.zsh                          # Tool init orchestrator
     tools/                             # fzf, runtime, atuin, bun, and loader modules
     plugins.zsh                        # Plugin declarations

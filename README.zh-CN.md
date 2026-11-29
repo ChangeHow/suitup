@@ -242,9 +242,17 @@ Clean & Install 会：
 
 它绝不会重建 `~/.config/zsh/local/` 个人文件、`~/.p10k.zsh`、密钥或无关配置，也绝不会卸载软件包。
 
+### Zsh 启动和命令别名
+
+选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中选中 **Zsh configuration**，按 `d` 查看具体改动。对于普通的个人 `~/.zshrc`，确认后只会在末尾加一段加载代码，原有内容保留。Suitup 设置会在你原有的启动命令之后加载；如果别名重名，以你原有的为准。这个文件仍归你管理，不会被 Clean & Install 重建。个人 `~/.zprofile` 和 `~/.zshenv` 也会保留。
+
+新开一个 Zsh 标签页即可加载配置。Review 检测到自定义且已导出的 `$ZDOTDIR`、符号链接形式的 `.zshrc` 或旧版 Suitup 加载代码时，会显示手动加载命令。如果前面的启动文件改变了读取路径，或 `.zshrc` 在执行加载代码之前就 `return`，请把加载代码放进 Zsh 实际读取的 `.zshrc`，并放在 `return` 之前。也可把它移到你希望覆盖预设的设置之前。接入后，自带的 `reload-zsh` 会重新启动 Zsh，保留登录或非登录模式；如果你已定义同名别名，仍以你的定义为准。
+
 ### Powerlevel10k
 
-如果选择了 Powerlevel10k 且运行成功，并且 `~/.p10k.zsh` 不存在，Suitup 会在最终摘要前询问 Now 或 Later。Now 会在 zsh 中运行真正的 `p10k configure` 向导；Later 保留已安装的 prompt，由你之后自行创建 `~/.p10k.zsh`。已有的个人 `~/.p10k.zsh` 始终会被尊重。
+如果选择了 Powerlevel10k 且运行成功，并且 `~/.p10k.zsh` 不存在，也没有待完成的 Zsh 手动接入步骤，Suitup 会在最终摘要前询问 Now 或 Later。Now 会在 zsh 中运行真正的 `p10k configure` 向导；Later 保留已安装的 prompt，由你之后自行创建 `~/.p10k.zsh`。已有的个人 `~/.p10k.zsh` 始终会被尊重。
+
+如果 Powerlevel10k 已成功安装或复用，但向导没有打开，先按 Review 的提示完成任何手动接入步骤，再新开一个 Zsh 标签页，运行 `p10k configure`。这是 Powerlevel10k 自带的命令，由它的向导生成 `~/.p10k.zsh`。
 
 ### Accounts & access
 
@@ -273,7 +281,7 @@ Clean & Install 会：
   backups/<timestamp>/                 # 已校验的 Clean & Install 备份
   backups/dock-*/com.apple.dock.plist    # 私有 Dock 偏好快照（需要修改时创建）
 
-~/.zshrc                               # 轻量入口
+~/.zshrc                               # 生成的入口，或附加在个人文件里的加载代码
 ~/.zprofile                            # 登录 Shell 环境
 ~/.zshenv                              # 非交互式 shell 的最小环境入口
 ~/.p10k.zsh                            # Powerlevel10k 主题；由 `p10k configure` 创建，Suitup 从不写入
@@ -286,6 +294,7 @@ Clean & Install 会：
     paths.zsh                          # PATH 与工具引导配置
     options.zsh                        # Zsh 选项
   shared/
+    startup.zsh                        # 个人 .zshrc 加载的托管入口
     tools.zsh                          # 工具初始化编排入口
     tools/                             # fzf、runtime、atuin、bun 和 loader 模块
     plugins.zsh                        # 插件声明

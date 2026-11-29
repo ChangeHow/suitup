@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,6 +49,7 @@ function makeUi({
           selectedIds: selection.selectedIds,
         };
       }
+      if (options.dryRun) return { status: "previewed", ...resolved };
 
       await options.persistSelection({
         selectedIds: selection.selectedIds,
@@ -343,6 +345,105 @@ describe("Clean & Install with the real engine", () => {
   function selecting(selectedIds) {
     return makeUi({ selection: { selectedIds, clean: true } });
   }
+
+  test("an approved setup activates aliases and Powerlevel10k without replacing a personal startup file", async () => {
+    const { home, context, files } = await ownedHome();
+    const personal = "# My zshrc\nexport PERSONAL_FLAG=kept\nalias mine='print personal'\nalias ll='print personal-ll'\nmy_function() { print personal; }";
+    await writeFile(files.zshrc, personal);
+    await rm(files.p10k);
+    await writeFile(join(home, ".zprofile"), "# personal login settings\n");
+    await writeFile(join(home, ".zshenv"), "# personal environment settings\n");
+    const cache = join(home, "cache");
+    const bin = join(home, "bin");
+    await mkdir(bin);
+    await writeFile(join(home, "mock-p10k-theme"), "print MOCK_THEME_LOADED\np10k() { print \"mock p10k $*\"; }\n");
+    await writeFile(join(bin, "git"), `#!/bin/sh
+[ "$1" = clone ] || exit 1
+for dest in "$@"; do :; done
+case "$dest" in
+  "$HOME"/*/powerlevel10k) mkdir -p "$dest" && cp "$HOME/mock-p10k-theme" "$dest/powerlevel10k.zsh-theme" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    await writeFile(join(bin, "zsh"), '#!/bin/sh\nprintf "restart:%s\\n" "$*"\n', { mode: 0o755 });
+    context.env.PATH = `${bin}:/usr/bin:/bin`;
+    const shell = (flags, commands) => execFileSync("/bin/zsh", [flags, "-c", commands], {
+      env: { HOME: home, ZDOTDIR: home, XDG_CACHE_HOME: cache, PATH: context.env.PATH, TERM: "dumb", _SUITUP_BREW_ENV_CHECKED: "1" },
+      encoding: "utf8",
+    });
+    const engine = createEngine({ context, adapters: {
+      ...zshAdapters,
+      "cursor-size": { inspect: () => ({}), apply() { throw new Error("fixture pointer failure"); } },
+    } });
+    const runEngine = vi.spyOn(engine, "run");
+    const selection = { selectedIds: ["zsh-config", "aliases", "p10k"] };
+    const stdout = { text: "", write(chunk) { this.text += chunk; } };
+    const input = { context, catalog, engine, managedZshFiles, stdout };
+    const ui = makeUi({ selection });
+    const dispatcher = join(home, ".config", "zsh", "shared", "startup.zsh");
+
+    await run({ ...input, ui }, { dryRun: true });
+    const reviewed = ui.lastResolved.plan.rows.find((row) => row.id === "zsh-config");
+    expect(reviewed).toMatchObject({ decision: { action: "configure" } });
+    expect(reviewed.details[0].lines.join("\n")).toContain('\\builtin source "$HOME/.config/zsh/shared/startup.zsh"');
+    expect(reviewed.decision.targets).toEqual(expect.arrayContaining(["~/.zshrc", "~/.config/zsh/shared/startup.zsh"]));
+    expect((await run({ ...input, ui: makeUi({ selection, action: "cancel" }) })).status).toBe("cancelled");
+    expect(runEngine).not.toHaveBeenCalled();
+    expect(existsSync(dispatcher)).toBe(false);
+    expect(existsSync(statePath(context))).toBe(false);
+    expect(await readFile(files.zshrc, "utf8")).toBe(personal);
+
+    const result = await run({ ...input, ui });
+    expect(result.status).toBe("applied");
+    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("install");
+    expect(runEngine.mock.calls[0][0]).toBe(ui.lastResolved.plan);
+    expect(stdout.text).toContain("Open a new Zsh tab and run `p10k configure`");
+    expect(existsSync(files.p10k)).toBe(false);
+    const saved = await readFile(files.zshrc, "utf8");
+    expect(saved.startsWith(`${personal}\n`)).toBe(true);
+    expect(saved.match(/# Suitup Zsh startup \(integration only\)/g)).toHaveLength(1);
+    for (const flags of ["-di", "-dil"]) {
+      const output = shell(flags, [
+        "alias reload-zsh mine ll gco",
+        "my_function; print $PERSONAL_FLAG",
+        "bindkey -M emacs '^I'",
+        'source "$HOME/.config/zsh/shared/startup.zsh"',
+        "p10k configure",
+      ].join("; "));
+      expect(output).toContain("reload-zsh=");
+      expect(output).toContain("then exec zsh -il; else exec zsh -i");
+      expect(output).toContain("mine='print personal'");
+      expect(output).toContain("ll='print personal-ll'");
+      expect(output).toContain("gco='git checkout'");
+      expect(output).toContain("personal\nkept\n");
+      expect(output).toContain("expand-or-complete");
+      expect(output).toContain("mock p10k configure");
+      expect(output.match(/MOCK_THEME_LOADED/g)).toHaveLength(1);
+      expect(shell(flags, "reload-zsh")).toContain(flags === "-dil" ? "restart:-il" : "restart:-i");
+    }
+
+    await writeFile(files.zshrc, `alias reload-zsh='print my-reload'\n${saved}`);
+    expect(shell("-di", "reload-zsh")).toContain("my-reload");
+    const updated = await readFile(files.zshrc, "utf8");
+    const repeatUi = makeUi({ selection: { selectedIds: [...selection.selectedIds, "cursor-size"] } });
+    stdout.text = "";
+    const repeat = await run({ ...input, ui: repeatUi });
+    expect(repeat.status).toBe("failed");
+    expect(repeat.plan.rows.filter(({ id }) => selection.selectedIds.includes(id)).map(({ decision }) => decision.action))
+      .toEqual(["reuse", "reuse", "reuse"]);
+    expect(repeatUi.confirmAction).not.toHaveBeenCalled();
+    expect(stdout.text).toContain("fixture pointer failure");
+    expect(stdout.text).toContain("Open a new Zsh tab and run `p10k configure`");
+    expect(await readFile(files.zshrc, "utf8")).toBe(updated);
+    expect(await readFile(join(home, ".zprofile"), "utf8")).toBe("# personal login settings\n");
+    expect(await readFile(join(home, ".zshenv"), "utf8")).toBe("# personal environment settings\n");
+
+    const clean = await run({ ...input, ui: selecting(selection.selectedIds) });
+    expect(clean.status).toBe("applied");
+    expect(clean.rebuild.backup.files).toContain(dispatcher);
+    expect(clean.rebuild.backup.files).not.toContain(files.zshrc);
+    expect(await readFile(files.zshrc, "utf8")).toBe(updated);
+  });
 
   function ttyCapture() {
     const stdout = new PassThrough();
@@ -812,6 +913,7 @@ describe("Powerlevel10k follow-up", () => {
     expect(result.status).toBe("failed");
     expect(f.ui.confirmAction).not.toHaveBeenCalled();
     expect(runP10kWizard).not.toHaveBeenCalled();
+    expect(f.stdout.text).not.toContain("p10k configure");
   });
 
   test("does not guess a wizard when zsh is unavailable", async () => {

@@ -93,7 +93,8 @@ Returns a frozen catalog in declaration order:
       preview,            // optional short settings/change summary
       focus,              // optional concise expanded settings lines
       details,            // optional [{ title, lines }] expanded sections
-      extension,          // optional provenance, account action, and file operations
+        zshStartup,         // resolved Zsh startup operation, for zsh-config only
+        extension,          // optional provenance, account action, and file operations
       decision: {
         action,           // "install" | "configure" | "reuse" | "skip" | "account"
         reason,
@@ -110,9 +111,9 @@ Returns a frozen catalog in declaration order:
 
 Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The read-only `inspect(entry, { catalog, selected, selectedIds })` returns `{ installed?, configured?, preview?, focus?, details?, targets?, existingTargets? }`. On reuse, `targets` can report actual paths, such as an existing shared Ghostty app. Extension rows use `existingTargets` to mark proposed files as create or keep. The engine forwards the reviewed `selectedIds` to both `inspect` and `apply`; adapters may use them to resolve display or conditional activation, never to add rows.
 
-`rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its file were absent and is not inspected, because the current state will not exist when the engine runs. A row that owns none keeps its inspected decision. Without `rebuild`, inspection is unchanged.
+`rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its removed files were absent. A row that owns none keeps its inspected decision.
 
-`review` is an optional display-only resolver for rebuilt rows. When `rebuild` marks a row, `createPlan` may call `review(entry, { catalog, selected, selectedIds })` instead of `inspect`; it must read only shipped templates, never the removed or user-owned files. The returned `preview`/`focus`/`details` populate the row like inspection metadata. The engine exposes the same function as `review(entry, { selectedIds })`; adapters without it simply have no rebuilt-row summary.
+`review` is an optional read-only resolver for rebuilt rows. `createPlan` calls `review(entry, { catalog, selected, selectedIds, removedTargets })` instead of `inspect`. It must treat `removedTargets` as absent. The returned `preview`/`focus`/`details` populate the row like inspection metadata. The Zsh adapter also resolves and records the operation for a retained `.zshrc` (`zshStartup`), so `apply` cannot substitute a different startup change after confirmation. It shows only the proposed load block or manual recipe, never the contents of a personal file. The block itself does not make the rest of the file Suitup-owned.
 
 `after` lists optional ordering targets. Unlike `dependsOn`, it never pulls an entry into the plan; when both rows are explicit or implied, the row's `dependencies` include the target and the engine runs after it. A failed `after` target skips the dependent row. `ghostty-config` uses this for the selected `ghostty-theme` and font-preset rows, so the managed appearance only activates a theme/font after that optional row succeeds or is reused.
 
