@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { createInstallStore, summarizeInstall } from "./install.js";
 
 /**
@@ -51,6 +52,9 @@ export function createInstallSession({ plan, run, signal, suspendTerminal, onTas
       try {
         await suspendTerminal(command);
       } finally {
+        // Keep the cancellable Preparing screen active for input queued as
+        // Ink reclaims the terminal, before the engine can begin other work.
+        await nextTurn();
         process.off("SIGINT", requestCancel);
       }
     },

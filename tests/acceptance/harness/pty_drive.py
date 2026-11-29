@@ -150,6 +150,9 @@ def run_scenario(scenario, repo, size_name, out_root, keep=False, reuse=None):
     # Per-scenario env (e.g. HOMEBREW_PREFIX, fixture delays), with $HOME filled in.
     for key, value in scenario.get("env", {}).items():
         env[key] = value.replace("$HOME", dirs["home"])
+    if scenario.get("delay_homebrew_resume"):
+        preload = os.path.join(os.path.dirname(os.path.abspath(__file__)), "delay_homebrew_resume.cjs")
+        env["NODE_OPTIONS"] += " --require " + json.dumps(preload)
 
     # Per-scenario PATH narrowing: omit selected doubles so inspect() cannot
     # see them and the real installer path has to run (served offline).
@@ -163,6 +166,10 @@ def run_scenario(scenario, repo, size_name, out_root, keep=False, reuse=None):
 
     node_bin = env.pop("SUITUP_NODE_BIN")
     argv = [node_bin] + [a.replace("$REPO", repo) for a in scenario["argv"]]
+    if scenario.get("reopen_stdin"):
+        # The curl installer reopens stdin on /dev/tty before launching Node.
+        # Do the same here without running the bootstrap or installing files.
+        argv = ["/bin/sh", "-c", 'exec 3<>/dev/tty; exec "$@" <&3', "suitup-test"] + argv
 
     pre_steps = []
     for pre in scenario.get("pre", []):

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { closeSync, createWriteStream, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -26,9 +26,17 @@ export function runProcess(command, args = [], { env, cwd, signal, log = () => {
     }
 
     if (foreground) {
-      // As with the Accounts handoff, leave the terminal entirely to the
-      // foreground child. It receives Ctrl-C directly from the terminal.
-      const { error, status, signal: childSignal } = spawnSync(command, args, { cwd, env, stdio: "inherit" });
+      // Open a separate terminal descriptor for the installer. The curl
+      // launcher can give Ink its own /dev/tty descriptor on stdin; sharing
+      // that descriptor with the child can stall Ink after the handoff.
+      const tty = openSync("/dev/tty", "r+");
+      let result;
+      try {
+        result = spawnSync(command, args, { cwd, env, stdio: [tty, tty, tty] });
+      } finally {
+        closeSync(tty);
+      }
+      const { error, status, signal: childSignal } = result;
       if (error) reject(error);
       else if (status !== 0) reject(exitError(command, status, childSignal));
       else resolve({ code: status, stdout: "", stderr: "" });

@@ -185,19 +185,15 @@ const isDirectRun = process.argv[1]
 
 if (isDirectRun) {
   checkNodeVersion();
-  // Ctrl-C is read by Ink in raw mode; as SIGINT it only reaches this process
-  // while the terminal is in cooked mode: from the moment the install phase
-  // starts until the install screen has enabled raw mode, and again once that
-  // screen closes after an interrupt, while the summary is written and the
-  // process winds down. Ending the process there would replace the status
-  // main() decided with a signal death and could cut the install's cleanup
-  // short. SIGINT is held for exactly that install phase; SIGTERM and SIGQUIT
-  // are untouched, and the listener is created only for a direct run, never
-  // on import.
-  const holdInterrupt = () => {};
+  // In cooked mode Ctrl-C is SIGINT rather than an Ink input event. Cancel
+  // the same install session during terminal handoffs and let it finish
+  // cleanup and return 130 instead of terminating the process here.
+  const interrupt = new AbortController();
+  const cancelInstall = () => interrupt.abort();
   main(process.argv, {
-    onInstallStart: () => process.on("SIGINT", holdInterrupt),
-    onInstallEnd: () => process.off("SIGINT", holdInterrupt),
+    signal: interrupt.signal,
+    onInstallStart: () => process.on("SIGINT", cancelInstall),
+    onInstallEnd: () => process.off("SIGINT", cancelInstall),
   })
     .then((code) => {
       process.exitCode = code;

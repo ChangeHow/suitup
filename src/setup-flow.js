@@ -299,6 +299,7 @@ export async function runSetupFlow({
     };
 
     const prepare = async () => {
+      if (engineOptions.signal?.aborted) return;
       onTasksStart?.();
       if (rebuild) {
         backup = await backupRebuild({
