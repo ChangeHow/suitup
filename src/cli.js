@@ -127,7 +127,7 @@ export async function main(argv = process.argv, io = {}) {
 
   try {
     if (command === "ghostty-theme") {
-      const { confirmAction } = await import("./ui/index.js");
+      const { confirmAction } = await import("./setup/stages/session.js");
       await runGhosttyTheme({ context, confirmAction, stdin, stdout });
       return 0;
     }
