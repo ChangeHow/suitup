@@ -67,7 +67,7 @@ describe("ghostty theme preset", () => {
     expect(await readFile(target, "utf8")).toBe("background = #000000\n");
   });
 
-  test("shows the exact preset, path, and changes before writing", async () => {
+  test("shows the exact preset, colours, path, and changes before writing", async () => {
     const ctx = await context();
     const stdout = output();
     const confirmAction = vi.fn(async () => false);
@@ -81,6 +81,15 @@ describe("ghostty theme preset", () => {
     expect(request.description).toContain("Preset: suitup");
     expect(request.description).toContain("~/.config/ghostty/themes/suitup");
     expect(request.description).toContain("Suitup will write only this theme file.");
+    expect(request.preview).toMatchObject({
+      background: "#282a36",
+      foreground: "#f8f8f2",
+      selectionBackground: "#44475a",
+      selectionForeground: "#f8f8f2",
+    });
+    expect(request.preview.palette).toHaveLength(16);
+    expect(request.preview.palette[0]).toBe("#21222c");
+    expect(request.preview.palette[15]).toBe("#ffffff");
     // The preset is long, so it is what the confirmation pages through.
     expect(request.details.join("\n")).toContain("palette = 0=#21222c");
     await expect(readFile(ghosttyThemePath(ctx), "utf8")).rejects.toThrow();
@@ -100,8 +109,11 @@ describe("ghostty theme preset", () => {
     });
 
     expect(result.status).toBe("applied");
+    expect(stdout.text).toMatch(/^ {2}Ghostty theme saved$/m);
+    expect(stdout.text).toMatch(/^ {2}Path: ~\/\.config\/ghostty\/themes\/suitup$/m);
     expect(stdout.text).toContain("theme = suitup");
     expect(stdout.text).toContain("Suitup does not edit that file");
+    expect(stdout.text).not.toMatch(/\bApplied\b/);
     expect(await readFile(config, "utf8")).toBe("# my config\n");
   });
 

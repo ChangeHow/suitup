@@ -210,6 +210,181 @@ function applyManagedFile({ source, target, mode, label, log }) {
   return { changed: true, reason: "updated" };
 }
 
+function shippedText(relativePath) {
+  return readIfExists(shippedSource(relativePath));
+}
+
+function parseExports(text) {
+  const values = [];
+  for (const line of String(text).split("\n")) {
+    const match = /^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+    if (match) values.push({ key: match[1], value: match[2].trim() });
+  }
+  return values;
+}
+
+function parseSetopts(text) {
+  const values = [];
+  for (const line of String(text).split("\n")) {
+    const match = /^\s*(setopt|unsetopt)\s+([A-Z_]+)\s*$/.exec(line);
+    if (match) values.push({ verb: match[1], option: match[2] });
+  }
+  return values;
+}
+
+function parseAliases(text) {
+  const values = [];
+  for (const line of String(text).split("\n")) {
+    const match = /^\s*alias\s+([A-Za-z0-9_-]+)=(.*)$/.exec(line);
+    if (match) values.push({ name: match[1], value: match[2].trim() });
+  }
+  return values;
+}
+
+function zshConfigSummary() {
+  const env = [
+    ...parseExports(shippedText("core/env.zsh")),
+    ...parseExports(shippedText("core/options.zsh")),
+  ];
+  const pathExports = parseExports(shippedText("core/paths.zsh"));
+  const setopts = parseSetopts(shippedText("core/options.zsh"));
+  const history = env.filter(
+    (entry) => entry.key.startsWith("HIST") || entry.key === "SAVEHIST"
+  );
+  const environment = env.filter(
+    (entry) => !entry.key.startsWith("HIST") && entry.key !== "SAVEHIST"
+  );
+  const historyOptions = setopts.filter((entry) => entry.option.startsWith("HIST"));
+  const options = setopts.filter((entry) => !entry.option.startsWith("HIST"));
+
+  const envKeys = environment.slice(0, 2).map((entry) => entry.key);
+  const envValues = environment
+    .slice(0, 2)
+    .map((entry) => `${entry.key}=${entry.value}`);
+  const historyValues = history
+    .filter((entry) => entry.key === "HISTSIZE" || entry.key === "SAVEHIST")
+    .map((entry) => `${entry.key}=${entry.value}`);
+  const optionPreview = options.slice(0, 2).map((entry) => entry.option);
+  const pathNames = [...new Set(pathExports.map((entry) => entry.key))].slice(0, 3);
+  const summary = [
+    envKeys.length > 0 ? `env: ${envKeys.join(", ")}` : null,
+    historyValues.length > 0 ? `history: ${historyValues[0]}` : null,
+    optionPreview.length > 0 ? `options: ${optionPreview.join(" \u00b7 ")}` : null,
+    pathNames.length > 0 ? `PATH: ${pathNames.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" \u00b7 ");
+
+  const focus = [
+    ...(envValues.length > 0 ? [`environment: ${envValues.join(" \u00b7 ")}`] : []),
+    ...(historyValues.length > 0 ? [`history: ${historyValues.join(" \u00b7 ")}`] : []),
+    ...(optionPreview.length > 0 ? [`options: ${optionPreview.join(" \u00b7 ")}`] : []),
+    ...(pathNames.length > 0 ? [`PATH: ${pathNames.join(", ")}`] : []),
+  ];
+  const details = [];
+  if (environment.length > 0) {
+    details.push({
+      title: "Environment",
+      lines: environment.map((entry) => `${entry.key} = ${entry.value}`),
+    });
+  }
+  if (history.length > 0) {
+    details.push({
+      title: "History",
+      lines: history.map((entry) => `${entry.key} = ${entry.value}`),
+    });
+  }
+  if (historyOptions.length > 0) {
+    details.push({
+      title: "History options",
+      lines: historyOptions.map((entry) => `${entry.verb} ${entry.option}`),
+    });
+  }
+  if (options.length > 0) {
+    details.push({
+      title: "Options",
+      lines: options.map((entry) => `${entry.verb} ${entry.option}`),
+    });
+  }
+  if (pathExports.length > 0) {
+    details.push({
+      title: "PATH",
+      lines: pathExports.map((entry) => `${entry.key} = ${entry.value}`),
+    });
+  }
+  if (
+    options.some((entry) => entry.option === "CORRECT" && entry.verb === "setopt") &&
+    options.some((entry) => entry.option === "CORRECT" && entry.verb === "unsetopt")
+  ) {
+    details.push({
+      title: "Note",
+      lines: ["CORRECT is enabled on macOS and disabled on Linux"],
+    });
+  }
+
+  return { summary, focus, details };
+}
+
+function zshConfigReview(configured) {
+  const review = zshConfigSummary();
+  return {
+    preview: `${configured ? "already present" : "adds/defaults; preserved"}: ${review.summary}`,
+    focus: review.focus,
+    details: review.details,
+  };
+}
+
+function zshConfigRebuildReview() {
+  const review = zshConfigSummary();
+  return {
+    preview: `rebuild: ${review.summary}`,
+    focus: review.focus,
+    details: review.details,
+  };
+}
+
+function aliasesSummary() {
+  const aliases = parseAliases(shippedText("shared/aliases.zsh"));
+  const shortAliases = aliases.filter((entry) => entry.value.length <= 40);
+  const useful = shortAliases.filter(
+    (entry) => entry.name !== "reload-zsh" && !entry.name.startsWith("edit-")
+  );
+  const selected = useful.length > 0 ? useful : shortAliases.length > 0 ? shortAliases : aliases;
+  const shown = selected.slice(0, 3);
+  const preview = shown
+    .map((entry) => `${entry.name} \u2192 ${entry.value}`)
+    .join(" \u00b7 ");
+  const more = aliases.length > shown.length ? ` \u00b7 +${aliases.length - shown.length} more` : "";
+  return {
+    summary: `aliases: ${preview}${more}`,
+    focus: selected.slice(0, 4).map((entry) => `${entry.name} \u2192 ${entry.value}`),
+    details: [
+      {
+        title: "Aliases",
+        lines: aliases.map((entry) => `alias ${entry.name}=${entry.value}`),
+      },
+    ],
+  };
+}
+
+function aliasesReview(configured) {
+  const review = aliasesSummary();
+  return {
+    preview: `${configured ? "already present" : "adds; existing file preserved"}: ${review.summary}`,
+    focus: review.focus,
+    details: review.details,
+  };
+}
+
+function aliasesRebuildReview() {
+  const review = aliasesSummary();
+  return {
+    preview: `rebuild: ${review.summary}`,
+    focus: review.focus,
+    details: review.details,
+  };
+}
+
 function inspectManagedResources(resources) {
   let configured = true;
 
@@ -564,8 +739,12 @@ const ZSH_LANE = "zsh-shared";
 
 const zshConfigAdapter = {
   lane: ZSH_LANE,
+  review() {
+    return zshConfigRebuildReview();
+  },
   inspect(entry, context = {}) {
-    return inspectManagedResources(zshConfigResources(entry, context));
+    const inspection = inspectManagedResources(zshConfigResources(entry, context));
+    return { ...inspection, ...zshConfigReview(inspection.configured) };
   },
   async apply(entry, context = {}) {
     const log = applyLog(context);
@@ -603,8 +782,12 @@ const zshConfigAdapter = {
 
 const aliasesAdapter = {
   lane: ZSH_LANE,
+  review() {
+    return aliasesRebuildReview();
+  },
   inspect(entry, context = {}) {
-    return inspectManagedResources([aliasesTarget(entry, context)]);
+    const inspection = inspectManagedResources([aliasesTarget(entry, context)]);
+    return { ...inspection, ...aliasesReview(inspection.configured) };
   },
   async apply(entry, context = {}) {
     const log = applyLog(context);

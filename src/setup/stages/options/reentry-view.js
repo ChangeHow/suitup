@@ -91,6 +91,90 @@ export function ReentryApp({
 
 /** Rows a confirm dialog needs around its text: title, two gaps, actions, key hints. */
 const CONFIRM_FRAME = 6;
+const PALETTE_COLUMNS = 8;
+const PREVIEW_RULE = "\u2500".repeat(18);
+
+function themeColor(value) {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined;
+}
+
+function previewPalette(preview) {
+  const colors = Array.isArray(preview?.palette) ? preview.palette : [];
+  return colors.map(themeColor).filter(Boolean).slice(0, 16);
+}
+
+/** Rows a theme preview occupies, so the paged preset never pushes it off screen. */
+function previewRowCount(preview) {
+  if (!preview) return 0;
+  const background = themeColor(preview.background);
+  const foreground = themeColor(preview.foreground);
+  const selectionBackground = themeColor(preview.selectionBackground);
+  const selectionForeground = themeColor(preview.selectionForeground);
+  const palette = previewPalette(preview);
+  return (
+    2 +
+    (background || foreground ? 1 : 0) +
+    (selectionBackground || selectionForeground ? 1 : 0) +
+    Math.ceil(palette.length / PALETTE_COLUMNS)
+  );
+}
+
+/**
+ * The theme's own colours, drawn from the preset that will be written: a short
+ * foreground sample, the selection colours, and the palette as swatches. Text
+ * labels stay readable when the terminal has no colours.
+ */
+function ThemePreview({ preview }) {
+  const background = themeColor(preview?.background);
+  const foreground = themeColor(preview?.foreground);
+  const selectionBackground = themeColor(preview?.selectionBackground);
+  const selectionForeground = themeColor(preview?.selectionForeground);
+  const palette = previewPalette(preview);
+  const rows = [
+    h(Text, { key: "preview-title", color: theme.accent2 }, "Appearance preview"),
+    h(Text, { key: "preview-rule", color: theme.faint }, PREVIEW_RULE),
+  ];
+
+  if (background || foreground) {
+    rows.push(
+      h(
+        Box,
+        { key: "preview-sample", backgroundColor: background },
+        h(Text, { color: foreground }, "Suitup preset  Aa Bb Cc 123")
+      )
+    );
+  }
+  if (selectionBackground || selectionForeground) {
+    rows.push(
+      h(
+        Box,
+        { key: "preview-selection", backgroundColor: selectionBackground },
+        h(Text, { color: selectionForeground }, "Selected text")
+      )
+    );
+  }
+
+  for (let start = 0; start < palette.length; start += PALETTE_COLUMNS) {
+    const swatches = palette.slice(start, start + PALETTE_COLUMNS).flatMap((color, index) =>
+      index === 0
+        ? [h(Text, { key: `swatch:${start}:${index}`, backgroundColor: color }, "  ")]
+        : [
+            h(Text, { key: `gap:${start}:${index}` }, " "),
+            h(Text, { key: `swatch:${start}:${index}`, backgroundColor: color }, "  "),
+          ]
+    );
+    rows.push(
+      h(
+        Box,
+        { key: `preview-palette:${start}`, flexDirection: "row" },
+        h(Text, { color: theme.muted }, start === 0 ? "Palette " : "        "),
+        ...swatches
+      )
+    );
+  }
+
+  return h(Box, { flexDirection: "column" }, ...rows);
+}
 
 function textLines(value, width) {
   const raw = Array.isArray(value) ? value : String(value ?? "").split("\n");
@@ -105,11 +189,11 @@ function textLines(value, width) {
  * leaves room for the title, the actions and the key hints, so however long
  * the details are they never push those off the screen.
  */
-function confirmLayout({ description, details = [], columns, rows }) {
+function confirmLayout({ description, details = [], columns, rows, preview = null }) {
   const width = Math.max(24, columns) - 4;
   const summary = textLines(description, width);
   const material = textLines(details, width);
-  const available = Math.max(4, rows - CONFIRM_FRAME);
+  const available = Math.max(4, rows - CONFIRM_FRAME - previewRowCount(preview));
   const paged = material.length > 0 && summary.length + material.length > available;
   return {
     summary,
@@ -139,6 +223,7 @@ export function ConfirmView({
   title,
   description,
   details = [],
+  preview = null,
   confirmLabel,
   cancelLabel = "Cancel",
   focusIndex = 0,
@@ -152,6 +237,7 @@ export function ConfirmView({
     details,
     columns,
     rows,
+    preview,
   });
   const columnWidth = Math.max(10, Math.floor((width - 8) / 2));
   const full = [...summary, ...material];
@@ -159,15 +245,16 @@ export function ConfirmView({
   const columnLines = full
     .flatMap((line) => wrapLine(line, columnWidth))
     .filter((line) => line.length > 0);
-  const split = !paged && full.length > available && columnLines.length <= available * 2;
+  const split =
+    !preview && !paged && full.length > available && columnLines.length <= available * 2;
 
-  let lines;
+  let lines = null;
+  let detailLines = [];
   let more = null;
   if (paged) {
     const start = pageStart(material.length, page, pageSize);
-    const shown = material.slice(start, start + pageSize);
-    lines = [...summary, ...shown];
-    more = moreLines(start, material.length - (start + shown.length));
+    detailLines = material.slice(start, start + pageSize);
+    more = moreLines(start, material.length - (start + detailLines.length));
   } else if (split) {
     const half = Math.ceil(columnLines.length / 2);
     lines = Array.from({ length: half }, (_, index) => {
@@ -176,7 +263,7 @@ export function ConfirmView({
       return `${left}${" ".repeat(Math.max(2, columnWidth - left.length + 2))}${right}`;
     });
   } else {
-    lines = full;
+    detailLines = material;
   }
   const choices = [
     { id: "cancel", label: cancelLabel },
@@ -190,10 +277,28 @@ export function ConfirmView({
     h(
       Box,
       { flexDirection: "column", marginTop: 1 },
-      ...lines.map((line, index) =>
-        h(Text, { key: `line:${index}`, color: index === 0 ? theme.text : theme.muted, wrap: "wrap" }, line)
-      ),
-      more ? h(Text, { key: "more", color: theme.yellow }, more) : null
+      ...(lines
+        ? lines.map((line, index) =>
+            h(
+              Text,
+              { key: `line:${index}`, color: index === 0 ? theme.text : theme.muted, wrap: "wrap" },
+              line
+            )
+          )
+        : [
+            ...summary.map((line, index) =>
+              h(
+                Text,
+                { key: `summary:${index}`, color: index === 0 ? theme.text : theme.muted, wrap: "wrap" },
+                line
+              )
+            ),
+            preview ? h(ThemePreview, { key: "theme-preview", preview }) : null,
+            ...detailLines.map((line, index) =>
+              h(Text, { key: `detail:${index}`, color: theme.muted, wrap: "wrap" }, line)
+            ),
+            more ? h(Text, { key: "more", color: theme.yellow }, more) : null,
+          ].filter(Boolean))
     ),
     h(
       Box,
@@ -219,6 +324,7 @@ export function ConfirmApp({
   title,
   description,
   details = [],
+  preview = null,
   confirmLabel,
   cancelLabel,
   onDone,
@@ -230,7 +336,7 @@ export function ConfirmApp({
   const rows = rowsOverride ?? size.rows;
   const [focusIndex, setFocusIndex] = useState(0);
   const [page, setPage] = useState(0);
-  const { paged, pageSize, material } = confirmLayout({ description, details, columns, rows });
+  const { paged, pageSize, material } = confirmLayout({ description, details, columns, rows, preview });
 
   useInput((input, key) => {
     if ((key.ctrl && input === "c") || key.escape) {
@@ -258,6 +364,7 @@ export function ConfirmApp({
     title,
     description,
     details,
+    preview,
     confirmLabel,
     cancelLabel,
     focusIndex,

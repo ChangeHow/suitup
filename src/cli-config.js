@@ -15,7 +15,11 @@ Commands:
   --extension    Fetch one trusted setup extension for this run
 
 Run with no command for setup. Setup and ghostty-theme both require an
-interactive terminal; they exit with status 2 when no TTY is available.`;
+interactive terminal; they exit with status 2 when no TTY is available.
+
+Optional font presets are macOS-only: they install into ~/Library/Fonts
+and print the exact font-family line for your Ghostty config.
+The font presets themselves do not edit Ghostty config or change font size.`;
 }
 
 export function resolveCommand(input) {

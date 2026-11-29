@@ -15,7 +15,7 @@
 | Foundations | Homebrew（仅安装 Homebrew 本身） | — | — |
 | Shell | Zsh 配置、aliases、Powerlevel10k、Zinit | Oh My Zsh、zsh-autosuggestions、zsh-syntax-highlighting | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er | Itsycal、Postman、Monaspace、Space Mono |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er、Maple Mono NF CN、Monaspace | Itsycal、Postman、Space Mono |
 | Developer tools | fnm + Node.js、Bun、pnpm | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI、OpenCode TUI、Codex CLI | eza、htop、tree、jq |
 | Integrations | Commitizen、git-cz、VS Code 命令 | — | — |
 
@@ -56,17 +56,56 @@ Pap.er 是可选的、默认不勾选的 Apps 选项：来自官方 [paperapp.ne
 - Pap.er 5.x 要求 macOS 11 或更高。已存在的应用保持原样。
 - 官方站点没有宣传开源发布；Suitup 不会声称 Pap.er 是开源软件。
 
+## 字体预设
+
+Maple Mono NF CN 和 Monaspace 是可选的、默认不勾选的 Apps 选项。它们与 raw-color 的 `ghostty-theme` 预设分开：Suitup 把字体文件安装到 `~/Library/Fonts`，复用已有文件，并打印需要添加到设置字体的 Ghostty 配置层的准确 `font-family` 行。字体预设本身只安装文件；如果同时选择 `Ghostty configuration`，Suitup 会把该 family 加入全新的受管外观。两条路径都不会编辑已有的非 Suitup 配置；字体预设不会修改 `font-size`、不会启动 Ghostty，也不会切换当前字体。
+
+| 预设 | 字体 family | 官方包 | 说明 |
+|------|-------------|--------|------|
+| Maple Mono NF CN | `Maple Mono NF CN` | [Maple Mono 7.9](https://github.com/subframe7536/maple-font/releases/tag/v7.9) `MapleMono-NF-CN-unhinted.zip`，SHA-256 校验 | NF-CN 包含 Nerd Font 图标和 CJK。安装 Regular、Bold、Italic、BoldItalic 四个终端字重。压缩包约 152 MB。 |
+| Monaspace | `Monaspace Neon`、`Monaspace Argon` | [Monaspace 1.400](https://github.com/githubnext/monaspace/releases/tag/v1.400) `monaspace-static-v1.400.zip`，SHA-256 校验 | 纯 Monaspace 静态字体，未打 Nerd Font 补丁；不是 Nerd Font。安装 Neon 和 Argon 的 Regular、Bold、Italic、BoldItalic 字重。Krypton、Radon、Xenon 是上游备选，不由该预设安装。压缩包约 53 MB。 |
+
+两个包均以 SIL Open Font License 1.1 免费发布。Suitup 只写入当前用户的 `~/Library/Fonts`，不使用 sudo，也从不覆盖已有字体文件。`~/Library/Fonts` 或 `/Library/Fonts` 中已有完整文件时会直接复用，不下载。
+
+安装预设后，请自行把 Suitup 打印的行加入设置字体的 Ghostty 配置层，例如 `~/.config/ghostty/config` 或被它引入的 `conf.d` 文件。如果该层已有 `font-family` 行：已经是刚安装的 family 就保留；要切换其他 family 时替换它，而不是新增重复行：
+
+```text
+font-family = "Maple Mono NF CN"
+```
+
+或：
+
+```text
+font-family = "Monaspace Neon"
+```
+
+或：
+
+```text
+font-family = "Monaspace Argon"
+```
+
+字体预设不写入、也不修改 `font-size`，请保留你当前的值。对于已有配置，它不会添加、替换或重排 `font-family` 行。如果 Ghostty 已经打开，安装字体后请重新打开，让它识别新的 family。
+
+`font-space-mono` 仍是手动项。
+
 ## Ghostty
 
 Ghostty 应用、Ghostty 配置和 Ghostty 主题是彼此独立的选项。
 
-- 只有当 `~/.config/ghostty` 中没有非 Suitup 所有的配置时，才会写入模块化行为配置；已有配置保持原样。
+- 全新的受管配置设置 `font-size = 16`、`window-padding-x = 4`、`window-padding-y = 4`、`background-blur-radius = 20`、`background-opacity = 0.85`、`unfocused-split-opacity = 0.35`、`window-inherit-working-directory = false`，并保留原有的分屏、分屏导航和关闭快捷键。
+- 对于全新的受管配置，只选择 `Ghostty configuration` 时不会写入 `theme` 或 `font-family`；它会应用 16 pt/内边距基线，字体 family 和配色选择仍由你决定。
+- 同时选择 `Ghostty configuration` 和 `Ghostty theme` 时，会在主题安装或复用成功后，把 `theme = suitup` 加入全新的受管外观。
+- 同时选择 `Ghostty configuration` 和 `Maple Mono NF CN` 时，会加入 `font-family = "Maple Mono NF CN"`。只选 `Monaspace` 而不选 Maple 时加入 `Monaspace Neon`；Argon 仍是文档中的备选。两者都选时 Maple 优先。
+- 配置行在所选主题/字体行之后运行。若其中之一失败，配置行会被跳过，不会写入虚假的激活行；修复后重新运行即可。
+- 只有当 `~/.config/ghostty` 中没有非 Suitup 所有的配置时，才会写入模块化行为配置；已有配置保持原样，Suitup 会打印需要自行添加的 `theme = suitup` 或 `font-family` 行。
 - `suitup ghostty-theme` 只写入 `~/.config/ghostty/themes/suitup`。写入前会展示预设名称、准确路径和文件内容并要求确认。
 - 如果 `~/.config/ghostty/config` 已存在且不属于 Suitup，`suitup ghostty-theme` 仍只会把预设放到 `~/.config/ghostty/themes/suitup`，绝不会编辑该配置文件。
 - 如果同名主题文件不属于 Suitup，命令会拒绝覆盖。
+- `suitup ghostty-theme` 只写配色文件，本身从不写入 `theme = suitup`。只有在同时选择 `Ghostty configuration` 和 `Ghostty theme` 时，setup 的配置行才会加入这一行。
 - Suitup 不会改变 Ghostty 应用选择，也不会启动 Ghostty。
 
-要启用主题，请自行在 Ghostty 配置中加入：
+要在已有或非受管配置中启用主题，请自行加入：
 
 ```text
 theme = suitup

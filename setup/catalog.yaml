@@ -197,12 +197,16 @@ entries:
 
   - id: ghostty-config
     label: Ghostty configuration
-    description: Modular behavior, window, and keybinding files. Independent of the app choice.
+    description: Modular behavior, window, and keybinding files. Co-selected theme/font presets add their activation line to the managed appearance; the app choice is independent.
     group: ghostty
     source: dotfile
     installer: ghostty-config
     kind: config
     defaultOnFresh: false
+    after:
+      - ghostty-theme
+      - font-maple-mono-nf-cn
+      - font-monaspace
     targets:
       - ~/.config/ghostty/config
       - ~/.config/ghostty/conf.d/general.conf
@@ -365,14 +369,43 @@ entries:
     targets:
       - ~/Applications/pap.er.app
 
-  - id: font-monaspace
-    label: Monaspace
-    description: No verified non-Homebrew installer in this release. Kept visible; install manually.
+  - id: font-maple-mono-nf-cn
+    label: Maple Mono NF CN
+    description: Maple Mono NF CN from the official Maple Mono GitHub release (Nerd Font icons and CJK). Optional; installs four terminal faces into ~/Library/Fonts and prints the exact font-family line. Suitup never edits Ghostty config.
     group: apps
-    source: manual
-    installer: manual
+    source: official
+    installer: font-maple-mono-nf-cn
     kind: software
+    platforms: [darwin]
     defaultOnFresh: false
+    fontFamily: Maple Mono NF CN
+    targets:
+      - ~/Library/Fonts/MapleMono-NF-CN-Regular.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-Bold.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-Italic.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-BoldItalic.ttf
+
+  - id: font-monaspace
+    label: Monaspace Neon / Argon
+    description: Plain Monaspace static fonts from the official GitHub release (not Nerd Font). Installs the Neon and Argon terminal faces into ~/Library/Fonts and prints the exact font-family line; Suitup never edits Ghostty config.
+    group: apps
+    source: official
+    installer: font-monaspace
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    fontFamilies:
+      - Monaspace Neon
+      - Monaspace Argon
+    targets:
+      - ~/Library/Fonts/MonaspaceNeon-Regular.otf
+      - ~/Library/Fonts/MonaspaceNeon-Bold.otf
+      - ~/Library/Fonts/MonaspaceNeon-Italic.otf
+      - ~/Library/Fonts/MonaspaceNeon-BoldItalic.otf
+      - ~/Library/Fonts/MonaspaceArgon-Regular.otf
+      - ~/Library/Fonts/MonaspaceArgon-Bold.otf
+      - ~/Library/Fonts/MonaspaceArgon-Italic.otf
+      - ~/Library/Fonts/MonaspaceArgon-BoldItalic.otf
 
   - id: font-space-mono
     label: Space Mono

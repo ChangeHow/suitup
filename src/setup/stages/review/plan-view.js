@@ -1,3 +1,4 @@
+import { fontRecipeLines } from "../../font-preset.js";
 import { wrapLine } from "../../shared/text.js";
 
 /** Add dependency depth to plan rows without changing their resolved order. */
@@ -74,6 +75,11 @@ export function skipReasonLabel(row) {
   return SKIP_ROW_REASONS[row.decision?.reason] ?? row.decision?.reason ?? "skipped";
 }
 
+/** Full skip explanation shown in an expanded row. */
+export function skipReasonDetail(row) {
+  return SKIP_REASON_DETAILS[row.decision?.reason] ?? row.decision?.reason ?? "skipped";
+}
+
 /** Lines of a focused row's reason/dependency/file detail, ready for display. */
 export function rowDetail(row, width = 76) {
   const lines = [];
@@ -101,6 +107,9 @@ export function rowDetail(row, width = 76) {
   if (row.dependencies.length > 0) {
     lines.push(`depends on ${row.dependencies.join(", ")}`);
   }
+  if (Array.isArray(row.focus) && row.focus.length > 0) {
+    lines.push(...row.focus);
+  }
   if (row.decision?.action === "install" && row.installer && row.installer !== "manual") {
     lines.push(`installer: ${row.installer}`);
   }
@@ -110,22 +119,52 @@ export function rowDetail(row, width = 76) {
     const suffix = files.length > 3 ? ` and ${files.length - 3} more` : "";
     lines.push(`${files.length === 1 ? "file" : "files"} (${files.length}): ${preview}${suffix}`);
   }
+  const fontLines = fontDetailLines(row);
+  if (fontLines.length > 0) lines.push(...fontLines);
   return lines.map((line) => (line.length > width ? `${line.slice(0, width - 1)}\u2026` : line));
 }
 
 function contentLines(content, width) {
   return content.split("\n").flatMap((line) => {
-    const letters = Array.from(line.replaceAll("\t", "    "));
     const lines = [];
-    for (let offset = 0; offset < letters.length; offset += width) {
-      lines.push(letters.slice(offset, offset + width).join(""));
+    let text = "";
+    let columns = 0;
+    for (const character of line.replaceAll("\t", "    ")) {
+      // Allow two cells for wide characters so no content is clipped.
+      const cells = character.codePointAt(0) < 128 ? 1 : 2;
+      if (text && columns + cells > width) {
+        lines.push(text);
+        text = "";
+        columns = 0;
+      }
+      text += character;
+      columns += cells;
     }
     // Ink needs a space to reserve a row for a blank line.
-    return lines.length ? lines : [" "];
+    lines.push(text || " ");
+    return lines;
   });
 }
 
-/** Full, wrapped target paths for the focused row's detail view. */
+function fontDetailLines(row) {
+  if (row.decision?.action === "skip") return [];
+  const recipes = fontRecipeLines(row);
+  return recipes.length > 0
+    ? [...recipes, "Suitup does not edit your Ghostty config or font size."]
+    : [];
+}
+
+function detailSectionLines(row, width) {
+  if (!Array.isArray(row.details)) return [];
+  return row.details.flatMap((section) => [
+    section.title,
+    ...section.lines.flatMap((line) =>
+      wrapLine(String(line), Math.max(8, width - 2)).map((part) => `  ${part}`)
+    ),
+  ]);
+}
+
+/** Full, wrapped planned settings and files for the focused row. */
 export function targetLines(row, width = 76) {
   if (row.extension) {
     const { source, account, files } = row.extension;
@@ -149,16 +188,24 @@ export function targetLines(row, width = 76) {
     return lines;
   }
   const targets = row.decision?.targets ?? [];
-  return targets.flatMap((target, index) => {
+  const paths = targets.flatMap((target, index) => {
     const prefix = `${index + 1}. `;
     return wrapLine(String(target), Math.max(8, width - prefix.length)).map((line, lineIndex) =>
       lineIndex === 0 ? `${prefix}${line}` : `${" ".repeat(prefix.length)}${line}`
     );
   });
+  const sections = detailSectionLines(row, width);
+  const body = sections.length > 0 ? [...sections, "", ...paths] : paths;
+  return [...body, ...fontDetailLines(row)];
 }
 
 export function hasRowDetails(row) {
-  return Boolean(row?.extension) || (row?.decision.targets?.length ?? 0) > 0;
+  return (
+    Boolean(row?.extension) ||
+    (row?.decision?.targets?.length ?? 0) > 0 ||
+    (row?.focus?.length ?? 0) > 0 ||
+    (row?.details?.length ?? 0) > 0
+  );
 }
 
 export const DETAIL_PAGE_SIZE = 4;

@@ -37,6 +37,7 @@ function normalizeEntry(entry, index, platform) {
     installer: entry.installer ?? null,
     kind: entry.kind ?? (entry.installer ? "software" : "config"),
     dependsOn: asArray(entry.dependsOn),
+    after: asArray(entry.after),
     conflicts: asArray(entry.conflicts),
     platforms,
     available: platforms.length === 0 || platforms.includes(platform),
@@ -44,6 +45,8 @@ function normalizeEntry(entry, index, platform) {
     defaultOnFresh: entry.defaultOnFresh === true,
     targets,
     resources,
+    fontFamily: entry.fontFamily ?? null,
+    fontFamilies: asArray(entry.fontFamilies),
     order: index,
   };
 }

@@ -121,11 +121,11 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | 重新进入菜单 | `↑`/`↓` 移动，`enter` 选择，`ctrl-c` 取消 |
 | 选择列表 | `↑`/`↓` 移动，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
 | Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
-| `Review configuration` | `↑`/`↓` 移动，`d` 打开或关闭焦点行的详情（`tab`/`shift+tab` 翻页），`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
+| `Review configuration` | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 滚动，`d` 展开或折叠焦点行的详情，`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
 | `Installing` | `tab`/`shift+tab` 在同时运行的任务之间切换日志窗格，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-`Review configuration` 按动作把解析后的行分组——Configuration、Install、Reuse 和 Skipped——排成两列并可换行：标题占 40% 宽度，描述占 60%。Configuration 行显示第一个目标路径，Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
+`Review configuration` 按动作把解析后的行分组——Configuration、Install、Reuse、Optional account actions 和 Skipped——排成两列并可换行：标题占 40% 宽度，描述占 60%。Configuration 和扩展行显示简短摘要（没有摘要时显示第一个目标路径）和 `+`/`-` 标记。`d` 在焦点行内联展开计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
 
 ### 界面截图
 
@@ -141,7 +141,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 ![Review configuration 阶段：行按 Configuration、Install、Reuse 分组排成两列](docs/images/setup-review.webp)
 
-六个选择解析为八个任务时的 `Review configuration`。Configuration 行显示第一个目标路径，AltTab 对应的是 Suitup 提供的偏好文件；Reuse 下的 AltTab 行是该选择隐含的隐藏应用依赖。分组下方的行列出焦点行的文件；`d` 打开完整列表。
+六个选择解析为八个任务时的 `Review configuration`。Configuration 行显示简短设置摘要；Reuse 下的 AltTab 行是该选择隐含的隐藏应用依赖。`d` 在焦点行内联展开计划设置和文件路径；`tab` 滚动视口。
 
 ![Installing 阶段：带状态的任务行、每个运行中任务一个标签页，以及所选任务的日志](docs/images/setup-installing.webp)
 
@@ -253,11 +253,16 @@ Clean & Install 会：
   *.app                                # 新安装的 GUI 应用（选择时）
   Loomhand/Shuttle.app                 # Shuttle（选择且不存在时）
 
+~/Library/Fonts/
+  *.ttf, *.otf                        # 可选字体预设（选择时）
+
 ~/Library/Preferences/
   com.lwouis.alt-tab-macos.plist       # AltTab 偏好设置（选择且文件不存在时）
 ```
 
 GUI 应用安装到 `~/Applications`。共享 `/Applications` 中已有的应用会被只读复用，不复制也不升级；Suitup 不使用 sudo，也不会修改共享应用。
+
+可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 
 ## 测试
 

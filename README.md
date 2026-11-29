@@ -121,11 +121,11 @@ In Review, focus an extension row and press `d` to inspect its source, planned n
 | Re-entry menu | `↑`/`↓` move, `enter` select, `ctrl-c` cancel |
 | Selection list | `↑`/`↓` move, `space` toggle, `enter` continue, `ctrl-c` cancel |
 | Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
-| `Review configuration` | `↑`/`↓` move, `d` open or close the focused row's details (`tab`/`shift+tab` page them), `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
+| `Review configuration` | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` scroll, `d` expand or collapse the focused row's details, `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
 | `Installing` | `tab`/`shift+tab` switch the log pane between running tasks, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-`Review configuration` groups the resolved rows by action — Configuration, Install, Reuse, and Skipped — in two wrapping columns: the title takes 40% of the width and the description 60%. Configuration rows show their first target path and skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
+`Review configuration` groups the resolved rows by action — Configuration, Install, Reuse, Optional account actions, and Skipped — in two wrapping columns: the title takes 40% of the width and the description 60%. Configuration and extension rows show a short summary where available (otherwise the first target path) and a `+`/`-` marker. `d` expands the focused row inline to show its planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
 
 ### Screens
 
@@ -141,7 +141,7 @@ The selection list, scrolled to the Apps group, in a separate sandbox run. The c
 
 ![Review configuration stage: rows grouped as Configuration, Install, and Reuse in two columns](docs/images/setup-review.webp)
 
-`Review configuration` for six choices resolved into eight tasks. Configuration rows show their first target path, which for AltTab is the supplied preference file; the AltTab row under Reuse is the hidden app dependency that choice implies. The line under the groups lists the focused row's files; `d` opens the full list.
+`Review configuration` for six choices resolved into eight tasks. Configuration rows show a short settings summary; the AltTab row under Reuse is the hidden app dependency that choice implies. `d` expands the focused row inline to show its planned settings and file paths; `tab` scrolls the viewport.
 
 ![Installing stage: task rows with their state, a tab per running task, and the selected task's log](docs/images/setup-installing.webp)
 
@@ -253,11 +253,16 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   *.app                                # Newly installed GUI apps (when selected)
   Loomhand/Shuttle.app                 # Shuttle (when selected and absent)
 
+~/Library/Fonts/
+  *.ttf, *.otf                        # Optional font presets (when selected)
+
 ~/Library/Preferences/
   com.lwouis.alt-tab-macos.plist       # AltTab preferences (when selected and absent)
 ```
 
 GUI apps install under `~/Applications`. An app already present in the shared `/Applications` folder is reused read-only, without copying or upgrading it; Suitup does not use sudo or change shared apps.
+
+Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 
 ## Testing
 

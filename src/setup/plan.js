@@ -26,7 +26,9 @@ function addOnce(blockers, seen, next) {
 }
 
 function dependencyIds(entry, entryById, candidateIds) {
-  return entry.dependsOn.filter((id) => candidateIds.has(id) && entryById.has(id));
+  return [...entry.dependsOn, ...(entry.after ?? [])].filter(
+    (id) => candidateIds.has(id) && entryById.has(id)
+  );
 }
 
 function isManualEntry(entry) {
@@ -55,14 +57,17 @@ function isRebuilt(entry, removed, home) {
 /**
  * Expand an explicit selection into an ordered, reviewable installation plan.
  *
- * The only external read is the injected `inspect(entry, context)` function.
- * The plan never adds explicit selections, never resolves conflicts, and never
+ * The only external reads are the injected `inspect(entry, context)` and
+ * `review(entry, context)` functions. `review` is display-only for rebuilt rows
+ * and must read shipped templates, never removed or user-owned files. The plan
+ * never adds explicit selections, never resolves conflicts, and never
  * authorizes a missing dependency.
  *
  * @param {object} catalog result of loadCatalog()
  * @param {string[]} selectedIds exact explicit user selections (including empty)
  * @param {{
  *   inspect?: (entry: object, context: object) => Promise<object>,
+ *   review?: (entry: object, context: object) => Promise<object>,
  *   rebuild?: { home: string, targets: Iterable<string> },
  * }} [options] `rebuild` lists the owned files a Clean & Install removes before
  *   this plan runs; rows that own them are rewritten instead of reused.
@@ -70,7 +75,7 @@ function isRebuilt(entry, removed, home) {
 export async function createPlan(
   catalog,
   selectedIds,
-  { inspect = DEFAULT_INSPECT, rebuild = null, applicationsDir = null } = {}
+  { inspect = DEFAULT_INSPECT, review = null, rebuild = null, applicationsDir = null } = {}
 ) {
   if (!Array.isArray(selectedIds)) {
     throw new TypeError("selectedIds must be an array");
@@ -256,7 +261,7 @@ export async function createPlan(
     const selected = explicit.has(id);
     let action = "reuse";
     let reason = "already-configured";
-    let inspection;
+    let inspection = {};
 
     if (entry.available === false) {
       action = "skip";
@@ -281,10 +286,16 @@ export async function createPlan(
       reason = "accounts-only";
     } else if (removed && isRebuilt(entry, removed, rebuild.home)) {
       // The file is gone before this row runs, so the current state is irrelevant.
+      // A display-only review may still read the shipped template, never the
+      // removed files or any user-owned configuration.
+      if (typeof review === "function") {
+        inspection =
+          (await review(entry, { catalog, selected, selectedIds: explicitIds })) ?? {};
+      }
       action = entry.kind === "software" ? "install" : "configure";
       reason = "rebuild";
     } else {
-      inspection = (await inspect(entry, { catalog, selected })) ?? {};
+      inspection = (await inspect(entry, { catalog, selected, selectedIds: explicitIds })) ?? {};
       if (entry.kind === "software") {
         if (inspection.installed === true) {
           action = "reuse";
@@ -309,11 +320,33 @@ export async function createPlan(
       id,
       title: entry.label,
       group: entry.group,
-      dependencies: [...entry.dependsOn],
+      dependencies: [
+        ...entry.dependsOn,
+        ...(entry.after ?? []).filter((dependency) => dependenciesWithin.get(id)?.includes(dependency)),
+      ],
       selected,
       implied: !selected,
       installer: entry.installer,
       kind: entry.kind,
+      fontFamily: entry.fontFamily ?? null,
+      fontFamilies: [...(entry.fontFamilies ?? [])],
+      preview: typeof inspection.preview === "string" ? inspection.preview : null,
+      focus: Array.isArray(inspection.focus)
+        ? inspection.focus.filter((line) => typeof line === "string")
+        : [],
+      details: Array.isArray(inspection.details)
+        ? inspection.details
+            .filter(
+              (section) =>
+                section &&
+                typeof section.title === "string" &&
+                Array.isArray(section.lines)
+            )
+            .map((section) => ({
+              title: section.title,
+              lines: section.lines.filter((line) => typeof line === "string"),
+            }))
+        : [],
       decision: {
         action,
         reason,
@@ -321,7 +354,7 @@ export async function createPlan(
       },
     };
     if (entry.extension) {
-      const existing = new Set(inspection?.existingTargets ?? []);
+      const existing = new Set(inspection.existingTargets ?? []);
       row.extension = {
         ...entry.extension,
         files: entry.resources.map((file) => ({

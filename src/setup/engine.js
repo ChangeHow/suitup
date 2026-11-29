@@ -26,6 +26,26 @@ function sanitizeInspection(inspection) {
   if (typeof result.blocked === "boolean") next.blocked = result.blocked;
   if (typeof result.blockReason === "string") next.blockReason = sanitizeText(result.blockReason);
   if (typeof result.preview === "string") next.preview = sanitizeText(result.preview);
+  if (Array.isArray(result.focus)) {
+    next.focus = result.focus
+      .filter((line) => typeof line === "string")
+      .map((line) => sanitizeText(line));
+  }
+  if (Array.isArray(result.details)) {
+    next.details = result.details
+      .filter(
+        (section) =>
+          section &&
+          typeof section.title === "string" &&
+          Array.isArray(section.lines)
+      )
+      .map((section) => ({
+        title: sanitizeText(section.title),
+        lines: section.lines
+          .filter((line) => typeof line === "string")
+          .map((line) => sanitizeText(line)),
+      }));
+  }
   if (Array.isArray(result.targets)) {
     next.targets = result.targets.filter((target) => typeof target === "string");
   }
@@ -111,14 +131,40 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
    * Read-only inspection used by createPlan(). Adapters receive the common
    * context and may only report state; they never write in this phase.
    */
-  async function inspect(entry) {
+  async function inspect(entry, options = {}) {
     if (!entry || typeof entry !== "object") {
       throw new TypeError("inspect() requires a catalog entry");
     }
 
     const adapter = adapters[entry.installer];
     if (!adapter || typeof adapter.inspect !== "function") return {};
-    return sanitizeInspection(await adapter.inspect(entry, context));
+    return sanitizeInspection(
+      await adapter.inspect(entry, {
+        ...context,
+        selectedIds: Array.isArray(options.selectedIds) ? [...options.selectedIds] : [],
+      })
+    );
+  }
+
+  /**
+   * Read display metadata without inspecting the installed state.
+   *
+   * Used for Clean & Install rebuild rows, whose current files are about to be
+   * removed; adapters may only read their shipped templates here.
+   */
+  async function review(entry, options = {}) {
+    if (!entry || typeof entry !== "object") {
+      throw new TypeError("review() requires a catalog entry");
+    }
+
+    const adapter = adapters[entry.installer];
+    if (!adapter || typeof adapter.review !== "function") return {};
+    return sanitizeInspection(
+      await adapter.review(entry, {
+        ...context,
+        selectedIds: Array.isArray(options.selectedIds) ? [...options.selectedIds] : [],
+      })
+    );
   }
 
   /**
@@ -222,7 +268,14 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
         };
 
         Promise.resolve()
-          .then(() => adapter.apply(row, { ...context, signal, log }))
+          .then(() =>
+            adapter.apply(row, {
+              ...context,
+              signal,
+              log,
+              selectedIds: [...plan.selectedIds],
+            })
+          )
           .then(() => markSucceeded(row.id))
           .catch((error) => {
             if (signal?.aborted) {
@@ -343,5 +396,5 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
     });
   }
 
-  return { inspect, run };
+  return { inspect, review, run };
 }

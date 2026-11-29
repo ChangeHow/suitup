@@ -147,6 +147,27 @@ describe("setup flow", () => {
     );
   });
 
+  test("prints the exact font-family recipe for selected font presets", async () => {
+    const f = await fixture({
+      ui: makeUi({
+        selection: {
+          selectedIds: ["font-maple-mono-nf-cn", "font-monaspace"],
+          clean: false,
+        },
+      }),
+    });
+
+    const result = await run(f);
+
+    expect(result.status).toBe("applied");
+    expect(f.stdout.text).toContain("Font preset: Maple Mono NF CN.");
+    expect(f.stdout.text).toContain('font-family = "Maple Mono NF CN"');
+    expect(f.stdout.text).toContain("Font preset: Monaspace Neon / Argon.");
+    expect(f.stdout.text).toContain('font-family = "Monaspace Neon"');
+    expect(f.stdout.text).toContain('"Monaspace Argon"');
+    expect(f.stdout.text).toContain("Suitup does not edit it");
+  });
+
   test("review cancel never writes state and never reopens the picker", async () => {
     const f = await fixture({
       ui: makeUi({ selection: { selectedIds: ["zinit"], clean: false }, action: "cancel" }),

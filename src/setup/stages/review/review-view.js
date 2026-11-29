@@ -1,20 +1,21 @@
 import { createElement as h, useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
+import { fontRecipeLines } from "../../font-preset.js";
 import { theme } from "../../shared/theme.js";
 import { padTo, truncate, wrapLine, wrapList } from "../../shared/text.js";
 import {
-  DETAIL_PAGE_SIZE,
   hasRowDetails,
-  paginateLines,
   reviewGroups,
   reviewRows,
   rowDetail,
+  skipReasonDetail,
   skipReasonLabel,
   summaryCounts,
   targetLines,
 } from "./plan-view.js";
 
 const COLUMN_GAP = 2;
+const EMPTY_EXPANDED = new Set();
 
 function columnWidths(width) {
   const available = Math.max(20, width - COLUMN_GAP);
@@ -22,22 +23,36 @@ function columnWidths(width) {
   return { label, desc: Math.max(10, available - label) };
 }
 
+function dependencySuffix(row) {
+  const dependencies = row.dependencies ?? [];
+  return dependencies.length > 0 ? ` \u00b7 after ${dependencies.join(", ")}` : "";
+}
+
 function rowDescription(row) {
-  if (row.decision.action === "account") return "Runs only if started in Accounts";
-  if (row.kind === "config" && row.decision.action !== "skip") {
+  if (row.decision.action === "skip") return skipReasonLabel(row);
+  if (row.extension) return rowDetail(row).join(" \u00b7 ");
+  if (typeof row.preview === "string" && row.preview.length > 0) {
+    return `${row.preview}${dependencySuffix(row)}`;
+  }
+  if (row.kind === "config") {
     const targets = row.decision.targets ?? [];
     const first = targets[0] ?? "";
     const more = targets.length > 1 ? ` and ${targets.length - 1} more` : "";
-    return first ? `${first}${more}` : "";
+    return first ? `${first}${more}${dependencySuffix(row)}` : "";
   }
-  if (row.decision.action === "skip") return skipReasonLabel(row);
+  const fontRecipes = fontRecipeLines(row);
+  if (fontRecipes.length > 0) return `${fontRecipes.join(" or ")}${dependencySuffix(row)}`;
   return "";
 }
 
-function rowContent(row, labelWidth, descWidth) {
-  const labelLines = wrapLine(row.title, labelWidth);
+function rowContent(row, labelWidth, descWidth, expanded) {
   const description = rowDescription(row);
   const descLines = description ? wrapLine(description, descWidth) : [];
+  const labelLines = row.kind === "config" || row.extension
+    ? wrapLine(row.title, Math.max(1, labelWidth - 2)).map((line, index) =>
+        `${index === 0 ? (expanded ? "- " : "+ ") : "  "}${line}`
+      )
+    : wrapLine(row.title, labelWidth);
   return {
     labelLines,
     descLines,
@@ -45,139 +60,128 @@ function rowContent(row, labelWidth, descWidth) {
   };
 }
 
-function rowElements(row, content, focused, width, labelWidth) {
-  return Array.from({ length: content.height }, (_, index) => {
-    const label = padTo(content.labelLines[index] ?? "", labelWidth);
-    const desc = content.descLines[index] ?? "";
-    return h(
-      Box,
-      {
-        key: `row:${row.id}:${index}`,
-        flexDirection: "row",
-        width,
-        backgroundColor: focused ? theme.focus : undefined,
-      },
-      h(
-        Text,
-        { color: focused ? theme.focusText : theme.text, wrap: "truncate" },
-        label
-      ),
-      desc
-        ? h(
-            Text,
-            {
-              color:
-                row.decision.action === "skip"
-                  ? theme.yellow
-                  : focused
-                    ? theme.focusMuted
-                    : theme.muted,
-              wrap: "truncate",
-            },
-            `  ${desc}`
-          )
-        : null
-    );
-  });
+function expandedLines(row, width) {
+  const lines = [];
+  if (row.decision?.action === "skip") {
+    lines.push({ type: "section", text: "  Skipped" });
+    for (const part of wrapLine(skipReasonDetail(row), Math.max(8, width - 6))) {
+      lines.push({ type: "detail", text: `    ${part}` });
+    }
+  }
+  if (row.decision?.reason === "rebuild") {
+    lines.push({
+      type: "detail",
+      text: "  Clean & Install removes these files before this row runs",
+    });
+  }
+  if (row.implied) lines.push({ type: "detail", text: "  included as a dependency" });
+  if ((row.dependencies?.length ?? 0) > 0) {
+    lines.push({ type: "detail", text: `  depends on ${row.dependencies.join(", ")}` });
+  }
+  if (row.extension) {
+    for (const line of targetLines(row, width - 4)) {
+      lines.push({ type: "detail", text: `    ${line}` });
+    }
+    return lines;
+  }
+  const fontRecipes = row.decision?.action === "skip" ? [] : fontRecipeLines(row);
+  if (fontRecipes.length > 0) {
+    lines.push({ type: "section", text: "  Font activation" });
+    for (const recipe of fontRecipes) {
+      lines.push({ type: "detail", text: `    ${recipe}` });
+    }
+    lines.push({
+      type: "detail",
+      text: "    Suitup does not edit your Ghostty config or font size.",
+    });
+  }
+  for (const line of row.focus ?? []) {
+    for (const part of wrapLine(line, Math.max(8, width - 4))) {
+      lines.push({ type: "detail", text: `  ${part}` });
+    }
+  }
+  for (const section of row.details ?? []) {
+    lines.push({ type: "section", text: `  ${section.title}` });
+    for (const line of section.lines ?? []) {
+      for (const part of wrapLine(line, Math.max(8, width - 6))) {
+        lines.push({ type: "detail", text: `    ${part}` });
+      }
+    }
+  }
+  const targets = row.decision?.targets ?? [];
+  if (targets.length > 0) {
+    lines.push({ type: "section", text: "  Files" });
+    targets.forEach((target, index) => {
+      const prefix = `${index + 1}. `;
+      const parts = wrapLine(String(target), Math.max(8, width - 6 - prefix.length));
+      parts.forEach((part, partIndex) => {
+        lines.push({
+          type: "detail",
+          text: `    ${partIndex === 0 ? prefix : " ".repeat(prefix.length)}${part}`,
+        });
+      });
+    });
+  }
+  return lines;
 }
 
-/** Visible display items by rendered height, keeping the focused logical row. */
-function visibleItems(items, focusIndex, maxLines) {
-  if (items.length === 0) return [];
-  const limit = Math.max(1, maxLines);
-  const focus = Math.max(0, Math.min(focusIndex, items.length - 1));
-  let start = focus;
-  let end = focus + 1;
-  let height = items[focus].height ?? 1;
-  let before = focus - 1;
-  let after = focus + 1;
-
-  while (before >= 0 || after < items.length) {
-    let progressed = false;
-    if (before >= 0 && height + (items[before].height ?? 1) <= limit) {
-      start = before;
-      height += items[before].height ?? 1;
-      before -= 1;
-      progressed = true;
-    }
-    if (after < items.length && height + (items[after].height ?? 1) <= limit) {
-      end = after + 1;
-      height += items[after].height ?? 1;
-      after += 1;
-      progressed = true;
-    }
-    if (!progressed) break;
-  }
-
-  while (start < end && items[start].type === "row") {
-    const heading = items.findIndex(
-      (item, index) =>
-        index < start &&
-        item.type === "heading" &&
-        item.group.action === items[start].group.action
-    );
-    if (heading === -1) break;
-    const need = items[heading].height ?? 1;
-    while (end - 1 > focus && height + need > limit) {
-      end -= 1;
-      height -= items[end].height ?? 1;
-    }
-    if (height + need <= limit) {
-      start = heading;
-      height += need;
-    } else {
-      break;
-    }
-  }
-
-  while (start < end && items[start].type === "spacer") {
-    height -= items[start].height ?? 1;
-    start += 1;
-  }
-
-  return items.slice(start, end);
-}
-
-function reviewDetail(focused, detailOpen, detailPage, width) {
-  if (!focused) return { lines: [], hint: null };
-
-  if (detailOpen && hasRowDetails(focused)) {
-    const page = paginateLines(targetLines(focused, width), detailPage, DETAIL_PAGE_SIZE);
-    if (page.lines.length > 0) {
-      return {
-        lines: page.lines,
-        hint: `tab/shift+tab page ${page.page + 1}/${page.total}  \u00b7  d close`,
-      };
-    }
-  }
-
-  return { lines: rowDetail(focused, width), hint: null };
-}
-
-export function ReviewView({
-  plan,
-  rebuild = null,
-  dryRun = false,
-  focusIndex = 0,
-  columns = 80,
-  rows = 24,
-  detailOpen = false,
-  detailPage = 0,
-}) {
-  const width = Math.max(30, columns);
-  const lineWidth = width - 4;
-  const { label: labelWidth, desc: descWidth } = columnWidths(lineWidth);
-  const counts = summaryCounts(plan);
+function buildLayout(plan, expanded, { width, labelWidth, descWidth, dryRun }) {
   const groups = reviewGroups(plan.rows);
-  const orderedRows = groups.flatMap((group) => group.rows);
-  const focusedIndex = orderedRows.length
-    ? Math.max(0, Math.min(focusIndex, orderedRows.length - 1))
-    : 0;
-  const focused = orderedRows[focusedIndex];
-  const rowContents = new Map(
-    plan.rows.map((row) => [row.id, rowContent(row, labelWidth, descWidth)])
+  const ordered = reviewRows(plan.rows);
+  const indexById = new Map(ordered.map((row, index) => [row.id, index]));
+  const contents = new Map(
+    plan.rows.map((row) => [row.id, rowContent(row, labelWidth, descWidth, expanded.has(row.id))])
   );
-  const detail = reviewDetail(focused, detailOpen, detailPage, width - 8);
+  const lines = [];
+  const ranges = [];
+
+  groups.forEach((group, groupIndex) => {
+    if (groupIndex > 0) {
+      lines.push({ type: "blank", key: `spacer:${group.action}` });
+    }
+    lines.push({ type: "heading", key: `heading:${group.action}`, text: group.label, action: group.action });
+    for (const row of group.rows) {
+      const content = contents.get(row.id);
+      const start = lines.length;
+      for (let index = 0; index < content.height; index += 1) {
+        lines.push({
+          type: "row",
+          key: `row:${row.id}:${index}`,
+          row,
+          label: content.labelLines[index] ?? "",
+          desc: content.descLines[index] ?? "",
+        });
+      }
+      if (expanded.has(row.id)) {
+        for (const line of expandedLines(row, width)) {
+          lines.push({ ...line, key: `expanded:${row.id}:${lines.length}` });
+        }
+        lines.push({ type: "blank", key: `expanded-end:${row.id}` });
+      }
+      ranges.push({
+        id: row.id,
+        index: indexById.get(row.id),
+        start,
+        end: lines.length,
+      });
+    }
+  });
+
+  if (groups.length === 0) {
+    lines.push({
+      type: "message",
+      key: "empty",
+      text: dryRun
+        ? "No components selected."
+        : "No components selected \u2014 apply finishes without installing anything.",
+    });
+  }
+
+  return { lines, ranges, ordered };
+}
+
+function fixedBlocks(plan, rebuild, rows, columns, dryRun) {
+  const width = Math.max(30, columns);
   const rebuildFiles = rebuild?.rebuild?.map((file) => file.target) ?? rebuild?.backup?.files ?? [];
   const rebuildFileLines = wrapList(rebuildFiles, width - 8);
   const shownFileLines = rebuildFileLines.slice(0, Math.max(2, Math.min(3, rows - 20)));
@@ -194,39 +198,103 @@ export function ReviewView({
   const blockerLines = plan.blockers.map((blocker) => blocker.message);
   const shownBlockers = blockerLines.slice(0, 3);
   const moreBlockers = blockerLines.length - shownBlockers.length;
+  const rebuildBlock = rebuildLines.length > 0 ? 1 + rebuildLines.length : 0;
   const blockerBlock =
     blockerLines.length > 0 ? 1 + 1 + shownBlockers.length + (moreBlockers > 0 ? 1 : 0) : 0;
-
-  const overhead =
-    2 +
-    1 +
-    1 +
-    (rebuildLines.length > 0 ? 1 + rebuildLines.length : 0) +
-    (detail.lines.length > 0 ? 1 + detail.lines.length + (detail.hint ? 1 : 0) : 0) +
-    blockerBlock +
-    1 +
-    1;
-  const maxGroupLines = Math.max(3, rows - overhead);
-
-  const items = [];
-  groups.forEach((group, index) => {
-    if (index > 0) items.push({ type: "spacer", key: `spacer:${group.action}` });
-    items.push({ type: "heading", group, key: `heading:${group.action}` });
-    for (const row of group.rows) {
-      items.push({
-        type: "row",
-        row,
-        group,
-        height: rowContents.get(row.id)?.height ?? 1,
-        key: `row:${row.id}`,
-      });
-    }
-  });
-  const focusDisplayIndex = items.findIndex(
-    (item) => item.type === "row" && item.row.id === focused?.id
+  const contentHeight = Math.max(1, rows - 2);
+  const viewportLines = Math.max(
+    3,
+    contentHeight - 1 - rebuildBlock - 1 - blockerBlock - 2
   );
-  const shownItems = visibleItems(items, focusDisplayIndex, maxGroupLines);
-  const hasDetails = hasRowDetails(focused);
+  return { width, rebuildLines, shownBlockers, moreBlockers, viewportLines };
+}
+
+function headingColor(action) {
+  return action === "skip" ? theme.yellow : action === "reuse" ? theme.muted : theme.accent;
+}
+
+function renderLine(line, index, { focusedId, lineWidth, labelWidth }) {
+  if (line.type === "blank") {
+    return h(Text, { key: line.key ?? `blank:${index}`, color: theme.faint }, " ");
+  }
+  if (line.type === "heading") {
+    return h(Text, { key: line.key, bold: true, color: headingColor(line.action) }, line.text);
+  }
+  if (line.type === "message") {
+    return h(Text, { key: line.key, color: theme.yellow }, line.text);
+  }
+  if (line.type === "section") {
+    return h(Text, { key: line.key, bold: true, color: theme.accent2 }, line.text);
+  }
+  if (line.type === "detail") {
+    return h(Text, { key: line.key, color: theme.muted, wrap: "truncate" }, line.text);
+  }
+
+  const focused = line.row.id === focusedId;
+  return h(
+    Box,
+    {
+      key: line.key,
+      flexDirection: "row",
+      width: lineWidth,
+      backgroundColor: focused ? theme.focus : undefined,
+    },
+    h(
+      Text,
+      { color: focused ? theme.focusText : theme.text, wrap: "truncate" },
+      padTo(line.label, labelWidth)
+    ),
+    line.desc
+      ? h(
+          Text,
+          {
+            color: focused ? theme.focusMuted : theme.muted,
+            wrap: "truncate",
+          },
+          `  ${line.desc}`
+        )
+      : null
+  );
+}
+
+export function ReviewView({
+  plan,
+  rebuild = null,
+  dryRun = false,
+  focusIndex = 0,
+  columns = 80,
+  rows = 24,
+  expanded = EMPTY_EXPANDED,
+  scrollOffset = 0,
+}) {
+  const width = Math.max(30, columns);
+  const lineWidth = width - 4;
+  const { label: labelWidth, desc: descWidth } = columnWidths(lineWidth);
+  const expandedIds = expanded instanceof Set ? expanded : new Set(expanded ?? []);
+  const fixed = fixedBlocks(plan, rebuild, rows, columns, dryRun);
+  const layout = buildLayout(plan, expandedIds, { width: lineWidth, labelWidth, descWidth, dryRun });
+  const ordered = layout.ordered;
+  const focusedIndex = ordered.length
+    ? Math.max(0, Math.min(focusIndex, ordered.length - 1))
+    : 0;
+  const focused = ordered[focusedIndex];
+  const focusedId = focused?.id;
+  const maxOffset = Math.max(0, layout.lines.length - fixed.viewportLines);
+  const offset = Math.max(0, Math.min(scrollOffset, maxOffset));
+  const visible = layout.lines.slice(offset, offset + fixed.viewportLines);
+  while (visible.length < fixed.viewportLines) {
+    visible.push({ type: "blank", key: `blank:${visible.length}` });
+  }
+  const focusedExpanded = focused ? expandedIds.has(focused.id) : false;
+  const focusedCanExpand = hasRowDetails(focused);
+  const counts = summaryCounts(plan);
+  const footer = ["\u2191/\u2193 move", "tab page"];
+  if (focusedCanExpand) footer.push(focusedExpanded ? "d collapse" : "d expand");
+  if (plan.canApply) {
+    footer.push(dryRun ? "enter confirm preview" : "enter apply", "esc cancel");
+  } else {
+    footer.push("blocked \u2014 cannot apply", "esc exit");
+  }
 
   return h(
     Box,
@@ -236,12 +304,12 @@ export function ReviewView({
       { color: theme.muted },
       `${counts.selected} selected \u00b7 ${counts.rows} ${counts.rows === 1 ? "task" : "tasks"}`
     ),
-    rebuildLines.length > 0
+    fixed.rebuildLines.length > 0
       ? h(
           Box,
           { flexDirection: "column", marginTop: 1 },
-          h(Text, { bold: true, color: theme.yellow }, rebuildLines[0]),
-          ...rebuildLines.slice(1).map((line, index) =>
+          h(Text, { bold: true, color: theme.yellow }, fixed.rebuildLines[0]),
+          ...fixed.rebuildLines.slice(1).map((line, index) =>
             h(
               Text,
               { key: `rebuild:${index}`, color: theme.muted, wrap: "truncate" },
@@ -253,76 +321,35 @@ export function ReviewView({
     h(
       Box,
       { flexDirection: "column", marginTop: 1 },
-      ...shownItems.flatMap((item) => {
-        if (item.type === "spacer") {
-          return [h(Text, { key: item.key, color: theme.faint }, " ")];
-        }
-        if (item.type === "heading") {
-          const color =
-            item.group.action === "skip"
-              ? theme.yellow
-              : item.group.action === "reuse"
-                ? theme.muted
-                : theme.accent;
-          return [h(Text, { key: item.key, bold: true, color }, item.group.label)];
-        }
-        return rowElements(
-          item.row,
-          rowContents.get(item.row.id),
-          item.row.id === focused?.id,
+      ...visible.map((line, index) =>
+        renderLine(line, index, {
+          focusedId,
           lineWidth,
-          labelWidth
-        );
-      }),
-      groups.length === 0
-        ? h(
-            Text,
-            { color: theme.yellow },
-            dryRun
-              ? "No components selected."
-              : "No components selected \u2014 apply finishes without installing anything."
-          )
-        : null
+          labelWidth,
+        })
+      )
     ),
-    detail.lines.length > 0
-      ? h(
-          Box,
-          { flexDirection: "column", marginTop: 1 },
-          ...detail.lines.map((line, index) =>
-            h(Text, { key: `detail:${index}`, color: theme.muted, wrap: "truncate" }, line)
-          ),
-          detail.hint
-            ? h(Text, { color: theme.faint, wrap: "truncate" }, detail.hint)
-            : null
-        )
-      : null,
-    blockerLines.length > 0
+    plan.blockers.length > 0
       ? h(
           Box,
           { flexDirection: "column", marginTop: 1 },
           h(Text, { bold: true, color: theme.red }, "Blocked"),
-          ...shownBlockers.map((line, index) =>
+          ...fixed.shownBlockers.map((line, index) =>
             h(
               Text,
               { key: `blocker:${index}`, color: theme.red, wrap: "truncate" },
               truncate(line, width - 4)
             )
           ),
-          moreBlockers > 0
-            ? h(Text, { color: theme.red }, `and ${moreBlockers} more blockers`)
+          fixed.moreBlockers > 0
+            ? h(Text, { color: theme.red }, `and ${fixed.moreBlockers} more blockers`)
             : null
         )
       : null,
     h(
       Text,
       { color: plan.canApply ? theme.faint : theme.yellow, marginTop: 1 },
-      `${
-        plan.canApply
-          ? dryRun
-            ? "enter confirm preview  \u00b7  esc cancel  \u00b7  ctrl-c cancel"
-            : "enter apply  \u00b7  esc cancel  \u00b7  ctrl-c cancel"
-          : "blocked \u2014 cannot apply  \u00b7  esc exit  \u00b7  ctrl-c exit"
-      }${!detailOpen && hasDetails ? "  \u00b7  d details" : ""}`
+      footer.join("  \u00b7  ")
     )
   );
 }
@@ -338,15 +365,64 @@ export function ReviewApp({
   const size = useWindowSize();
   const columns = columnsOverride ?? size.columns;
   const rows = rowsOverride ?? size.rows;
-  const orderedRows = reviewRows(plan.rows);
   const [focusIndex, setFocusIndex] = useState(0);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailPage, setDetailPage] = useState(0);
+  const [expanded, setExpanded] = useState(() => new Set());
+  const [scrollOffset, setScrollOffset] = useState(0);
+  const width = Math.max(30, columns);
+  const lineWidth = width - 4;
+  const { label: labelWidth, desc: descWidth } = columnWidths(lineWidth);
+  const fixed = fixedBlocks(plan, rebuild, rows, columns, dryRun);
+  const layoutOptions = { width: lineWidth, labelWidth, descWidth, dryRun };
+  const layout = buildLayout(plan, expanded, layoutOptions);
+  const ordered = layout.ordered;
+  const focusedIndex = ordered.length
+    ? Math.max(0, Math.min(focusIndex, ordered.length - 1))
+    : 0;
+  const focused = ordered[focusedIndex];
+  const maxOffset = Math.max(0, layout.lines.length - fixed.viewportLines);
+  const offset = Math.max(0, Math.min(scrollOffset, maxOffset));
 
-  const moveFocus = (next) => {
+  const ensureVisible = (nextLayout, rowId, currentOffset) => {
+    const range = nextLayout.ranges.find((candidate) => candidate.id === rowId);
+    if (!range) return currentOffset;
+    if (range.end - range.start > fixed.viewportLines) return range.start;
+    if (range.start < currentOffset) return range.start;
+    if (range.end > currentOffset + fixed.viewportLines) {
+      return range.end - fixed.viewportLines;
+    }
+    return currentOffset;
+  };
+
+  const moveFocus = (delta) => {
+    if (ordered.length === 0) return;
+    const next = Math.max(0, Math.min(focusedIndex + delta, ordered.length - 1));
+    const nextOffset = ensureVisible(layout, ordered[next].id, offset);
     setFocusIndex(next);
-    setDetailOpen(false);
-    setDetailPage(0);
+    setScrollOffset(Math.max(0, Math.min(nextOffset, maxOffset)));
+  };
+
+  const toggleExpand = () => {
+    if (!hasRowDetails(focused)) return;
+    const next = new Set(expanded);
+    if (next.has(focused.id)) next.delete(focused.id);
+    else next.add(focused.id);
+    const nextLayout = buildLayout(plan, next, layoutOptions);
+    const nextMax = Math.max(0, nextLayout.lines.length - fixed.viewportLines);
+    const nextOffset = ensureVisible(nextLayout, focused.id, offset);
+    setExpanded(next);
+    setScrollOffset(Math.max(0, Math.min(nextOffset, nextMax)));
+  };
+
+  const page = (delta) => {
+    const nextOffset = Math.max(
+      0,
+      Math.min(offset + delta * fixed.viewportLines, maxOffset)
+    );
+    setScrollOffset(nextOffset);
+    const target =
+      layout.ranges.find((range) => range.end > nextOffset) ??
+      layout.ranges[layout.ranges.length - 1];
+    if (target) setFocusIndex(target.index);
   };
 
   useInput((input, key) => {
@@ -358,26 +434,24 @@ export function ReviewApp({
       onDone("cancel");
       return;
     }
-    if (input === "d" || input === "D") {
-      const focused = orderedRows[focusIndex];
-      if (hasRowDetails(focused)) {
-        setDetailOpen((open) => !open);
-        setDetailPage(0);
-      }
+    if (!key.ctrl && (input === "d" || input === "D")) {
+      toggleExpand();
       return;
     }
-    if (key.tab && detailOpen) {
-      setDetailPage((page) => page + (key.shift ? -1 : 1));
+    if ((key.tab && !key.shift) || key.pageDown) {
+      page(1);
+      return;
+    }
+    if ((key.tab && key.shift) || key.pageUp) {
+      page(-1);
       return;
     }
     if (key.upArrow) {
-      moveFocus(Math.max(0, focusIndex - 1));
+      moveFocus(-1);
       return;
     }
     if (key.downArrow) {
-      if (orderedRows.length > 0) {
-        moveFocus(Math.min(orderedRows.length - 1, focusIndex + 1));
-      }
+      moveFocus(1);
       return;
     }
     if (key.return && plan.canApply) {
@@ -392,7 +466,7 @@ export function ReviewApp({
     focusIndex,
     columns,
     rows,
-    detailOpen,
-    detailPage,
+    expanded,
+    scrollOffset: offset,
   });
 }

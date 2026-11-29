@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { getHelpText, resolveCommand } from "../src/cli-config.js";
 import { exitCodeForResult, hasInteractiveTty } from "../src/cli.js";
+import { visibleScreen } from "./helpers.js";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.js");
 const PRESET = join(import.meta.dirname, "..", "setup", "dotfiles", "ghostty", "themes", "suitup");
@@ -33,17 +34,21 @@ function runCli(args, { home = sandbox(), input = "" } = {}) {
  * proves it is reading keys; only then are `keys` sent. The result carries the
  * exit status and everything the terminal received, with colours removed.
  */
-function runCliInPty(home, args, ready, keys) {
+function runCliInPty(home, args, ready, keys, { columns = 80, rows = 24, noColor = false } = {}) {
   const base = sandbox();
   const transcript = join(base, "terminal.log");
   const statusFile = join(base, "status");
   const drive = join(base, "drive.exp");
   const command =
-    `stty rows 24 cols 80; "${process.execPath}" "${CLI}" ${args.join(" ")}; ` +
+    `stty rows ${rows} cols ${columns}; "${process.execPath}" "${CLI}" ${args.join(" ")}; ` +
     `echo "exit=$?" > "${statusFile}"`;
   // Ink renders non-interactively when CI is set, even on a real terminal.
   const env = { ...process.env };
   delete env.CI;
+  delete env.FORCE_COLOR;
+  delete env.NO_COLOR;
+  if (noColor) env.NO_COLOR = "1";
+  else env.COLORTERM = "truecolor";
 
   writeFileSync(
     drive,
@@ -79,15 +84,23 @@ function runCliInPty(home, args, ready, keys) {
   );
 
   spawnSync("expect", ["-f", drive], {
-    env: { ...env, HOME: home, XDG_STATE_HOME: join(home, "state"), TERM: "xterm-256color" },
+    env: {
+      ...env,
+      HOME: home,
+      XDG_STATE_HOME: join(home, "state"),
+      TERM: noColor ? "dumb" : "xterm-256color",
+    },
     encoding: "utf8",
     timeout: 90_000,
   });
   // The driver exits early (3 to 5) when the CLI ends or stalls before a step.
   const ran = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+  const raw = ran(transcript);
   return {
     status: Number(ran(statusFile).trim().split("=")[1]),
-    terminal: ran(transcript).replace(/\u001b\[[0-9;]*m/g, ""),
+    raw,
+    screen: visibleScreen(raw, columns, rows),
+    terminal: raw.replace(/\u001b\[[0-9;]*m/g, ""),
   };
 }
 
@@ -115,6 +128,8 @@ describe("cli command surface", () => {
     const help = getHelpText();
     expect(help).toContain("setup");
     expect(help).toContain("ghostty-theme");
+    expect(help).toContain("font-family");
+    expect(help).toContain("~/Library/Fonts");
     expect(help).not.toContain("init");
     expect(help).not.toContain("append");
     expect(help).not.toContain("clean");
@@ -162,7 +177,7 @@ describe("cli command surface", () => {
   test.skipIf(!HAS_EXPECT)("ghostty-theme confirms in a real terminal and writes only the theme file", () => {
     const home = sandbox();
     // The dialog opens on Cancel; move down to "Write theme" and confirm.
-    const { status, terminal } = runCliInPty(home, ["ghostty-theme"], "Write theme", [
+    const { status, terminal, screen } = runCliInPty(home, ["ghostty-theme"], "Write theme", [
       "\\x1b\\[B",
       "\\r",
     ]);
@@ -170,8 +185,15 @@ describe("cli command surface", () => {
     expect(terminal, shown({ status, terminal })).toContain("Path: ~/.config/ghostty/themes/suitup");
     expect(terminal).toContain("Cancel   Write theme");
     expect(status).toBe(0);
-    expect(terminal).toContain("Ghostty theme written: ~/.config/ghostty/themes/suitup");
     expect(terminal).toContain("theme = suitup");
+
+    // The receipt replaces the paged preset and starts in the same inset.
+    const receipt = screen.filter((line) => line.length > 0);
+    expect(receipt[0]).toBe("  Ghostty theme saved");
+    expect(receipt).toContain("  Path: ~/.config/ghostty/themes/suitup");
+    expect(receipt.join("\n")).toContain("theme = suitup");
+    expect(receipt.join("\n")).not.toMatch(/\bApplied\b/);
+    for (const line of receipt) expect(line.startsWith("  ")).toBe(true);
 
     const theme = join(home, ".config", "ghostty", "themes", "suitup");
     expect(readdirSync(home, { recursive: true }).sort()).toEqual([
@@ -183,12 +205,54 @@ describe("cli command surface", () => {
     expect(readFileSync(theme, "utf8")).toBe(readFileSync(PRESET, "utf8"));
   });
 
-  test.skipIf(!HAS_EXPECT)("ghostty-theme cancels from its default action without writing", () => {
+  test.skipIf(!HAS_EXPECT)("ghostty-theme preview stays readable without terminal colours", () => {
     const home = sandbox();
-    const { status, terminal } = runCliInPty(home, ["ghostty-theme"], "Write theme", ["\\r"]);
+    const { status, raw, screen, terminal } = runCliInPty(
+      home,
+      ["ghostty-theme"],
+      "Write theme",
+      ["\\r"],
+      { noColor: true }
+    );
 
     expect(status, shown({ status, terminal })).toBe(0);
-    expect(terminal).not.toContain("Ghostty theme written");
+    expect(screen[0]).toBe("  Ghostty theme");
+    const preview = screen.find((line) => line.includes("Appearance preview"));
+    expect(preview, screen.join("\n")).toBeDefined();
+    expect(preview.indexOf("Appearance preview")).toBe(2);
+    expect(screen.join("\n")).toContain("Suitup preset  Aa Bb Cc 123");
+    expect(screen.join("\n")).toContain("Selected text");
+    expect(screen.join("\n")).toContain("Palette");
+    expect(screen.join("\n")).toContain("tab/shift+tab scroll");
+    expect(screen.join("\n")).toContain("palette = 0=#21222c");
+    expect(terminal).toContain("# Generated by suitup (ghostty theme preset: suitup)");
+    expect(raw).not.toMatch(/\u001b\[48;[25](?:;\d+)*m/);
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  test.skipIf(!HAS_EXPECT)("ghostty-theme paints the preset palette at 100x32 inside the same inset", () => {
+    const home = sandbox();
+    const { status, raw, screen } = runCliInPty(
+      home,
+      ["ghostty-theme"],
+      "Write theme",
+      ["\\x1b"],
+      { columns: 100, rows: 32 }
+    );
+
+    expect(screen[0]).toBe("  Ghostty theme");
+    const preview = screen.find((line) => line.includes("Appearance preview"));
+    expect(preview, screen.join("\n")).toBeDefined();
+    expect(preview.indexOf("Appearance preview")).toBe(2);
+    expect(screen.join("\n")).toContain("Palette");
+    expect(screen.join("\n")).toContain("palette = 15=#ffffff");
+    expect(screen.join("\n")).toContain("tab/shift+tab scroll");
+    expect(status).toBe(0);
+
+    const backgrounds = new Set(
+      [...raw.matchAll(/\u001b\[48;[25](?:;\d+)*m/g)].map((match) => match[0])
+    );
+    expect(backgrounds.size).toBeGreaterThanOrEqual(8);
     expect(readdirSync(home)).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
 import { createSoftwareAdapters } from "../src/steps/software/index.js";
 
 function makeExecutable(path, contents = "") {
@@ -34,6 +35,7 @@ function makeContext(home, overrides = {}) {
     },
     platform: "darwin",
     arch: "arm64",
+    sharedFontDirs: [join(home, "shared-fonts")],
     ...overrides,
   };
 }
@@ -109,7 +111,6 @@ describe("software catalog", () => {
       "jq",
       "itsycal",
       "postman",
-      "font-monaspace",
       "font-space-mono",
     ]) {
       expect(byId.get(id), id).toBeDefined();
@@ -125,6 +126,36 @@ describe("software catalog", () => {
     expect(byId.get("git-cz").kind).toBe("config");
     expect(byId.get("git-cz").installer).toBe("git-cz-config");
     expect(byId.get("git-cz").resources[0].target).toBe("~/.czrc");
+  });
+
+  test("wires optional macOS font presets without prechecking them", () => {
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+
+    for (const id of ["font-monaspace", "font-maple-mono-nf-cn"]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id).source, id).toBe("official");
+      expect(byId.get(id).platforms, id).toEqual(["darwin"]);
+      expect(byId.get(id).defaultOnFresh, id).toBe(false);
+      expect(byId.get(id).targets.length, id).toBeGreaterThan(0);
+      expect(
+        byId.get(id).targets.every((target) => target.startsWith("~/Library/Fonts/")),
+        id
+      ).toBe(true);
+    }
+
+    expect(byId.get("font-monaspace").fontFamilies).toEqual([
+      "Monaspace Neon",
+      "Monaspace Argon",
+    ]);
+    expect(byId.get("font-maple-mono-nf-cn").fontFamily).toBe("Maple Mono NF CN");
+    expect(byId.get("font-space-mono").installer).toBe("manual");
+
+    for (const [id, packageInfo] of Object.entries(FONT_PACKAGES)) {
+      expect(byId.get(id).targets, id).toEqual(
+        packageInfo.files.map((file) => `~/Library/Fonts/${file.target}`)
+      );
+    }
   });
 
   test("uses official macOS disk images for the named apps and the Mole install command", () => {
@@ -261,7 +292,10 @@ describe("software adapters", () => {
     expect(await adapters.bat.inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["vscode-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["alttab-app"].inspect({}, context)).toEqual({ installed: false });
-    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({ configured: false });
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
+      configured: false,
+      preview: expect.stringContaining("showHiddenWindows=1"),
+    });
     expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: false });
@@ -273,6 +307,10 @@ describe("software adapters", () => {
     expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["font-monaspace"].inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters["font-maple-mono-nf-cn"].inspect({}, context)).toEqual({
+      installed: false,
+    });
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: false });
 
     makeExecutable(join(sandbox, ".local", "bin", "pnpm"));
@@ -298,6 +336,13 @@ describe("software adapters", () => {
     mkdirSync(join(sandbox, "Applications", "Alfred 5.app"), { recursive: true });
     mkdirSync(join(sandbox, "Applications", "Loomhand", "Shuttle.app"), { recursive: true });
     makeExecutable(join(sandbox, ".local", "bin", "shuttle"));
+    mkdirSync(join(sandbox, "Library", "Fonts"), { recursive: true });
+    for (const file of [
+      ...FONT_PACKAGES["font-monaspace"].files,
+      ...FONT_PACKAGES["font-maple-mono-nf-cn"].files,
+    ]) {
+      writeFileSync(join(sandbox, "Library", "Fonts", file.target), "font");
+    }
 
     expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["obsidian-app"].inspect({}, context)).toEqual({ installed: true });
@@ -306,6 +351,10 @@ describe("software adapters", () => {
     expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["font-monaspace"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["font-maple-mono-nf-cn"].inspect({}, context)).toEqual({
+      installed: true,
+    });
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: true });
 
     expect(adapters.pnpm.inspect({}, context)).toEqual({ installed: true });
@@ -395,7 +444,10 @@ describe("software adapters", () => {
     const context = makeContext(sandbox);
     const czrc = join(sandbox, ".czrc");
 
-    expect(adapters["git-cz-config"].inspect({}, context)).toEqual({ configured: false });
+    expect(adapters["git-cz-config"].inspect({}, context)).toMatchObject({
+      configured: false,
+      preview: "cz: path = cz-conventional-changelog",
+    });
     await adapters["git-cz-config"].apply({}, { ...context, log: () => {} });
     expect(JSON.parse(readFileSync(czrc, "utf8"))).toEqual({
       path: "cz-conventional-changelog",
@@ -598,8 +650,9 @@ describe("software adapters", () => {
       "com.lwouis.alt-tab-macos.plist"
     );
 
-    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: false,
+      preview: expect.stringContaining("showHiddenWindows=1"),
     });
     await adapters["alttab-preferences"].apply({}, { ...context, log: () => {} });
 
@@ -616,8 +669,9 @@ describe("software adapters", () => {
       expect(written).toContain(`<key>${key}</key>`);
       expect(written).toContain(`<string>${value}</string>`);
     }
-    expect(await adapters["alttab-preferences"].inspect({}, context)).toEqual({
+    expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: true,
+      preview: "existing AltTab preferences preserved",
     });
 
     const custom = [

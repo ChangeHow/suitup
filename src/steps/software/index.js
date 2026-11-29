@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { createFontAdapters } from "./fonts.js";
 import { SETUP_DIR } from "../../constants.js";
 import { downloadFile, runProcess as runProcessDefault } from "./process.js";
 
@@ -817,12 +818,54 @@ function commitizenAdapter(deps) {
   };
 }
 
+function plistEntries(source) {
+  const text = readFileSync(source, "utf8");
+  const pattern =
+    /<key>([^<]+)<\/key>\s*(?:<string>([^<]*)<\/string>|<true\s*\/>|<false\s*\/>|<integer>([^<]*)<\/integer>)/g;
+  const entries = [];
+  let match;
+  while ((match = pattern.exec(text))) {
+    const value =
+      match[2] !== undefined
+        ? match[2]
+        : match[0].includes("<true")
+          ? "true"
+          : match[0].includes("<false")
+            ? "false"
+            : match[3];
+    entries.push({ key: match[1], value });
+  }
+  return entries;
+}
+
 function gitCzConfigAdapter() {
   const source = join(SETUP_DIR, "dotfiles", "commitizen", ".czrc");
 
   return {
     inspect(entry, context) {
-      return { configured: pathExists(join(context.home, ".czrc")) };
+      const target = join(context.home, ".czrc");
+      if (pathExists(target)) {
+        return {
+          configured: true,
+          preview: "existing ~/.czrc preserved",
+          focus: ["existing ~/.czrc preserved"],
+          details: [],
+        };
+      }
+      if (!existsSync(source)) return { configured: false };
+      let config = {};
+      try {
+        config = JSON.parse(readFileSync(source, "utf8"));
+      } catch {
+        return { configured: false };
+      }
+      const lines = Object.entries(config).map(([key, value]) => `${key} = ${value}`);
+      return {
+        configured: false,
+        preview: `cz: ${lines.join(" \u00b7 ")}`,
+        focus: lines,
+        details: [{ title: "git-cz", lines }],
+      };
     },
     async apply(entry, context) {
       const target = join(context.home, ".czrc");
@@ -922,7 +965,33 @@ function alttabPreferencesAdapter() {
   return {
     lane: "preferences",
     inspect(entry, context) {
-      return { configured: pathExists(alttabPreferencesPath(context)) };
+      const configured = pathExists(alttabPreferencesPath(context));
+      if (configured) {
+        return {
+          configured,
+          preview: "existing AltTab preferences preserved",
+          focus: ["existing AltTab preferences preserved"],
+          details: [],
+        };
+      }
+      if (!existsSync(source)) return { configured };
+      const entries = plistEntries(source);
+      const preview = entries
+        .slice(0, 4)
+        .map((entry) => `${entry.key}=${entry.value}`)
+        .join(" \u00b7 ");
+      const more = entries.length > 4 ? ` \u00b7 +${entries.length - 4} more` : "";
+      return {
+        configured,
+        preview: `AltTab: ${preview}${more}`,
+        focus: entries.slice(0, 4).map((entry) => `${entry.key} = ${entry.value}`),
+        details: [
+          {
+            title: "AltTab preferences",
+            lines: entries.map((entry) => `${entry.key} = ${entry.value}`),
+          },
+        ],
+      };
     },
     async apply(entry, context) {
       const target = alttabPreferencesPath(context);
@@ -1431,6 +1500,7 @@ export function createSoftwareAdapters({
   };
 
   return {
+    ...createFontAdapters(deps),
     homebrew: homebrewAdapter(deps),
     "fnm-node": fnmNodeAdapter(deps),
     bun: bunAdapter(deps),

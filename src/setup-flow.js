@@ -11,6 +11,7 @@ import {
   restoreRebuild,
   selectRebuildFiles,
 } from "./setup/rebuild-files.js";
+import { fontPresetLine } from "./setup/font-preset.js";
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 
@@ -107,6 +108,17 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
       `Manual install required: ${manual.map((row) => row.title).join(", ")}. ` +
         "Suitup did not install these."
     );
+  }
+
+  for (const outcome of outcomes) {
+    if (outcome.status !== "succeeded") continue;
+    const row = plan.rows.find((candidate) => candidate.id === outcome.id);
+    if (!row?.selected) continue;
+    if (row.id === "ghostty-config" && Array.isArray(row.focus) && row.focus.length > 0) {
+      lines.push(`Ghostty configuration: ${row.focus.join("; ")}`);
+    }
+    const recipe = row.decision.action !== "skip" ? fontPresetLine(row) : null;
+    if (recipe) lines.push(recipe);
   }
 
   if (rebuild && rebuildOutcome?.restored) {
@@ -335,6 +347,7 @@ export async function runSetupFlow({
       // Install removes first is rewritten, whatever its current state is.
       plan = await createPlan(catalog, selectedIds, {
         inspect: engine.inspect,
+        review: engine.review,
         rebuild: rebuild && { home: context.home, targets: rebuild.backup.files },
         applicationsDir: context.env.SUITUP_APPLICATIONS_DIR ?? null,
       });

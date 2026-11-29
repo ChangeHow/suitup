@@ -24,6 +24,11 @@ describe("catalog contract", () => {
     }
     expect(byId.get("ghostty-app").defaultOnFresh).toBe(true);
     expect(byId.get("ghostty-config").defaultOnFresh).toBe(false);
+    expect(byId.get("ghostty-config").after).toEqual([
+      "ghostty-theme",
+      "font-maple-mono-nf-cn",
+      "font-monaspace",
+    ]);
     expect(byId.get("ghostty-theme").defaultOnFresh).toBe(false);
     expect(byId.get("homebrew").defaultOnFresh).toBe(true);
     expect(catalog.entries.some((entry) => entry.dependsOn.includes("homebrew"))).toBe(false);
@@ -84,6 +89,40 @@ describe("catalog contract", () => {
       platforms: ["darwin"],
       defaultOnFresh: false,
       targets: ["~/Applications/pap.er.app"],
+    });
+    expect(byId.get("font-monaspace")).toMatchObject({
+      label: "Monaspace Neon / Argon",
+      installer: "font-monaspace",
+      source: "official",
+      kind: "software",
+      platforms: ["darwin"],
+      defaultOnFresh: false,
+      fontFamilies: ["Monaspace Neon", "Monaspace Argon"],
+    });
+    expect(byId.get("font-monaspace").targets).toEqual([
+      "~/Library/Fonts/MonaspaceNeon-Regular.otf",
+      "~/Library/Fonts/MonaspaceNeon-Bold.otf",
+      "~/Library/Fonts/MonaspaceNeon-Italic.otf",
+      "~/Library/Fonts/MonaspaceNeon-BoldItalic.otf",
+      "~/Library/Fonts/MonaspaceArgon-Regular.otf",
+      "~/Library/Fonts/MonaspaceArgon-Bold.otf",
+      "~/Library/Fonts/MonaspaceArgon-Italic.otf",
+      "~/Library/Fonts/MonaspaceArgon-BoldItalic.otf",
+    ]);
+    expect(byId.get("font-maple-mono-nf-cn")).toMatchObject({
+      label: "Maple Mono NF CN",
+      installer: "font-maple-mono-nf-cn",
+      source: "official",
+      kind: "software",
+      platforms: ["darwin"],
+      defaultOnFresh: false,
+      fontFamily: "Maple Mono NF CN",
+      targets: [
+        "~/Library/Fonts/MapleMono-NF-CN-Regular.ttf",
+        "~/Library/Fonts/MapleMono-NF-CN-Bold.ttf",
+        "~/Library/Fonts/MapleMono-NF-CN-Italic.ttf",
+        "~/Library/Fonts/MapleMono-NF-CN-BoldItalic.ttf",
+      ],
     });
   });
 

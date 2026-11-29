@@ -9,6 +9,7 @@ import { reviewPlan } from "../src/setup/stages/session.js";
 import { ReviewView } from "../src/setup/stages/review/review-view.js";
 import { theme } from "../src/setup/shared/theme.js";
 import { wrapLine } from "../src/setup/shared/text.js";
+import { visibleScreen } from "./helpers.js";
 import {
   DETAIL_PAGE_SIZE,
   paginateLines,
@@ -173,6 +174,36 @@ describe("review model", () => {
     ]);
   });
 
+  test("shows the exact font-family recipe for font presets", () => {
+    const maple = {
+      dependencies: [],
+      decision: {
+        action: "install",
+        reason: "not-installed",
+        targets: ["~/Library/Fonts/MapleMono-NF-CN-Regular.ttf"],
+      },
+      fontFamily: "Maple Mono NF CN",
+    };
+    expect(rowDetail(maple)).toEqual([
+      "file (1): ~/Library/Fonts/MapleMono-NF-CN-Regular.ttf",
+      'font-family = "Maple Mono NF CN"',
+      "Suitup does not edit your Ghostty config or font size.",
+    ]);
+
+    const monaspace = {
+      ...maple,
+      fontFamily: null,
+      fontFamilies: ["Monaspace Neon", "Monaspace Argon"],
+    };
+    expect(rowDetail(monaspace)).toEqual([
+      "file (1): ~/Library/Fonts/MapleMono-NF-CN-Regular.ttf",
+      'font-family = "Monaspace Neon"',
+      'font-family = "Monaspace Argon"',
+      "Suitup does not edit your Ghostty config or font size.",
+    ]);
+    expect(targetLines(monaspace, 72)).toContain('font-family = "Monaspace Neon"');
+  });
+
   test("groups the same rows by actual action without empty groups", () => {
     const groups = reviewGroups(mixedPlan().rows);
     expect(groups.map((group) => group.label)).toEqual([
@@ -248,9 +279,103 @@ describe("review screen", () => {
       expect(output).not.toContain("Write configuration");
       expect(output).not.toContain("0 blockers");
       expect(output).toContain("enter apply");
-      expect(output).toContain("d details");
+      expect(output).toContain("d expand");
       expect(output.split("\n").length).toBeLessThanOrEqual(columns === 80 ? 24 : 32);
     }
+  });
+
+  test("shows the exact font-family recipe in the font row and focused details", () => {
+    const plan = {
+      selectedIds: ["font"],
+      rows: [
+        {
+          id: "font",
+          title: "Maple Mono NF CN",
+          dependencies: [],
+          implied: false,
+          installer: "font-maple-mono-nf-cn",
+          kind: "software",
+          fontFamily: "Maple Mono NF CN",
+          fontFamilies: [],
+          decision: {
+            action: "install",
+            reason: "not-installed",
+            targets: ["~/Library/Fonts/MapleMono-NF-CN-Regular.ttf"],
+          },
+        },
+      ],
+      blockers: [],
+      canApply: true,
+    };
+
+    const output = plain(
+      renderToString(
+        createElement(ReviewView, {
+          plan,
+          columns: 80,
+          rows: 24,
+          expanded: new Set(["font"]),
+        }),
+        { columns: 80 }
+      )
+    );
+    expect(output).toContain('font-family = "Maple Mono NF CN"');
+    expect(output).toContain("Font activation");
+    expect(output).toContain("Suitup does not edit your Ghostty config or font size.");
+  });
+
+  test("expands extension file and account details inline during dry-run", () => {
+    const source = { namespace: "example", host: "packages.example.invalid", sha256: "a".repeat(64) };
+    const settings = {
+      id: "extension:example:settings",
+      title: "Team settings",
+      kind: "config",
+      dependencies: [],
+      decision: { action: "configure", targets: ["~/settings.json", "~/existing.json"] },
+      extension: {
+        source,
+        account: null,
+        files: [
+          { operation: "create", target: "~/settings.json", content: '{\n\t"enabled": true\n}' },
+          { operation: "keep", target: "~/existing.json", content: "do not show this content" },
+        ],
+      },
+    };
+    const account = {
+      id: "extension:example:account",
+      title: "Team sign-in",
+      kind: "account",
+      dependencies: [],
+      decision: { action: "account", targets: [] },
+      extension: {
+        source,
+        files: [],
+        account: { requires: ["example-cli"], script: "exec example-cli sign-in" },
+      },
+    };
+    const selectedIds = [settings.id, account.id];
+    const output = plain(renderToString(createElement(ReviewView, {
+      plan: { selectedIds, rows: [settings, account], blockers: [], canApply: true },
+      dryRun: true,
+      columns: 100,
+      rows: 32,
+      expanded: new Set(selectedIds),
+      focusIndex: 1,
+    }), { columns: 100 }));
+
+    expect(output).toContain("Optional account actions");
+    expect(output).toContain("- Team sign-in");
+    expect(output).toContain("Extension: example from packages.example.invalid");
+    expect(output).toContain(`SHA-256: ${source.sha256}`);
+    expect(output).toContain("Create: ~/settings.json");
+    expect(output).toContain('"enabled": true');
+    expect(output).toContain("Keep existing: ~/existing.json");
+    expect(output).not.toContain("do not show this content");
+    expect(output).toContain("Requires: example-cli");
+    expect(output).toContain("exec example-cli sign-in");
+    expect(output).toContain("d collapse");
+    expect(output).toContain("enter confirm preview");
+    expect(output).not.toContain("enter apply");
   });
 
   test("wraps long labels and descriptions in 40:60 columns at both sizes", () => {
@@ -284,7 +409,9 @@ describe("review screen", () => {
       const available = columns - 6;
       const labelWidth = Math.max(10, Math.round(available * 0.4));
       const descWidth = Math.max(10, available - labelWidth);
-      const labelLines = wrapLine(plan.rows[0].title, labelWidth);
+      const labelLines = wrapLine(plan.rows[0].title, labelWidth - 2).map(
+        (line, index) => `${index === 0 ? "+ " : "  "}${line}`
+      );
       const descLines = wrapLine(
         `${longPath} and 1 more`,
         descWidth
@@ -337,7 +464,12 @@ describe("review screen", () => {
     const plan = await planFor(["itsycal"]);
     const output = plain(
       renderToString(
-        createElement(ReviewView, { plan, columns: 80, rows: 24 }),
+        createElement(ReviewView, {
+          plan,
+          columns: 80,
+          rows: 24,
+          expanded: new Set(["itsycal"]),
+        }),
         { columns: 80 }
       )
     );
@@ -345,7 +477,7 @@ describe("review screen", () => {
     expect(output).toContain("Skipped");
     expect(output).toMatch(/Itsycal\s+manual install required/);
     expect(output).toContain("manual install required \u2014 Suitup does not install this");
-    expect(output).toContain("file (1): /Applications/Itsycal.app");
+    expect(output).toContain("1. /Applications/Itsycal.app");
   });
 
   test("shows the clean rebuild warning without repeating per-row actions", async () => {
@@ -358,7 +490,13 @@ describe("review screen", () => {
     });
     const output = plain(
       renderToString(
-        createElement(ReviewView, { plan, rebuild, columns: 80, rows: 24 }),
+        createElement(ReviewView, {
+          plan,
+          rebuild,
+          columns: 80,
+          rows: 24,
+          expanded: new Set(["zsh-config"]),
+        }),
         { columns: 80 }
       )
     );
@@ -406,25 +544,39 @@ describe("review screen", () => {
     }
   });
 
-  test("d shows full target paths and Tab pages them without leaving review", async () => {
-    const { stdin, stdout } = ttyStreams();
+  test("d expands inline, Tab scrolls the shared viewport, and d collapses", async () => {
+    const { stdin, stdout } = ttyStreams(80, 24);
     const chunks = [];
     stdout.on("data", (chunk) => chunks.push(chunk));
-    const text = () => Buffer.concat(chunks).toString("utf8");
+    const frame = () => visibleScreen(Buffer.concat(chunks).toString("utf8"), 80, 24).join("\n");
+    const press = async (input) => {
+      stdin.write(input);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    };
     const plan = await planFor(["zsh-config"], async () => ({ configured: false }));
     const pending = reviewPlan({ plan, stdin, stdout });
 
-    await vi.waitFor(() => expect(text()).toContain("enter apply"));
-    stdin.write("d");
-    await vi.waitFor(() => expect(text()).toContain("1. ~/.zshrc"));
-    stdin.write("\t");
-    await vi.waitFor(() => expect(text()).toContain("tab/shift+tab page 2/"));
+    await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+    expect(frame()).toContain("+ Zsh configuration");
+    expect(frame()).toContain("d expand");
 
-    chunks.length = 0;
-    stdin.write("\u001b[Z");
-    await vi.waitFor(() => expect(text()).toContain("tab/shift+tab page 1/"));
+    await press("d");
+    await vi.waitFor(() => expect(frame()).toContain("Files"));
+    expect(frame()).toContain("1. ~/.zshrc");
+    expect(frame()).toContain("enter apply");
+    expect(frame()).toContain("esc cancel");
+    expect(frame()).toContain("d collapse");
 
-    stdin.write("\u001b");
+    await press("\t");
+    await vi.waitFor(() => expect(frame()).toContain("~/.config/zsh/shared/prompt.zsh"));
+    expect(frame()).toContain("enter apply");
+
+    await press("d");
+    await vi.waitFor(() => expect(frame()).not.toContain("Files"));
+    expect(frame()).toContain("+ Zsh configuration");
+    expect(frame()).toContain("d expand");
+
+    await press("\u001b");
     await expect(pending).resolves.toBe("cancel");
   });
 

@@ -48,8 +48,9 @@ Returns a frozen catalog in declaration order:
     {
       id, label, description, group, source,
       installer,          // opaque installer key, or null
-      kind,               // "software" | "config"
-      dependsOn,          // IDs
+      kind,               // "software" | "config" | "account"
+      dependsOn,          // IDs pulled into the plan
+      after,              // optional IDs ordered only when also selected
       conflicts,          // IDs
       platforms,          // empty means every platform
       available,          // derived from platform
@@ -57,6 +58,9 @@ Returns a frozen catalog in declaration order:
       defaultOnFresh,     // precheck on first run or explicit reselect only
       targets,            // installed paths
       resources,          // [{ source: absolute, target: home path }]
+      fontFamily,         // optional exact Ghostty family for a font preset
+      fontFamilies,       // optional alternative exact families
+      extension,          // optional package provenance and account action
       order
     }
   ]
@@ -65,7 +69,7 @@ Returns a frozen catalog in declaration order:
 
 `available` is derived, but unavailable entries stay in the list so the plan can report them instead of silently dropping a saved selection. `selectable: false` hides a bundle dependency from the checkbox list while still letting `dependsOn` include it as an implied plan row (for example, an app installed only through its visible paired choice). `defaultOnFresh` is a UI hint only; `createPlan` never adds defaults. A group with `selectable: false` is a visual header, not a dependency. `source` is a short provenance label (`official`, `homebrew`, `git`, `npm`, `dotfile`); `installer` is an opaque key, never a command string.
 
-## `createPlan(catalog, selectedIds, { inspect, rebuild, applicationsDir })`
+## `createPlan(catalog, selectedIds, { inspect, review, rebuild, applicationsDir })`
 
 `selectedIds` is the exact explicit selection, including an empty array. The returned `selectedIds` preserves it exactly; rows add implied dependencies but never change that list. Duplicate IDs are preserved in `selectedIds` and collapse in rows.
 
@@ -82,6 +86,12 @@ Returns a frozen catalog in declaration order:
       implied,            // included only because another entry needs it
       installer,
       kind,
+      fontFamily,         // copied from the catalog entry
+      fontFamilies,       // copied from the catalog entry
+      preview,            // optional short settings/change summary
+      focus,              // optional concise expanded settings lines
+      details,            // optional [{ title, lines }] expanded sections
+      extension,          // optional provenance, account action, and file operations
       decision: {
         action,           // "install" | "configure" | "reuse" | "skip" | "account"
         reason,
@@ -96,11 +106,17 @@ Returns a frozen catalog in declaration order:
 }
 ```
 
-Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The plan is pure except for `inspect(entry, { catalog, selected })`, which must only read system state and returns `{ installed?, configured? }`.
+Rows are ordered so dependencies come before dependents whenever the graph is acyclic, with catalog declaration order as the stable tie-break. Cycle members and their dependents keep catalog order because they are already blocked. The read-only `inspect(entry, { catalog, selected, selectedIds })` returns `{ installed?, configured?, preview?, focus?, details?, existingTargets? }`. Extension rows use `existingTargets` to mark proposed files as create or keep. The engine forwards the reviewed `selectedIds` to both `inspect` and `apply`; adapters may use them to resolve display or conditional activation, never to add rows.
 
 `rebuild` is `{ home, targets }`, where `targets` are the absolute owned files a Clean & Install removes before this plan runs (catalog targets are `~/` paths or absolute). A row that owns one of them is decided as if its file were absent and is not inspected, because the current state will not exist when the engine runs. A row that owns none keeps its inspected decision. Without `rebuild`, inspection is unchanged.
 
+`review` is an optional display-only resolver for rebuilt rows. When `rebuild` marks a row, `createPlan` may call `review(entry, { catalog, selected, selectedIds })` instead of `inspect`; it must read only shipped templates, never the removed or user-owned files. The returned `preview`/`focus`/`details` populate the row like inspection metadata. The engine exposes the same function as `review(entry, { selectedIds })`; adapters without it simply have no rebuilt-row summary.
+
+`after` lists optional ordering targets. Unlike `dependsOn`, it never pulls an entry into the plan; when both rows are explicit or implied, the row's `dependencies` include the target and the engine runs after it. A failed `after` target skips the dependent row. `ghostty-config` uses this for the selected `ghostty-theme` and font-preset rows, so the managed appearance only activates a theme/font after that optional row succeeds or is reused.
+
 `applicationsDir` is an optional explicit sandbox/override for GUI app targets. When present, row targets under `~/Applications/` are rewritten to that root so Review matches the adapter destination; nested `~/Applications/Loomhand/` (Shuttle) and CLI `~/.local/bin` targets stay unchanged. Without it, Review shows the normal current-user `~/Applications/...` destination. Installers default to the current user's `~/Applications`; a shared `/Applications` app is detected read-only and reused, never copied or upgraded, and `SUITUP_APPLICATIONS_DIR` is the explicit override rather than an automatic shared fallback.
+
+`fontFamily` and `fontFamilies` are optional font-preset metadata. A plan row copies them, Review shows the exact `font-family = "..."` lines for the focused row and its expanded details, and the completion summary prints the same recipe for a selected preset that succeeded or was reused. Font adapters install only into the current user's `~/Library/Fonts`, detect complete known files read-only (including `/Library/Fonts`), and never overwrite. A font preset by itself only installs font files and never changes `font-size`. When `ghostty-config` is also selected, its managed appearance adds the selected family to its 16 pt baseline. The config adapter never edits an existing unowned configuration. `font-space-mono` remains manual.
 
 Stable actions:
 
@@ -115,6 +131,7 @@ Stable reasons:
 - `not-installed`, `not-configured`
 - `already-installed`, `already-configured`
 - `rebuild`: Clean & Install removes a file this row owns before the plan runs (`install` for software, `configure` for config)
+- `accounts-only`: available for explicit execution in Accounts & access after a successful install
 - `unsupported-platform`, `missing-dependency`, `conflict`, `cycle`, `dependency-blocked`
 - `manual-install`: the catalog entry has no verified automatic installer
 
@@ -142,6 +159,8 @@ The public `suitup setup` and `suitup ghostty-theme` commands require a usable c
 The interactive setup session uses one alternate-screen Ink viewport. Its header is fixed and read-only: `Setup options`, `Review configuration`, `Installing`. Re-entry, selection, and the Clean & Install confirmation are bodies of the first stage; review and install replace them, so only the current body is visible. The header highlights the current stage and there is no navigation to an earlier stage. Review Escape cancels the run and writes nothing; a blocked plan exits explicitly instead of returning to the picker.
 
 `suitup setup --dry-run` resolves that same plan, including a proposed Clean & Install rebuild when owned files exist. Confirming review exits successfully without persisting the selection or entering install, Accounts & access, or the Powerlevel10k follow-up. The bootstrap rejects dry-run before creating any files; use the installed CLI.
+
+Review renders one top-anchored visual-line scroll viewport over the grouped rows. Configuration rows show a short `preview` when present; `d` toggles the focused row's inline settings and file paths or its extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, blockers, rebuild cues, and footer stay fixed. The displayed settings are derived from the same resolved templates/resources the adapters write; no separate settings list is maintained.
 
 Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
 

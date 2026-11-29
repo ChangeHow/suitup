@@ -15,7 +15,7 @@ Current catalog groups, in list order:
 | Foundations | Homebrew (installs Homebrew only) | — | — |
 | Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit | Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er | Itsycal, Postman, Monaspace, Space Mono |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er, Maple Mono NF CN, Monaspace | Itsycal, Postman, Space Mono |
 | Developer tools | fnm and Node.js, Bun, pnpm | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, OpenCode TUI, Codex CLI | eza, htop, tree, jq |
 | Integrations | Commitizen, git-cz, VS Code command | — | — |
 
@@ -56,17 +56,56 @@ Pap.er is an optional, unchecked Apps choice: a macOS wallpaper app from the off
 - Pap.er 5.x requires macOS 11 or later. An existing app is left untouched.
 - The official site does not advertise an open-source release; Suitup does not claim that Pap.er is open source.
 
+## Font presets
+
+Maple Mono NF CN and Monaspace are optional, unchecked Apps choices. They are separate from the raw-color `ghostty-theme` preset: Suitup installs font files into `~/Library/Fonts`, reuses known files, and prints the exact `font-family` line for the Ghostty config layer that sets your font. The font preset itself installs files only; selecting `Ghostty configuration` too adds the family to the fresh managed appearance. Neither path edits an existing unowned config; the font preset does not change `font-size`, launch Ghostty, or switch the current font.
+
+| Preset | Families | Official package | Notes |
+|--------|----------|------------------|-------|
+| Maple Mono NF CN | `Maple Mono NF CN` | [Maple Mono 7.9](https://github.com/subframe7536/maple-font/releases/tag/v7.9) `MapleMono-NF-CN-unhinted.zip`, SHA-256 verified | NF-CN includes Nerd Font icons and CJK. Installs the Regular, Bold, Italic, and BoldItalic terminal faces. The archive is about 152 MB. |
+| Monaspace | `Monaspace Neon`, `Monaspace Argon` | [Monaspace 1.400](https://github.com/githubnext/monaspace/releases/tag/v1.400) `monaspace-static-v1.400.zip`, SHA-256 verified | Plain, unpatched Monaspace; not a Nerd Font. Installs the Regular, Bold, Italic, and BoldItalic faces for Neon and Argon. Krypton, Radon, and Xenon are upstream alternatives and are not installed by this preset. The archive is about 53 MB. |
+
+Both packages are free under the SIL Open Font License 1.1. Suitup writes only the current user's `~/Library/Fonts`; it never uses sudo and never overwrites a font file. A complete copy in `~/Library/Fonts` or `/Library/Fonts` is reused without downloading.
+
+To use a preset, install it and add the printed line to the Ghostty config layer that sets your font, such as `~/.config/ghostty/config` or an included `conf.d` file. If that layer already has a `font-family` line, leave it when it already names the installed family; otherwise replace it rather than adding a duplicate:
+
+```text
+font-family = "Maple Mono NF CN"
+```
+
+or:
+
+```text
+font-family = "Monaspace Neon"
+```
+
+or:
+
+```text
+font-family = "Monaspace Argon"
+```
+
+The font preset does not write or change `font-size`; keep your current value. For an existing configuration, it does not add, replace, or reorder `font-family` lines. If Ghostty is already open, reopen it after installing the font so it sees the new family.
+
+`font-space-mono` remains a manual choice.
+
 ## Ghostty
 
 Ghostty app, Ghostty configuration, and Ghostty theme are separate choices.
 
-- Suitup's modular behavior config is written only when `~/.config/ghostty` has no existing unowned configuration. An existing config is left untouched.
+- The fresh managed configuration sets `font-size = 16`, `window-padding-x = 4`, `window-padding-y = 4`, `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
+- For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you.
+- Selecting `Ghostty configuration` together with `Ghostty theme` adds `theme = suitup` to the fresh managed appearance after the theme is installed or reused.
+- Selecting `Ghostty configuration` together with `Maple Mono NF CN` adds `font-family = "Maple Mono NF CN"`. `Monaspace` without Maple adds `Monaspace Neon`; Argon remains the documented alternative. When both font presets are selected, Maple wins.
+- The configuration row runs after the selected theme/font rows. If one of them fails, the configuration row is skipped instead of writing a false activation; fix the failure and rerun.
+- Suitup's modular behavior config is written only when `~/.config/ghostty` has no existing unowned configuration. An existing config is left untouched; add the printed `theme = suitup` or `font-family` line yourself.
 - `suitup ghostty-theme` writes only `~/.config/ghostty/themes/suitup`. It shows the preset name, exact path, and file contents before asking for confirmation.
 - If `~/.config/ghostty/config` already exists and Suitup does not own it, `suitup ghostty-theme` still stages only the preset at `~/.config/ghostty/themes/suitup`; it never edits that config.
 - The command refuses to overwrite a same-named theme file that Suitup does not own.
+- `suitup ghostty-theme` writes only the palette file and never writes `theme = suitup` itself. The setup configuration row adds it only when both `Ghostty configuration` and `Ghostty theme` are selected.
 - Suitup never changes the Ghostty app choice and never launches Ghostty.
 
-To use the theme, add this line to your Ghostty config yourself:
+To use the theme on an existing or unmanaged config, add this line yourself:
 
 ```text
 theme = suitup

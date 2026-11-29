@@ -56,6 +56,11 @@ describe("setup engine inspection", () => {
       installed: true,
       configured: false,
       preview: "ready",
+      focus: ["appearance: 16 pt", 42],
+      details: [
+        { title: "Settings", lines: ["font-size = 16", 42] },
+        { title: 42, lines: ["dropped"] },
+      ],
       targets: ["/Applications/Test.app", 42],
       blockReason: "none",
       privateValue: "dropped",
@@ -69,12 +74,18 @@ describe("setup engine inspection", () => {
 
     expect(inspect).toHaveBeenCalledWith(
       { id: "app", installer: "testInstaller" },
-      expect.objectContaining({ home: "/sandbox/home", platform: "darwin" })
+      expect.objectContaining({
+        home: "/sandbox/home",
+        platform: "darwin",
+        selectedIds: [],
+      })
     );
     expect(result).toEqual({
       installed: true,
       configured: false,
       preview: "ready",
+      focus: ["appearance: 16 pt"],
+      details: [{ title: "Settings", lines: ["font-size = 16"] }],
       targets: ["/Applications/Test.app"],
       blockReason: "none",
     });
