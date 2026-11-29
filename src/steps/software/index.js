@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+  accessSync,
   chmodSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -922,55 +924,88 @@ function vscodeAppAdapter(deps) {
 }
 
 function alttabAppAdapter(deps) {
-  async function isValidBundle(app, context) {
+  async function bundleState(app, context) {
     const contents = join(app, "Contents");
     const plist = join(contents, "Info.plist");
     try {
-      if (!statSync(plist, { throwIfNoEntry: false })?.isFile()) return false;
+      if (!statSync(plist, { throwIfNoEntry: false })?.isFile()) return "incomplete";
+      accessSync(plist, constants.R_OK);
       const { stdout } = await deps.runProcess(
         "/usr/bin/plutil",
         ["-extract", "CFBundleExecutable", "raw", "-expect", "string", "-o", "-", plist],
         { env: context.env, signal: context.signal }
       );
       const name = stdout.replace(/\n$/, "");
-      if (!name || name.includes("/")) return false;
+      if (!name || name.includes("/")) return "incomplete";
       const executable = statSync(join(contents, "MacOS", name), { throwIfNoEntry: false });
-      return Boolean(executable?.isFile() && executable.size > 0 && (executable.mode & 0o111));
-    } catch {
-      return false;
+      return executable?.isFile() && executable.size > 0 && (executable.mode & 0o111)
+        ? "valid"
+        : "incomplete";
+    } catch (error) {
+      if (error.exitCode === 1 && !error.signal) return "incomplete";
+      return "unknown";
     }
   }
 
-  function brokenBundleMessage(target) {
-    return `AltTab is incomplete or unreadable. Move ${target} aside or repair it, then rerun setup.`;
+  function occupiedMessage(target) {
+    return `Cannot safely replace AltTab at ${target}. Move the existing entry aside or repair it, then rerun setup.`;
   }
 
-  async function inspect(entry, context) {
+  function sameEntry(left, right) {
+    return Boolean(left && right && left.dev === right.dev && left.ino === right.ino &&
+      left.ctimeMs === right.ctimeMs);
+  }
+
+  async function inspectInstallation(context) {
     const [userRoot, ...sharedRoots] = applicationsDirs(context);
     const target = join(userRoot, ALTTAB_APP);
-    for (const app of [target, ...sharedRoots.map((root) => join(root, ALTTAB_APP))]) {
-      if (await isValidBundle(app, context)) return { installed: true, targets: [app] };
+    const entry = lstatSync(target, { throwIfNoEntry: false });
+    const state = entry && await bundleState(target, context);
+    if (state === "valid") return { installed: target };
+    for (const root of sharedRoots) {
+      const app = join(root, ALTTAB_APP);
+      if (await bundleState(app, context) === "valid") return { installed: app };
     }
-    if (pathExists(target)) {
-      return { installed: false, blocked: true, blockReason: brokenBundleMessage(target) };
+    if (resolve(userRoot) === "/Applications" ||
+        (existsSync(userRoot) && realpathSync(userRoot) === "/Applications")) {
+      return { target, blocked: "AltTab cannot be installed into shared /Applications. Use a user Applications directory." };
     }
-    return { installed: false };
+    if (!entry) return { target };
+    if (state === "incomplete" && entry.isDirectory()) {
+      // A failed extraction could leave an empty bundle. Otherwise require
+      // the standard app layout before treating the directory as AltTab.
+      const contents = lstatSync(join(target, "Contents"), { throwIfNoEntry: false });
+      const entries = readdirSync(target);
+      if (entries.length === 0 ||
+          (contents?.isDirectory() && entries.every((name) => name === "Contents" || name === ".DS_Store"))) {
+        return { target, incomplete: entry };
+      }
+    }
+    return { target, blocked: occupiedMessage(target) };
   }
 
   return {
     lane: "applications",
-    inspect,
-    async apply(entry, context) {
+    async inspect(_entry, context) {
+      const { target, installed, incomplete, blocked } = await inspectInstallation(context);
+      if (installed) return { installed: true, targets: [installed] };
+      if (blocked) return { installed: false, blocked: true, blockReason: blocked };
+      if (incomplete) return { installed: false, preview: `Reinstall incomplete AltTab at ${target}` };
+      return { installed: false };
+    },
+    async apply(_entry, context) {
       if (context.platform !== "darwin") {
         throw new Error("The AltTab app installer is currently scoped to macOS");
       }
-      const installed = await inspect(entry, context);
-      if (installed.installed) return;
-      if (installed.blocked) throw new Error(installed.blockReason);
+      const initial = await inspectInstallation(context);
+      if (initial.installed) return;
+      if (initial.blocked) throw new Error(initial.blocked);
 
       const root = applicationsRoot(context);
       const target = join(root, ALTTAB_APP);
       const workDirectory = mkdtempSync(join(root, ".suitup-alttab-"));
+      const backup = join(workDirectory, "previous-AltTab.app");
+      let keepBackup = false;
       try {
         const archive = join(workDirectory, "AltTab-11.10.2.zip");
         await deps.download(ALTTAB_ZIP_URL, archive, {
@@ -981,25 +1016,44 @@ function alttabAppAdapter(deps) {
         await extractZip(archive, extracted, context, deps);
         const staged = join(extracted, ALTTAB_APP);
         if (!lstatSync(staged, { throwIfNoEntry: false })?.isDirectory() ||
-            !(await isValidBundle(staged, context))) {
+            await bundleState(staged, context) !== "valid") {
           throw new Error("The AltTab ZIP contains a missing or incomplete AltTab.app bundle.");
         }
 
-        if (pathExists(target)) {
-          if (await isValidBundle(target, context)) return;
-          throw new Error(brokenBundleMessage(target));
-        }
+        const current = await inspectInstallation(context);
+        if (current.installed) return;
+        if (current.blocked) throw new Error(current.blocked);
+        context.signal?.throwIfAborted();
+        const existing = lstatSync(target, { throwIfNoEntry: false });
+        const replace = sameEntry(initial.incomplete, current.incomplete) && sameEntry(current.incomplete, existing);
+        if (existing && !replace) throw new Error(occupiedMessage(target));
+        if (replace) renameSync(target, backup);
         try {
+          if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(occupiedMessage(target));
           renameSync(staged, target);
         } catch (error) {
-          // Another setup may have published its validated bundle first.
-          if (!pathExists(target)) throw error;
-          if (!(await isValidBundle(target, context))) {
-            throw new Error(brokenBundleMessage(target), { cause: error });
+          if (!replace) {
+            if (await bundleState(target, context) === "valid") return;
+            throw error;
           }
+          try {
+            if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(occupiedMessage(target));
+            renameSync(backup, target);
+          } catch {
+            keepBackup = true;
+            throw new Error(
+              `Could not reinstall AltTab at ${target}. The original was preserved at ${backup}. ` +
+              "Move it back when the destination is clear.",
+              { cause: error }
+            );
+          }
+          throw new Error(
+            `Could not reinstall AltTab at ${target}. The original was restored. ${error.message}`,
+            { cause: error }
+          );
         }
       } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
+        if (!keepBackup) rmSync(workDirectory, { recursive: true, force: true });
       }
     },
   };

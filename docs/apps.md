@@ -48,8 +48,9 @@ AltTab is an optional, unchecked Apps choice: a free Windows-style `Option-Tab` 
 
 - Selecting AltTab plans both `~/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. Review shows the app under Install and the preference target under Configuration.
 - If the preference file is absent, Suitup writes the bundled plist. If any file already exists, Suitup preserves it byte-for-byte, reports it as reuse, and does not merge or overwrite user keys and values.
-- Suitup reuses an AltTab bundle in `~/Applications` or `/Applications` when its `Info.plist` points to a nonempty executable in `Contents/MacOS`. A broken shared copy is left alone. If no usable copy exists and `~/Applications/AltTab.app` is occupied, Review marks AltTab as skipped and asks you to move that copy aside or repair it before retrying.
-- Suitup extracts and checks a new bundle in a temporary directory before moving it into `~/Applications`. A failed extraction leaves no incomplete app at the final path. Suitup does not launch the app or grant macOS permissions.
+- Suitup reuses an AltTab bundle in `~/Applications` or `/Applications` when its `Info.plist` points to a nonempty executable in `Contents/MacOS`. It leaves a broken shared copy alone and installs in `~/Applications` if needed.
+- If no usable copy exists and `~/Applications/AltTab.app` is an incomplete bundle, Review lists a reinstall under Install. On confirmation Suitup downloads, extracts, and checks the replacement before moving the old bundle. If the final move fails, Suitup restores the original or reports where it was kept if it cannot safely restore it. If the path is occupied by an unrelated file or a damaged symlink, Review asks you to move it aside.
+- Suitup does not launch the app or grant macOS permissions.
 - The upstream free app may offer an optional 14-day Pro trial. Suitup does not purchase it or configure any paid plan.
 - If the app install fails, the dependent preference write is skipped.
 

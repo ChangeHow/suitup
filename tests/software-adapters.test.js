@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import {
   chmodSync,
   existsSync,
@@ -13,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { loadCatalog } from "../src/setup/catalog.js";
@@ -581,6 +583,10 @@ esac
           mkdirSync(app);
           writeFileSync(join(app, "keep"), "user data");
         }
+        if (extraction === "already-repaired") {
+          makeAltTabBundle(app);
+          writeFileSync(join(app, "keep"), "existing valid bundle");
+        }
         return { code: 0, stdout: "", stderr: "" };
       }
       return readAltTabPlist(command, args, { env: context.env });
@@ -602,9 +608,15 @@ esac
     expect(readdirSync(applications)).toEqual([]);
 
     extraction = "occupied";
-    await expect(apply()).rejects.toThrow(`Move ${app} aside or repair it`);
+    await expect(apply()).rejects.toThrow(`Cannot safely replace AltTab at ${app}`);
     expect(readdirSync(applications)).toEqual(["AltTab.app"]);
     expect(readFileSync(join(app, "keep"), "utf8")).toBe("user data");
+    rmSync(app, { recursive: true });
+
+    extraction = "already-repaired";
+    await apply();
+    expect(readFileSync(join(app, "keep"), "utf8")).toBe("existing valid bundle");
+    expect(readdirSync(applications)).toEqual(["AltTab.app"]);
     rmSync(app, { recursive: true });
 
     extraction = "complete";
@@ -622,18 +634,111 @@ esac
     expect(download).not.toHaveBeenCalled();
   });
 
-  test("blocks a broken user AltTab bundle but reuses a valid shared copy", async () => {
+  test("reinstalls a broken user AltTab only after the replacement is validated", async () => {
+    const context = makeContext(sandbox);
+    const applications = join(sandbox, "Applications");
+    const app = join(applications, "AltTab.app");
+    const executable = join(app, "Contents", "MacOS", "AltTab");
+    const plist = join(app, "Contents", "Info.plist");
+    makeAltTabBundle(app);
+    rmSync(executable);
+    const oldPlist = readFileSync(plist, "utf8");
+
+    const download = vi.fn()
+      .mockRejectedValueOnce(new Error("download failed"))
+      .mockImplementation(async (_url, destination) => writeFileSync(destination, "zip"));
+    let invalidCandidate = true;
+    const runProcess = vi.fn(async (command, args, options) => {
+      if (command !== "/usr/bin/ditto") return readAltTabPlist(command, args, options);
+      expect(readFileSync(plist, "utf8")).toBe(oldPlist);
+      const staged = join(args.at(-1), "AltTab.app");
+      makeAltTabBundle(staged);
+      if (invalidCandidate) rmSync(join(staged, "Contents", "MacOS", "AltTab"));
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const adapters = createSoftwareAdapters({ download, runProcess });
+    const engine = createEngine({ context, adapters });
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const plan = () => createPlan(catalog, ["alttab"], { inspect: engine.inspect });
+    const appRow = (value) => value.rows.find(({ id }) => id === "alttab-app");
+    const adapter = adapters["alttab-app"];
+
+    expect(appRow(await plan())).toMatchObject({
+      preview: `Reinstall incomplete AltTab at ${app}`,
+      decision: { action: "install" },
+    });
+    expect(download).not.toHaveBeenCalled();
+    await expect(adapter.apply({}, context)).rejects.toThrow("download failed");
+    await expect(adapter.apply({}, context)).rejects.toThrow(/incomplete.*AltTab\.app/i);
+    expect(readFileSync(plist, "utf8")).toBe(oldPlist);
+    expect(existsSync(executable)).toBe(false);
+    expect(readdirSync(applications)).toEqual(["AltTab.app"]);
+
+    invalidCandidate = false;
+    const rename = fs.renameSync;
+    const publish = vi.spyOn(fs, "renameSync").mockImplementation((source, destination) => {
+      if (destination === app && basename(dirname(source)) === "extracted") {
+        throw new Error("injected publication failure");
+      }
+      return rename(source, destination);
+    });
+    syncBuiltinESMExports();
+    try {
+      await expect(adapter.apply({}, context)).rejects.toThrow(/original was restored.*injected publication failure/);
+    } finally {
+      publish.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(readFileSync(plist, "utf8")).toBe(oldPlist);
+    expect(existsSync(executable)).toBe(false);
+    expect(readdirSync(applications)).toEqual(["AltTab.app"]);
+
+    await adapter.apply({}, context);
+    expect(readFileSync(executable, "utf8")).toBe("fixture executable");
+    expect(readdirSync(applications)).toEqual(["AltTab.app"]);
+    expect(appRow(await plan()).decision.action).toBe("reuse");
+    download.mockClear();
+    await adapter.apply({}, context);
+    expect(download).not.toHaveBeenCalled();
+
+    rmSync(executable);
+    let recoveryPath;
+    const collision = vi.spyOn(fs, "renameSync").mockImplementation((source, destination) => {
+      if (source === app) recoveryPath = destination;
+      if (destination === app && basename(dirname(source)) === "extracted") {
+        writeFileSync(app, "new entry");
+        throw new Error("target occupied during publication");
+      }
+      return rename(source, destination);
+    });
+    syncBuiltinESMExports();
+    try {
+      await expect(adapter.apply({}, context)).rejects.toThrow(/The original was preserved at/);
+      expect(recoveryPath).toBeTruthy();
+      expect(readFileSync(join(recoveryPath, "Contents", "Info.plist"), "utf8")).toBe(oldPlist);
+      expect(readFileSync(app, "utf8")).toBe("new entry");
+    } finally {
+      collision.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  test("preserves ambiguous AltTab paths and reuses a valid shared copy", async () => {
     const sharedDir = join(sandbox, "Shared Applications");
     const context = userApplicationsContext(sandbox, sharedDir);
     const userApp = join(sandbox, "Applications", "AltTab.app");
-    const marker = join(userApp, "keep");
-    mkdirSync(userApp, { recursive: true });
-    writeFileSync(marker, "user data");
-    const download = vi.fn();
-    const adapters = createSoftwareAdapters({ download, runProcess: readAltTabPlist });
+    mkdirSync(dirname(userApp), { recursive: true });
+    writeFileSync(userApp, "user data");
+    const download = vi.fn(async (_url, destination) => writeFileSync(destination, "zip"));
+    const runProcess = async (command, args, options) => {
+      if (command !== "/usr/bin/ditto") return readAltTabPlist(command, args, options);
+      makeAltTabBundle(join(args.at(-1), "AltTab.app"));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const adapters = createSoftwareAdapters({ download, runProcess });
     const adapter = adapters["alttab-app"];
 
-    const guidance = `Move ${userApp} aside or repair it, then rerun setup.`;
+    const guidance = `Cannot safely replace AltTab at ${userApp}`;
     expect(await adapter.inspect({}, context)).toMatchObject({
       installed: false,
       blocked: true,
@@ -657,12 +762,20 @@ esac
     expect(await adapter.inspect({}, context)).toMatchObject({ installed: true });
     await adapter.apply({}, context);
     expect(download).not.toHaveBeenCalled();
-    expect(readFileSync(marker, "utf8")).toBe("user data");
+    expect(readFileSync(userApp, "utf8")).toBe("user data");
 
     rmSync(executable);
-    rmSync(userApp, { recursive: true });
+    rmSync(userApp);
+    symlinkSync("missing AltTab.app", userApp);
+    await expect(adapter.apply({}, context)).rejects.toThrow(guidance);
+    expect(readlinkSync(userApp)).toBe("missing AltTab.app");
+    rmSync(userApp);
     expect(await adapter.inspect({}, context)).toEqual({ installed: false });
+    await adapter.apply({}, context);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(await adapter.inspect({}, context)).toMatchObject({ installed: true, targets: [userApp] });
     expect(existsSync(sharedApp)).toBe(true);
+    expect(existsSync(executable)).toBe(false);
   });
 
   test("installs Shuttle from the official archive with checksum validation and no daemon start", async () => {

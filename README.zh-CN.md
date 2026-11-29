@@ -272,7 +272,7 @@ Clean & Install 会：
 
 GUI 应用安装到 `~/Applications`。共享 `/Applications` 中已有的应用会被只读复用，不复制也不升级；Suitup 不使用 sudo，也不会修改共享应用。
 
-Suitup 会在复用或安装 AltTab 前检查应用是否完整。如果用户目录中的残缺副本阻止安装，Review 会指出需要移开或修复的路径；Suitup 不会改动该副本。参见 [AltTab 应用指南](docs/apps.zh-CN.md#alttab)。
+如果找不到可用的 AltTab，Review 会列出残缺用户副本的路径，并在确认后安排重装。Suitup 会先检查新应用，再移动旧副本。参见 [AltTab 应用指南](docs/apps.zh-CN.md#alttab)。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 
