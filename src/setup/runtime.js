@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { createEngine } from "./engine.js";
+import { dockAdapter } from "./dock-adapter.js";
 import { ghosttyAdapters } from "./ghostty-adapters.js";
 import { loadCatalog } from "./catalog.js";
 import { extensionFilesAdapter } from "./extension-files.js";
+import { cursorSizeAdapter, tapToClickAdapter, threeFingerDragAdapter } from "./macos-input-adapters.js";
+import { spotlightShortcutAdapter } from "./spotlight-shortcut.js";
 import {
   managedZshFiles,
   p10kConfigureResource,
@@ -44,8 +47,7 @@ async function runP10kWizard({ resource }) {
 /**
  * Build the real engine and UI wiring for the public CLI.
  *
- * Loaded only after the interactive TTY check. The engine receives the zsh
- * adapters from the zsh wave and the Ghostty adapters owned here.
+ * Loaded only after the interactive TTY check.
  */
 export function createSetupRuntime({ context, extension = null }) {
   const engine = createEngine({
@@ -53,6 +55,11 @@ export function createSetupRuntime({ context, extension = null }) {
     adapters: {
       ...zshAdapters,
       ...ghosttyAdapters,
+      "dock-config": dockAdapter,
+      "cursor-size": cursorSizeAdapter,
+      "trackpad-tap-to-click": tapToClickAdapter,
+      "trackpad-three-finger-drag": threeFingerDragAdapter,
+      "spotlight-shortcut": spotlightShortcutAdapter,
       "extension-files": extensionFilesAdapter,
     },
   });

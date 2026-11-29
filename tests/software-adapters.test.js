@@ -1154,6 +1154,8 @@ esac
       ],
       ["iina-app", "IINA.app", "https://dl.iina.io/IINA.v1.5.1.dmg"],
       ["keka-app", "Keka.app", "https://d.keka.io/"],
+      ["snipaste-app", "Snipaste.app", "https://dl.snipaste.com/mac"],
+      ["bitwarden-app", "Bitwarden.app", "https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg"],
       [
         "paper-app",
         "pap.er.app",

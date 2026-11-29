@@ -15,11 +15,12 @@
 | Foundations | Homebrew（仅安装 Homebrew 本身） | — | — |
 | Shell | Zsh 配置、aliases、Powerlevel10k、Zinit 及其插件 zsh-autosuggestions 和 zsh-syntax-highlighting | Oh My Zsh | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er | Itsycal、Postman |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er、Snipaste、Bitwarden | Itsycal、Postman |
 | Fonts | — | Maple Mono NF CN、Monaspace Neon / Argon | Space Mono |
 | Developer tools | fnm + Node.js、Bun、pnpm、Commitizen、git-cz | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI | eza、htop、tree、jq |
 | Agents | — | OpenCode TUI、Codex CLI | — |
 | Integrations | VS Code 命令 | — | — |
+| System（macOS） | — | [Dock 配置、指针大小、轻点来点按、三指拖移](../README.zh-CN.md#macos-系统设置) | — |
 
 新安装的 GUI 应用会放在当前用户的 `~/Applications`。用户或共享 Applications 目录中的应用包，只要 `Info.plist` 可读且指向 `Contents/MacOS` 下非空的可执行文件，就会被复用。共享 `/Applications` 始终只读：如果共享副本损坏且用户目标路径空闲，Suitup 会安装一份用户副本。Shuttle 保持 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的沙箱或覆盖路径，不是共享目录的自动回退。
 
@@ -32,6 +33,11 @@ Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin�
 全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
 最后一列的选项在本版本中没有已验证的非 Homebrew 安装方式。它们仍然可见，review 中列为 Skipped 并注明原因 `manual install required`，但不会阻止计划中的其余部分。
+
+## Snipaste 和 Bitwarden
+
+- [Snipaste](https://dl.snipaste.com/mac) 使用官方稳定版 Snipaste 2.x 的 macOS 下载。个人使用免费，商业使用需要许可证。
+- [Bitwarden](https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg) 使用官方桌面版 DMG，登录需手动完成。
 
 ## Shuttle
 

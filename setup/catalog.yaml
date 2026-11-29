@@ -38,6 +38,9 @@ groups:
   - id: integrations
     label: Integrations
     description: Editor command integration.
+  - id: system
+    label: System
+    description: macOS preferences for your user account.
 
 entries:
   - id: homebrew
@@ -371,6 +374,30 @@ entries:
     targets:
       - ~/Applications/pap.er.app
 
+  - id: snipaste-app
+    label: Snipaste
+    description: Capture screenshots and pin them on screen. Free for personal use.
+    group: apps
+    source: official
+    installer: snipaste-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Snipaste.app
+
+  - id: bitwarden-app
+    label: Bitwarden
+    description: Official desktop password manager. Sign-in stays manual.
+    group: apps
+    source: official
+    installer: bitwarden-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Bitwarden.app
+
   - id: font-maple-mono-nf-cn
     label: Maple Mono NF CN
     description: Four terminal faces with Nerd Font icons and CJK. Prints the font-family line.
@@ -660,6 +687,57 @@ entries:
     defaultOnFresh: true
     targets:
       - ~/.local/bin/code
+
+  - id: dock-config
+    label: Dock configuration
+    description: Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.
+    group: system
+    source: built-in
+    installer: dock-config
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: cursor-size
+    label: Pointer size
+    description: Enlarge the macOS pointer to 2.85×.
+    group: system
+    source: built-in
+    installer: cursor-size
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: trackpad-tap-to-click
+    label: Trackpad tap to click
+    description: Use a light tap to click on built-in and Bluetooth trackpads.
+    group: system
+    source: built-in
+    installer: trackpad-tap-to-click
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: trackpad-three-finger-drag
+    label: Trackpad three-finger drag
+    description: Drag with three fingers. Keeps your existing gesture settings.
+    group: system
+    source: built-in
+    installer: trackpad-three-finger-drag
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: spotlight-shortcut
+    label: Spotlight shortcut
+    group: system
+    source: built-in
+    installer: spotlight-shortcut
+    kind: config
+    selectable: false
+    platforms: [darwin]
+    targets: [macOS Spotlight Search shortcut]
+    after: [alfred-app, raycast]
 
   # Hidden bundle dependency for AltTab. The visible AltTab choice selects the
   # app and preferences together; this entry is never shown as a checkbox.

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Readable } from "node:stream";
@@ -15,12 +15,23 @@ import { pipeline } from "node:stream/promises";
  *   cwd?: string,
  *   signal?: AbortSignal,
  *   log?: (stream: "stdout" | "stderr", text: string) => void,
+ *   foreground?: boolean,
  * }} [options]
  */
-export function runProcess(command, args = [], { env, cwd, signal, log = () => {} } = {}) {
+export function runProcess(command, args = [], { env, cwd, signal, log = () => {}, foreground = false } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error(`Command cancelled: ${command}`));
+      return;
+    }
+
+    if (foreground) {
+      // As with the Accounts handoff, leave the terminal entirely to the
+      // foreground child. It receives Ctrl-C directly from the terminal.
+      const { error, status, signal: childSignal } = spawnSync(command, args, { cwd, env, stdio: "inherit" });
+      if (error) reject(error);
+      else if (status !== 0) reject(exitError(command, status, childSignal));
+      else resolve({ code: status, stdout: "", stderr: "" });
       return;
     }
 
@@ -60,20 +71,24 @@ export function runProcess(command, args = [], { env, cwd, signal, log = () => {
     child.on("error", (error) => finish(error));
     child.on("close", (code, closeSignal) => {
       if (closeSignal || code !== 0) {
-        const error = new Error(
-          closeSignal
-            ? `Command interrupted (${closeSignal}): ${command}`
-            : `Command failed with exit code ${code}: ${command}`
-        );
-        error.exitCode = code;
-        error.signal = closeSignal;
-        finish(error);
+        finish(exitError(command, code, closeSignal));
         return;
       }
 
       finish(null, { code, stdout, stderr });
     });
   });
+}
+
+function exitError(command, code, signal) {
+  const error = new Error(
+    signal
+      ? `Command interrupted (${signal}): ${command}`
+      : `Command failed with exit code ${code}: ${command}`
+  );
+  error.exitCode = code;
+  error.signal = signal;
+  return error;
 }
 
 /**

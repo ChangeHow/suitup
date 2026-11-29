@@ -122,10 +122,21 @@ function validatePlan(plan) {
  */
 export function createEngine({ context: baseContext = {}, adapters: injectedAdapters = {} } = {}) {
   const context = normalizeContext(baseContext);
+  const software = createSoftwareAdapters();
   const adapters = {
-    ...createSoftwareAdapters(),
+    ...software,
     ...injectedAdapters,
   };
+
+  function foregroundHomebrew(plan) {
+    if (context.platform !== "darwin" || !plan.canApply || adapters.homebrew !== software.homebrew) {
+      return undefined;
+    }
+    return plan.rows.find((row) =>
+      row.id === "homebrew" && row.installer === "homebrew" && !row.extension &&
+      row.decision.action === "install" && !row.dependencies?.length
+    );
+  }
 
   /**
    * Read-only inspection used by createPlan(). Adapters receive the common
@@ -175,9 +186,11 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
    *   onEvent?: (event: object) => void,
    *   signal?: AbortSignal,
    *   concurrency?: number,
+   *   foreground?: { suspendTerminal: Function, requestCancel: Function },
+   *   beforeTasks?: () => Promise<void>,
    * }} [options]
    */
-  async function run(plan, { onEvent = () => {}, signal, concurrency = 2 } = {}) {
+  async function run(plan, { onEvent = () => {}, signal, concurrency = 2, foreground, beforeTasks } = {}) {
     validatePlan(plan);
     if (!Number.isInteger(concurrency) || concurrency < 1) {
       throw new TypeError("concurrency must be a positive integer");
@@ -247,10 +260,38 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
       });
     };
 
+    const apply = async (row, adapter, terminal) => {
+      try {
+        const result = await adapter.apply(row, {
+          ...context,
+          signal,
+          selectedIds: [...plan.selectedIds],
+          log: (stream, text) =>
+            onEvent(createLogEvent({ taskId: row.id, stream, text: sanitizeText(text) })),
+          ...(terminal && { suspendTerminal: terminal.suspendTerminal }),
+        });
+        markSucceeded(row.id, adapter === software.homebrew && result?.reused ? { reused: true } : {});
+      } catch (error) {
+        if (terminal && (error?.signal === "SIGINT" || error?.exitCode === 130)) terminal.requestCancel();
+        if (signal?.aborted) markSkipped(row.id, "cancelled");
+        else markFailed(row.id, error);
+      }
+    };
+
+    const first = foreground && foregroundHomebrew(plan);
+    if (first && !signal?.aborted) {
+      // This trusted catalog row has no dependencies. Finish it in the same
+      // result store before starting any other work or rebuilding zsh files.
+      emitStatus(first.id, "running");
+      await apply(first, software.homebrew, foreground);
+    }
+
     if (signal?.aborted) {
       for (const row of rows) markSkipped(row.id, "cancelled");
       return finish();
     }
+
+    await beforeTasks?.();
 
     return new Promise((resolve) => {
       let pumping = false;
@@ -263,27 +304,8 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
         }
         emitStatus(row.id, "running");
 
-        const log = (stream, text) => {
-          onEvent(createLogEvent({ taskId: row.id, stream, text: sanitizeText(text) }));
-        };
-
         Promise.resolve()
-          .then(() =>
-            adapter.apply(row, {
-              ...context,
-              signal,
-              log,
-              selectedIds: [...plan.selectedIds],
-            })
-          )
-          .then(() => markSucceeded(row.id))
-          .catch((error) => {
-            if (signal?.aborted) {
-              markSkipped(row.id, "cancelled");
-            } else {
-              markFailed(row.id, error);
-            }
-          })
+          .then(() => apply(row, adapter))
           .finally(() => {
             running.delete(row.id);
             for (const lane of lanes) {
@@ -396,5 +418,5 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
     });
   }
 
-  return { inspect, review, run };
+  return { inspect, review, run, hasForegroundHomebrew: (plan) => Boolean(foregroundHomebrew(plan)) };
 }

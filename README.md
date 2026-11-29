@@ -22,6 +22,7 @@ Named after Barney's catchphrase from [How I Met Your Mother](https://www.themov
 - Clean & Install backs up and verifies Suitup-owned files, rebuilds the ones whose rows are selected, and restores the backup if the rebuild or install fails or is interrupted
 - Personal aliases, machine overrides, secrets, and unrelated files never enter a rebuild
 - Optional Ghostty configuration and theme; setup installs or reuses the app when either is selected. Suitup never overwrites an existing Ghostty config or launches the GUI
+- Optional macOS System settings for the Dock, pointer size, and trackpad
 - Powerlevel10k setup offers Now/Later after install instead of interrupting the flow
 - An optional `Accounts & access` stage after a successful install fills in missing Git identity fields, starts the official GitHub CLI sign-in, counts existing SSH public key files read-only, and shows the manual steps for Shuttle permissions; it does not check whether macOS permissions are granted, and nothing is signed in or granted without an explicit action
 - Curl bootstrap uses an existing Node.js 22+ or a pinned, checksum-verified private Node.js runtime; no Homebrew, fnm, Nix, or sudo required for bootstrap
@@ -170,12 +171,36 @@ A successful run in Terminal.app at 100×32, captured in a separate batch and no
 - Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
 - An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
 - Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
-- Package installers stay non-interactive once the plan is confirmed.
+- On macOS, if Review lists a new Homebrew installation, its official installer runs in the foreground immediately after you confirm, before other tasks. It may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
 - Existing installed packages are reused, not upgraded or uninstalled silently.
 
 **What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.
 
 Suitup writes a shell startup file only when the target is absent or already carries its ownership marker. Startup and shared files that support line merging receive additive shipped lines while user lines are preserved. Files Suitup does not own are never overwritten; setup reports them and explains how to adopt the shipped file manually. Generated prompt, plugin-manager, and personal `local/` files are never line-merged.
+
+### macOS System settings
+
+**System** offers three other unchecked choices: **Pointer size** sets the pointer to 2.85×, **Trackpad tap to click** turns on tapping to click, and **Trackpad three-finger drag** enables dragging with three fingers. The trackpad choices cover built-in and Bluetooth trackpads. Existing swipe, lookup, and dragging settings are kept; they may conflict with three-finger drag. Suitup verifies the stored values. If your session does not pick them up, sign out and back in. If macOS blocks the pointer size setting, use **System Settings → Accessibility → Display → Pointer size**.
+
+#### Dock configuration
+
+On macOS, select **System → Dock configuration**. It is unchecked by default. Confirming Review clears your pinned apps, folders, and documents, turns on auto-hide, and turns off suggested and recent apps. Finder, Trash, running apps, and items required by macOS or policy can still appear. No app or file is removed, and other Dock settings stay as they are. This uses your current account and requires no administrator permissions.
+
+When a change is needed, Suitup verifies a private backup of your Dock preferences before writing, then reloads your Dock once if it is running. Dry-run and Reuse create no backup and do not reload the Dock. If a write fails, Suitup reports the recovery path; you can retry, and earlier backups are kept.
+
+To undo the change, replace the example path below with the `com.apple.dock.plist` backup for the run you want to undo. This restores the entire Dock preferences snapshot, including any other Dock settings you changed since that backup. Then sign out and back in to reload your Dock.
+
+```bash
+/usr/bin/defaults import com.apple.dock "/path/to/backup/com.apple.dock.plist"
+```
+
+Backups are under `~/.local/state/suitup/backups/dock-*/`, or `$XDG_STATE_HOME/suitup/backups/dock-*/` if `XDG_STATE_HOME` is set.
+
+#### Spotlight shortcut for Alfred or Raycast
+
+Selecting Alfred or Raycast adds the macOS Spotlight Search shortcut to Review. If macOS exposes a writable shortcut setting, Suitup disables it after all selected launchers finish installing or are reused. Sign out and back in to apply the shortcut change.
+
+If the shortcut setting is missing, unreadable, or managed, Review shows **Skipped**. To turn it off manually, go to **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**. Spotlight search and other shortcuts stay available; Suitup does not assign a shortcut to your launcher.
 
 ### Clean & Install
 
@@ -224,6 +249,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 ~/.local/state/suitup/
   state.json                           # Last accepted explicit selection
   backups/<timestamp>/                 # Verified Clean & Install backups
+  backups/dock-*/com.apple.dock.plist    # Private Dock preferences snapshot (when changed)
 
 ~/.zshrc                               # Thin orchestrator
 ~/.zprofile                            # Login-shell environment

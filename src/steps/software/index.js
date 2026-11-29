@@ -520,21 +520,39 @@ function defaultFetchJson(url, { fetchImpl = globalThis.fetch, signal } = {}) {
 }
 
 function homebrewAdapter(deps) {
+  function brewCommand(context) {
+    const prefix = context.env.HOMEBREW_PREFIX ||
+      (context.platform === "darwin"
+        ? context.arch === "arm64" ? "/opt/homebrew" : "/usr/local"
+        : "/home/linuxbrew/.linuxbrew");
+    return findCommand(context, "brew", [join(prefix, "bin", "brew")]);
+  }
+
   return {
     lane: "homebrew",
     inspect(entry, context) {
-      const prefix =
-        context.env.HOMEBREW_PREFIX ||
-        (context.platform === "darwin"
-          ? context.arch === "arm64"
-            ? "/opt/homebrew"
-            : "/usr/local"
-          : "/home/linuxbrew/.linuxbrew");
+      const installed = Boolean(brewCommand(context));
       return {
-        installed: isExecutable(join(prefix, "bin", "brew")) || Boolean(findCommand(context, "brew")),
+        installed,
+        ...(!installed && context.platform === "darwin" && {
+          preview: "May ask for macOS administrator authorization and its own confirmation after you apply",
+        }),
       };
     },
     async apply(entry, context) {
+      if (brewCommand(context)) return { reused: true };
+      const { suspendTerminal } = context;
+      const env = {
+        ...context.env,
+        NONINTERACTIVE: "1",
+        HOMEBREW_NO_ANALYTICS: "1",
+        HOMEBREW_NO_ENV_HINTS: "1",
+      };
+      if (suspendTerminal) {
+        // The official installer suppresses its sudo prompt in noninteractive mode.
+        delete env.NONINTERACTIVE;
+        delete env.CI;
+      }
       const installDirectory = mkdtempSync(join(tmpdir(), "suitup-homebrew-"));
       const script = join(installDirectory, "install.sh");
       try {
@@ -543,28 +561,21 @@ function homebrewAdapter(deps) {
           script,
           { fetchImpl: deps.fetchImpl, signal: context.signal }
         );
-        await deps.runProcess("/bin/bash", [script], {
-          env: {
-            ...context.env,
-            NONINTERACTIVE: "1",
-            HOMEBREW_NO_ANALYTICS: "1",
-            HOMEBREW_NO_ENV_HINTS: "1",
-          },
+        const install = () => deps.runProcess("/bin/bash", [script], {
+          env,
           signal: context.signal,
           log: context.log,
+          ...(suspendTerminal && { foreground: true }),
         });
+        // A separate setup session could have installed it during the download.
+        if (brewCommand(context)) return { reused: true };
+        if (suspendTerminal) await suspendTerminal(install);
+        else await install();
       } finally {
         rmSync(installDirectory, { recursive: true, force: true });
       }
 
-      const prefix =
-        context.env.HOMEBREW_PREFIX ||
-        (context.platform === "darwin"
-          ? context.arch === "arm64"
-            ? "/opt/homebrew"
-            : "/usr/local"
-          : "/home/linuxbrew/.linuxbrew");
-      if (!isExecutable(join(prefix, "bin", "brew")) && !findCommand(context, "brew")) {
+      if (!brewCommand(context)) {
         throw new Error("Homebrew installation finished without creating the brew command");
       }
     },
@@ -1270,6 +1281,23 @@ function kekaAppAdapter(deps) {
   });
 }
 
+function snipasteAppAdapter(deps) {
+  return dmgAppAdapter(deps, {
+    name: "Snipaste.app",
+    resolveDmg: () => ({ url: "https://dl.snipaste.com/mac", filename: "Snipaste.dmg" }),
+  });
+}
+
+function bitwardenAppAdapter(deps) {
+  return dmgAppAdapter(deps, {
+    name: "Bitwarden.app",
+    resolveDmg: () => ({
+      url: "https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg",
+      filename: "Bitwarden.dmg",
+    }),
+  });
+}
+
 function paperAppAdapter(deps) {
   async function resolveBlock(context) {
     const major = await macosMajorVersion(context, deps);
@@ -1581,6 +1609,8 @@ export function createSoftwareAdapters({
     "raycast-app": raycastAppAdapter(deps),
     "iina-app": iinaAppAdapter(deps),
     "keka-app": kekaAppAdapter(deps),
+    "snipaste-app": snipasteAppAdapter(deps),
+    "bitwarden-app": bitwardenAppAdapter(deps),
     "paper-app": paperAppAdapter(deps),
     "openchamber-desktop": openchamberAdapter(deps),
     "ghostty-app": ghosttyAppAdapter(deps),

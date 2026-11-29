@@ -5,6 +5,11 @@ import { deepFreeze } from "./immutable.js";
 const DEFAULT_INSPECT = async () => ({});
 const USER_APPLICATIONS = "~/Applications/";
 const SHUTTLE_APPLICATIONS = "~/Applications/Loomhand/";
+export const SPOTLIGHT_SHORTCUT_ID = "spotlight-shortcut";
+
+export function isSpotlightLauncher(id) {
+  return id === "alfred-app" || id === "raycast";
+}
 
 /** Keep Review targets on the same explicit applications root the adapters use. */
 function applicationTarget(target, applicationsDir) {
@@ -82,7 +87,7 @@ export async function createPlan(
     throw new TypeError("selectedIds must be an array");
   }
 
-  const explicitIds = [...selectedIds];
+  const explicitIds = selectedIds.filter((id) => id !== SPOTLIGHT_SHORTCUT_ID);
   const explicit = new Set(explicitIds);
   const entryById = new Map(catalog.entries.map((entry) => [entry.id, entry]));
   const orderById = new Map(catalog.entries.map((entry) => [entry.id, entry.order]));
@@ -90,6 +95,12 @@ export async function createPlan(
   const blockers = [];
   const blockerKeys = new Set();
   const { ids: candidateIds, missing } = resolveRequiredEntries(entryById, explicitIds);
+  const spotlight = entryById.get(SPOTLIGHT_SHORTCUT_ID);
+  if (spotlight?.available && explicitIds.some((id) => isSpotlightLauncher(id) && entryById.has(id))) {
+    candidateIds.add(SPOTLIGHT_SHORTCUT_ID);
+  } else {
+    candidateIds.delete(SPOTLIGHT_SHORTCUT_ID);
+  }
   const visibleParents = displayParents(entryById);
   for (const id of explicit) {
     if (!entryById.has(id)) {
@@ -256,7 +267,11 @@ export async function createPlan(
     } else if (manualIds.has(id)) {
       action = "skip";
       reason = "manual-install";
-    } else if (blockedIds.has(id)) {
+    } else if (blockedIds.has(id) || (
+      id === SPOTLIGHT_SHORTCUT_ID && rows.some((row) =>
+        dependenciesWithin.get(id).includes(row.id) && row.decision.action === "skip"
+      )
+    )) {
       action = "skip";
       reason = "dependency-blocked";
     } else if (entry.kind === "account") {
@@ -288,6 +303,9 @@ export async function createPlan(
       } else if (inspection.configured === true) {
         action = "reuse";
         reason = "already-configured";
+      } else if (inspection.blocked === true) {
+        action = "skip";
+        reason = inspection.blockReason ?? "blocked";
       } else {
         action = "configure";
         reason = "not-configured";

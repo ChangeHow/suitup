@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useRef, useState } from "react";
-import { Box, Text, useInput, useWindowSize } from "ink";
+import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { theme } from "../shared/theme.js";
 import { SelectionApp } from "./options/selection-view.js";
 import { ReentryApp, ConfirmApp } from "./options/reentry-view.js";
@@ -174,6 +174,7 @@ export function SetupSessionApp({
   dryRun = false,
   persistSelection,
   run,
+  hasForegroundHomebrew,
   accounts,
   onInstallStart,
   signal,
@@ -182,6 +183,7 @@ export function SetupSessionApp({
   rows: rowsOverride,
 }) {
   const size = useWindowSize();
+  const { suspendTerminal } = useApp();
   const columns = columnsOverride ?? size.columns;
   const rows = Math.max(10, (rowsOverride ?? size.rows) - HEADER_ROWS);
   const [phase, setPhase] = useState("options");
@@ -191,6 +193,7 @@ export function SetupSessionApp({
   const [installSummary, setInstallSummary] = useState(null);
   const [accountsPlan, setAccountsPlan] = useState(null);
   const finished = useRef(false);
+  const applied = useRef(false);
 
   const finish = (result) => {
     if (finished.current) return;
@@ -212,6 +215,8 @@ export function SetupSessionApp({
   };
 
   const apply = async () => {
+    if (applied.current) return;
+    applied.current = true;
     setPhase("saving");
     try {
       await persistSelection({
@@ -226,14 +231,16 @@ export function SetupSessionApp({
     if (finished.current) return;
 
     onInstallStart?.();
+    const foreground = hasForegroundHomebrew?.(resolved.plan);
     setInstall(
       createInstallSession({
         plan: resolved.plan,
         run,
         signal,
+        ...(foreground && { suspendTerminal, onTasksStart: () => setPhase("installing") }),
       })
     );
-    setPhase("installing");
+    setPhase(foreground ? "starting-homebrew" : "installing");
   };
 
   useEffect(() => {
@@ -354,6 +361,12 @@ export function SetupSessionApp({
     });
   } else if (phase === "saving") {
     body = h(BusyView, { message: "Saving your choices\u2026", columns });
+  } else if (phase === "starting-homebrew") {
+    body = h(BusyView, {
+      message: "Preparing the Homebrew installer\u2026",
+      columns,
+      onCancel: install.requestCancel,
+    });
   } else if (phase === "accounts-loading") {
     body = h(BusyView, { message: "Checking optional accounts\u2026", columns });
   } else if (phase === "accounts") {

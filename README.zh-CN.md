@@ -22,6 +22,7 @@
 - Clean & Install 会备份并校验 Suitup 自有文件，重建其中已选中的自有文件，并在重建或安装失败、被中断时自动恢复
 - 个人 alias、机器覆盖、密钥和无关配置不会进入重建
 - Ghostty 配置和主题可以分别选择；选任一项时，setup 会安装或复用 Ghostty 应用。Suitup 不会覆盖已有 Ghostty 配置，也不会启动 GUI
+- 可选的 macOS 系统设置：Dock、指针大小和触控板
 - Powerlevel10k 安装成功后询问 Now/Later，不打断安装流程
 - 成功安装后的可选 `Accounts & access` 阶段：补全缺失的全局 Git 身份字段、发起官方 GitHub CLI 登录、只读统计已有的 SSH 公钥文件，并显示 Shuttle 权限的手动步骤；它不检测 macOS 权限是否已开启，没有你的明确操作也不会登录或授权
 - curl 引导使用已有的 Node.js 22+，或校验过 SHA-256 的固定版本私有 Node.js；引导过程不需要 Homebrew、fnm、Nix 或 sudo
@@ -170,12 +171,36 @@ Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上�
 - 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
 - 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
 - 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
-- 计划确认后，软件包安装器保持非交互。
+- 在 macOS 上，如果 Review 列出了全新安装 Homebrew，确认后会在前台先运行官方安装器，再执行其他任务。它可能请求管理员授权，并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
 - 已安装的软件包会被复用，不会静默升级或卸载。
 
 **Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。
 
 只有当目标文件不存在或已带有 Suitup 所有权标记时，Suitup 才会写入 Shell 启动文件。支持行级合并的启动文件和共享文件会接收新增的内置行，同时保留用户自己的行。Suitup 不拥有的文件绝不会被覆盖；setup 会报告这些文件并说明如何手动采用内置版本。生成的 Prompt、plugin-manager 和个人 `local/` 文件从不做行级合并。
+
+### macOS 系统设置
+
+**System** 分组还有三个默认不勾选的选项：**Pointer size** 将指针放大到 2.85 倍，**Trackpad tap to click** 开启轻点来点按，**Trackpad three-finger drag** 开启三指拖移。触控板选项适用于内建和蓝牙触控板。Suitup 保留原有滑动、查询和拖移设置；它们可能与三指拖移冲突。Suitup 会核对已存储的偏好；如果当前会话没有生效，请注销并重新登录。如果 macOS 阻止写入指针大小，请到 **系统设置 → 辅助功能 → 显示 → 指针大小** 手动调整。
+
+#### Dock 配置
+
+在 macOS 上选择 **System → Dock configuration**，默认不勾选。确认审阅后，Suitup 会清空 Dock 中固定的 App、文件夹和文档，开启自动隐藏，并关闭建议和最近使用的 App。Finder、废纸篓、正在运行的 App，以及 macOS 或管理策略要求的项目仍可能显示。实际的 App 和文件不会被删除，其他 Dock 设置保持原样。这只影响当前用户，无需管理员权限。
+
+需要修改时，Suitup 会先创建并校验私有 Dock 偏好备份，再写入设置；如果 Dock 正在运行，会重新加载一次。Dry-run 和 Reuse 不创建备份，也不重载 Dock。如果写入失败，Suitup 会报告恢复路径；可以重试，之前的备份会保留。
+
+要撤销本次修改，请将下面的示例路径换成对应运行的 `com.apple.dock.plist` 备份路径。导入会恢复备份时的整份 Dock 偏好，包括备份后改动的其他 Dock 设置。导入后注销并重新登录，以重新加载 Dock。
+
+```bash
+/usr/bin/defaults import com.apple.dock "/path/to/backup/com.apple.dock.plist"
+```
+
+备份位于 `~/.local/state/suitup/backups/dock-*/`；如果设置了 `XDG_STATE_HOME`，则位于 `$XDG_STATE_HOME/suitup/backups/dock-*/`。
+
+#### Alfred 或 Raycast 的聚焦搜索快捷键
+
+选择 Alfred 或 Raycast 时，Review 会列出 macOS 的「聚焦搜索」快捷键。如果 macOS 提供可写的快捷键设置，Suitup 会在所选启动器全部安装或复用后关闭它。注销并重新登录后，快捷键变更生效。
+
+如果该设置缺失、无法读取或受管理，Review 会显示 **Skipped**。要手动关闭，请前往 **系统设置 → 键盘 → 键盘快捷键 → 聚焦**。聚焦搜索本身和其他快捷键仍然可用；Suitup 不会为启动器指定快捷键。
 
 ### Clean & Install
 
@@ -224,6 +249,7 @@ Clean & Install 会：
 ~/.local/state/suitup/
   state.json                           # 最近一次接受的显式选择
   backups/<timestamp>/                 # 已校验的 Clean & Install 备份
+  backups/dock-*/com.apple.dock.plist    # 私有 Dock 偏好快照（需要修改时创建）
 
 ~/.zshrc                               # 轻量入口
 ~/.zprofile                            # 登录 Shell 环境

@@ -7,7 +7,7 @@ import { createInstallStore, summarizeInstall } from "./install.js";
  * Clean & Install restore performed inside it. Ctrl-C aborts the engine and
  * marks the run interrupted; the returned summary is the actual task state.
  */
-export function createInstallSession({ plan, run, signal }) {
+export function createInstallSession({ plan, run, signal, suspendTerminal, onTasksStart }) {
   const store = createInstallStore(plan);
   const controller = new AbortController();
   let closed = false;
@@ -42,8 +42,26 @@ export function createInstallSession({ plan, run, signal }) {
     else signal.addEventListener("abort", onExternalAbort, { once: true });
   }
 
+  const foreground = suspendTerminal && {
+    requestCancel,
+    async suspendTerminal(command) {
+      // During the handoff the console is in cooked mode, so Ctrl-C arrives as
+      // SIGINT instead of an Ink input event.
+      process.on("SIGINT", requestCancel);
+      try {
+        await suspendTerminal(command);
+      } finally {
+        process.off("SIGINT", requestCancel);
+      }
+    },
+  };
+
   Promise.resolve()
-    .then(() => run({ onEvent: (event) => store.apply(event), signal: controller.signal }))
+    .then(() => run({
+      onEvent: (event) => store.apply(event),
+      signal: controller.signal,
+      ...(foreground && { foreground, onTasksStart }),
+    }))
     .then((result) => {
       runResult = result;
       finish();

@@ -62,7 +62,7 @@ run clean_install_restore_on_failure_80x24
 run clean_install_success_rebuild_80x24   # reuses success
 run clean_install_apply_interrupt_80x24   # reuses success
 run install_interrupt_100x32              # reuses all_clear
-run parallel_logs_tab_100x32              # reuses all_clear
+run homebrew_foreground_100x32
 
 # pass 2: same flows at 100x32
 run setup_all_clear_save_80x24 100x32

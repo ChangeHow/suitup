@@ -15,11 +15,12 @@ Current catalog groups, in list order:
 | Foundations | Homebrew (installs Homebrew only) | — | — |
 | Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit and its zsh-autosuggestions and zsh-syntax-highlighting plugins | Oh My Zsh | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er | Itsycal, Postman |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er, Snipaste, Bitwarden | Itsycal, Postman |
 | Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon | Space Mono |
 | Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI | eza, htop, tree, jq |
 | Agents | — | OpenCode TUI, Codex CLI | — |
 | Integrations | VS Code command | — | — |
+| System (macOS) | — | [Dock configuration, Pointer size, Trackpad tap to click, Trackpad three-finger drag](../README.md#macos-system-settings) | — |
 
 Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
@@ -32,6 +33,11 @@ The two Zsh plugins require Zinit. Zinit and Oh My Zsh require Zsh configuration
 On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
 Choices in the last column have no verified non-Homebrew installer in this release. They stay visible, review lists them as Skipped with the reason `manual install required`, and they do not block the rest of the plan.
+
+## Snipaste and Bitwarden
+
+- [Snipaste](https://dl.snipaste.com/mac) uses the official stable Snipaste 2.x macOS download. Personal use is free; commercial use requires a license.
+- [Bitwarden](https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg) uses the official desktop DMG. Sign-in stays manual.
 
 ## Shuttle
 

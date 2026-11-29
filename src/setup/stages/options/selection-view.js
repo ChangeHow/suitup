@@ -1,6 +1,8 @@
 import { createElement as h, useEffect, useMemo, useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { resolveRequiredEntries } from "../../dependencies.js";
+import { isSpotlightLauncher, SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
+import { wrapLine } from "../../shared/text.js";
 import { theme } from "../../shared/theme.js";
 import {
   LABEL_OFFSET,
@@ -25,8 +27,13 @@ export function SelectionView({
 }) {
   const width = Math.max(24, columns);
   const status = notice || pickerStatus(tree, selectedIds, tree.entries[focusIndex]?.entry);
-  // Reserve title, subtitle, footer, padding and a line for dependency guidance.
-  const visibleLines = rows - (status ? 9 : 8);
+  const launchers = selectedIds.filter(isSpotlightLauncher)
+    .map((id) => tree.entryById.get(id)?.label).filter(Boolean);
+  const shortcutWarning = launchers.length > 0 && tree.entryById.get(SPOTLIGHT_SHORTCUT_ID)?.available
+    ? wrapLine(`${launchers.join(" + ")}: plan to disable the Spotlight Search shortcut.`, width - 4)
+    : [];
+  // Reserve title, subtitle, footer, padding and any guidance.
+  const visibleLines = rows - (status ? 9 : 8) - shortcutWarning.length;
   const { items } = visibleSelection(catalog, focusIndex, visibleLines, width, tree);
   const effective = resolveRequiredEntries(tree.entryById, selectedIds).ids;
   const checkedRows = tree.entries.filter(({ entry }) => effective.has(entry.id));
@@ -85,6 +92,9 @@ export function SelectionView({
       Box,
       { marginTop: 1, flexDirection: "column" },
       status ? h(Text, { color: theme.yellow, wrap: "truncate" }, status) : null,
+      ...shortcutWarning.map((line, index) =>
+        h(Text, { key: `spotlight-warning:${index}`, color: theme.yellow }, line)
+      ),
       h(
         Text,
         { color: count === 0 ? theme.yellow : theme.green },

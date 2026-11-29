@@ -1,6 +1,7 @@
 import { createElement as h, useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { fontRecipeLines } from "../../font-preset.js";
+import { SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
 import { theme } from "../../shared/theme.js";
 import { padTo, truncate, wrapLine, wrapList } from "../../shared/text.js";
 import {
@@ -96,7 +97,9 @@ function expandedLines(row, width, rowTitles = null) {
       text: "  Clean & Install removes these files before this row runs",
     });
   }
-  if (row.implied) lines.push({ type: "detail", text: "  included as a dependency" });
+  if (row.implied && row.id !== SPOTLIGHT_SHORTCUT_ID) {
+    lines.push({ type: "detail", text: "  included as a dependency" });
+  }
   const dependencyLine = dependencySummary(row, rowTitles);
   if (dependencyLine) {
     for (const part of wrapLine(dependencyLine, width - 2)) {
@@ -135,7 +138,7 @@ function expandedLines(row, width, rowTitles = null) {
   }
   const targets = row.decision?.targets ?? [];
   if (targets.length > 0) {
-    lines.push({ type: "section", text: "  Files" });
+    lines.push({ type: "section", text: row.id === SPOTLIGHT_SHORTCUT_ID ? "  Setting" : "  Files" });
     targets.forEach((target, index) => {
       const prefix = `${index + 1}. `;
       const parts = wrapLine(String(target), Math.max(8, width - 6 - prefix.length));
@@ -227,12 +230,19 @@ function fixedBlocks(plan, rebuild, rows, columns, dryRun) {
   const rebuildBlock = rebuildLines.length > 0 ? 1 + rebuildLines.length : 0;
   const blockerBlock =
     blockerLines.length > 0 ? 1 + 1 + shownBlockers.length + (moreBlockers > 0 ? 1 : 0) : 0;
+  const spotlight = plan.rows.find((row) => row.id === SPOTLIGHT_SHORTCUT_ID);
+  const shortcutWarning = plan.canApply && spotlight?.decision.action === "configure"
+    ? wrapLine(
+        `${dryRun ? "Preview: disable" : "Disable"} the Spotlight Search shortcut after launcher setup.`,
+        width - 4
+      )
+    : [];
   const contentHeight = Math.max(1, rows - 2);
   const viewportLines = Math.max(
     3,
-    contentHeight - 1 - rebuildBlock - 1 - blockerBlock - 2
+    contentHeight - 1 - shortcutWarning.length - rebuildBlock - 1 - blockerBlock - 2
   );
-  return { width, rebuildLines, shownBlockers, moreBlockers, viewportLines };
+  return { rebuildLines, shownBlockers, moreBlockers, shortcutWarning, viewportLines };
 }
 
 function headingColor(action) {
@@ -329,6 +339,9 @@ export function ReviewView({
       Text,
       { color: theme.muted },
       `${counts.selected} selected \u00b7 ${counts.rows} ${counts.rows === 1 ? "task" : "tasks"}`
+    ),
+    ...fixed.shortcutWarning.map((line, index) =>
+      h(Text, { key: `spotlight-warning:${index}`, color: theme.yellow }, line)
     ),
     fixed.rebuildLines.length > 0
       ? h(

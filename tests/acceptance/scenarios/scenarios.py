@@ -403,54 +403,38 @@ SCENARIOS = [
         ],
     },
     {
-        "name": "parallel_logs_tab_100x32",
-        "purpose": "two REAL delayed tasks in different lanes (homebrew + local-bin) log distinct "
-                   "staged lines while the zsh primary completes; Tab/Shift+Tab switch between "
-                   "their log panes; <=5 static task rows",
+        "name": "homebrew_foreground_100x32",
+        "purpose": "approved Homebrew uses the terminal before any other installation work",
         "size": "100x32",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
-        "reuse": "setup_all_clear_save",
-        # brew and fnm doubles hidden from PATH so both installers really run,
-        # served offline by the fixture scripts (staged echoes + controlled delay)
-        "omit_doubles": ["brew", "fnm"],
+        "pre": [
+            {"op": "write_file", "path": "$HOME/.local/state/suitup/state.json",
+             "mode": "w", "bytes": '{"selectedIds":["homebrew","zsh-config"]}\n'},
+        ],
+        # Hide the preinstalled double so the offline installer fixture runs.
+        "omit_doubles": ["brew"],
         "env": {
             "HOMEBREW_PREFIX": "$HOME/.suitup-double/homebrew",
-            "SUITUP_BREW_DELAY": "6",
-            "SUITUP_FNM_DELAY": "9",
+            "NONINTERACTIVE": "1",
+            "SUITUP_BREW_REQUIRE_FOREGROUND": "1",
+            "SUITUP_BREW_DELAY": "1",
         },
-        "steps": _RESELECT + _select([("homebrew", 1), ("zsh-config", 2), ("fnm-node", 3)]) + [
+        "steps": [
+            {"op": "expect", "pattern": r"2 selected", "timeout": 20},
             {"op": "send", "keys": "enter"},
-            {"op": "expect", "pattern": r"3 tasks", "timeout": 20},
+            {"op": "expect", "pattern": r"May ask for macOS administrator", "timeout": 20},
+            {"op": "assert_file", "path": "$HOME/.suitup-double/homebrew/bin/brew", "exists": False},
             {"op": "send", "keys": "enter"},
-            {"op": "mark"},  # install view from here; titles must render fresh
-            {"op": "expect", "pattern": r"tab / shift\+tab log", "timeout": 40},
-            # three task rows rendered, static cap respected (since-mark:
-            # selection-screen labels no longer satisfy these)
-            {"op": "expect", "pattern": r"Homebrew", "timeout": 15},
-            {"op": "expect", "pattern": r"fnm and Node\.js", "timeout": 15},
-            {"op": "expect", "pattern": r"Zsh configuration", "timeout": 15},
-            # first real log lines of the two staged fixtures
-            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): installer started", "timeout": 25},
-            # Tab: fresh frame must show a task log pane (since-mark binds it)
-            {"op": "mark"},
-            {"op": "send", "keys": "tab"},
-            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): (installer started|downloading stage|writing binaries)", "timeout": 25},
-            # Shift+Tab: switch back, again freshly rendered
-            {"op": "mark"},
-            {"op": "send", "keys": "shift-tab"},
-            {"op": "expect", "pattern": r"(brew-fixture|fnm-fixture): (installer started|downloading stage|writing binaries)", "timeout": 25},
-            # primary task completes despite the pane switching
+            {"op": "expect", "pattern": r"brew-fixture: simulated authorization; press Return", "timeout": 25},
+            {"op": "assert_file", "path": "$HOME/.zshrc", "exists": False},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"brew-fixture: install complete", "timeout": 25},
             {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 90},
-            {"op": "expect", "pattern": r"Tasks: 3 succeeded, 0 skipped, 0 failed\.", "timeout": 10},
+            {"op": "expect", "pattern": r"Tasks: 2 succeeded, 0 skipped, 0 failed\.", "timeout": 10},
             {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
             {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
-            # both fixtures finished: completion is proven on the filesystem
-            # (log-pane echoes are repaint-dependent, so they are evidence in
-            # the .cast, not reliable assertion surface)
             {"op": "assert_file", "path": "$HOME/.suitup-double/homebrew/bin/brew", "exists": True},
-            {"op": "assert_file", "path": "$HOME/.local/share/fnm/fnm", "exists": True},
-            {"op": "assert_file", "path": "$HOME/.local/share/fnm/aliases/default/bin/node", "exists": True},
         ],
     },
     {

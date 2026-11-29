@@ -99,6 +99,44 @@ describe("setup engine inspection", () => {
 });
 
 describe("setup engine execution", () => {
+  test("keeps the early Homebrew failure in the reviewed plan and continues independent tasks", async () => {
+    const calls = [];
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => {
+      calls.push("homebrew");
+      return new Response("offline fixture", { status: 503 });
+    });
+    try {
+      const engine = createEngine({
+        context: makeContext({ env: { PATH: "", HOMEBREW_PREFIX: "/dev/null" } }),
+        adapters: {
+          independent: { apply: async () => calls.push("independent") },
+          dependent: { apply: async () => calls.push("dependent") },
+        },
+      });
+      const plan = makePlan([
+        makeRow("independent"),
+        makeRow("homebrew"),
+        makeRow("dependent", { dependencies: ["homebrew"] }),
+      ]);
+      const foreground = { suspendTerminal: vi.fn(), requestCancel: vi.fn() };
+      const result = await engine.run(plan, {
+        foreground,
+        beforeTasks: async () => calls.push("prepare"),
+      });
+
+      expect(calls).toEqual(["homebrew", "prepare", "independent"]);
+      expect(foreground.suspendTerminal).not.toHaveBeenCalled();
+      expect(result.rows).toMatchObject([
+        { id: "independent", status: "succeeded" },
+        { id: "homebrew", status: "failed", error: expect.stringContaining("503") },
+        { id: "dependent", status: "skipped", reason: "dependency-failed" },
+      ]);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+  });
+
   test("rejects a blocked plan before emitting events or calling adapters", async () => {
     const apply = vi.fn();
     const events = [];

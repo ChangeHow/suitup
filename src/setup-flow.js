@@ -284,7 +284,7 @@ export async function runSetupFlow({
       ? { files: rebuildable.map((file) => file.target), backupDirectory }
       : false;
 
-  const run = async ({ onEvent, signal: runSignal } = {}) => {
+  const run = async ({ onEvent, signal: runSignal, foreground, onTasksStart } = {}) => {
     const engineOptions = { onEvent, signal: runSignal ?? signal, concurrency: 2 };
     let backup = null;
 
@@ -298,7 +298,8 @@ export async function runSetupFlow({
       }
     };
 
-    try {
+    const prepare = async () => {
+      onTasksStart?.();
       if (rebuild) {
         backup = await backupRebuild({
           files: rebuildFiles,
@@ -308,12 +309,21 @@ export async function runSetupFlow({
         rebuildOutcome = { backedUp: true, restored: false, directory: backup.directory };
         await removeRebuildTargets(rebuildFiles);
       }
+    };
+
+    try {
+      if (foreground) {
+        engineOptions.foreground = foreground;
+        engineOptions.beforeTasks = prepare;
+      } else {
+        await prepare();
+      }
 
       const summary = await engine.run(plan, engineOptions);
 
       // An interrupted run ends with skipped rows only, but its rebuilt files
       // must not stay: the user asked for the original ones.
-      if (rebuild && (engineOptions.signal?.aborted || !isSuccessfulSummary(summary))) {
+      if (backup && (engineOptions.signal?.aborted || !isSuccessfulSummary(summary))) {
         await restore();
         return { ...summary, restored: rebuildOutcome.restored };
       }
@@ -361,6 +371,7 @@ export async function runSetupFlow({
         await writeState(persisted, context);
       },
       run,
+      hasForegroundHomebrew: engine.hasForegroundHomebrew,
       accounts: accountsOverride ?? createAccountsService({ context }),
     }),
   });

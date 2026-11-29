@@ -1,11 +1,15 @@
 #!/bin/bash
 # Offline double fetched in place of the real Homebrew installer.
-# Staged, timestamped echo lines become real task log lines in the install
-# view, so Tab/Shift+Tab pane switching is provable textually. Creates a
-# working `brew` double under $HOMEBREW_PREFIX (never /opt/homebrew).
+# Creates a working `brew` double under $HOMEBREW_PREFIX (never /opt/homebrew).
 set -eu
 delay="${SUITUP_BREW_DELAY:-6}"
 prefix="${HOMEBREW_PREFIX:-$HOME/.suitup-double/homebrew}"
+if [[ "${SUITUP_BREW_REQUIRE_FOREGROUND:-0}" = 1 ]]; then
+  [[ -t 0 && -t 1 && -t 2 && -z "${NONINTERACTIVE-}${CI-}" ]] || exit 23
+  printf '%s\n' "brew-fixture: simulated authorization; press Return"
+  IFS= read -r approval
+  [[ -z "$approval" ]] || exit 24
+fi
 echo "brew-fixture: installer started (stage 1/3)"
 sleep "$delay"
 echo "brew-fixture: downloading stage (stage 2/3)"
