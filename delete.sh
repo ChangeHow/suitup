@@ -15,9 +15,9 @@ error() { printf 'suitup delete: %s\n' "$*" >&2; }
 exists() { [[ -e "$1" || -L "$1" ]]; }
 
 usage() {
-  printf '%s\n' 'Usage: bash delete.sh [suitup] [--apply] [--homebrew]' \
-    '       bash delete.sh homebrew [--apply]' \
-    'Default: read-only preview. --apply requires confirmation on a controlling terminal.'
+  printf '%s\n' 'Usage: bash delete.sh [--dry-run]' \
+    'With --dry-run: read-only preview of Suitup cleanup and Homebrew.' \
+    'Without options: review the full cleanup and confirm on a controlling terminal.'
 }
 
 home_path_is_safe() {
@@ -128,7 +128,7 @@ open_confirmation_terminal() {
     return 2
   fi
   if ! { exec 3<>/dev/tty; } 2>/dev/null || [[ ! -t 3 ]]; then
-    error "--apply requires a controlling terminal. Nothing was removed."
+    error "Cleanup requires a controlling terminal. Nothing was removed."
     return 2
   fi
 }
@@ -754,19 +754,23 @@ post_check() {
 }
 
 inspect_homebrew() {
-  local machine selected=0
+  local machine shared=no selected=0
   stage "Inspect Homebrew"
   machine="$(/usr/bin/uname -m)"
   printf '  Architecture: %s\n  Inspecting %s and %s (shared).\n' "$machine" "$prefix" "$shared_prefix"
-  if verify_prefix; then
-    printf '  Found Homebrew launcher and repository inside %s.\n' "$prefix"
-    selected=1
-  fi
   if shared_homebrew_markers; then
     error "Refusing removal: $shared_prefix is shared and the official uninstaller scans it for broken symlinks."
-    selected=0
+    shared=yes
   else
     printf '  No Homebrew markers found at %s.\n' "$shared_prefix"
+  fi
+  if [[ "$shared" == no ]] && ! exists "$prefix"; then
+    printf '%s\n' '  No Homebrew installation found; skipping Homebrew.'
+    return 0
+  fi
+  if verify_prefix; then
+    printf '  Found Homebrew launcher and repository inside %s.\n' "$prefix"
+    [[ "$shared" == yes ]] || selected=1
   fi
   if [[ "$machine" != arm64 ]]; then
     error "Removal is limited to the standard Apple Silicon installation from a native arm64 terminal."
@@ -782,6 +786,7 @@ inspect_homebrew() {
   fi
   printf '  Selected prefix: %s\n' "$prefix"
   report_scope
+  brew_ready=yes
 }
 
 run_homebrew() {
@@ -829,22 +834,35 @@ run_homebrew() {
 }
 
 main() {
-  local mode=preview scope=suitup brew=no brew_status=0 apply_status=0 review=no
+  local mode=apply apply=no dry_run=no legacy=no scope=full
+  local brew_ready=no brew_status=0 apply_status=0 review=no
   local user_home state_home data_home fnm_home bun_home pnpm_home state_file saved_ids valid_state
   local -a review_paths=() review_types=() review_stamps=() review_certainty=()
   case "${1:-}" in
     help|-h|--help) usage; return 0 ;;
-    suitup) shift ;;
-    homebrew) scope=homebrew; brew=yes; shift ;;
+    suitup) legacy=yes; scope=suitup; shift ;;
+    homebrew) legacy=yes; scope=homebrew; shift ;;
   esac
   while (( $# )); do
     case "$1" in
-      --apply) mode=apply ;;
-      --homebrew) brew=yes ;;
+      --apply) apply=yes ;;
+      --dry-run) dry_run=yes ;;
+      --homebrew)
+        legacy=yes
+        if [[ "$scope" == suitup ]]; then scope=full; fi
+        ;;
       *) usage >&2; return 2 ;;
     esac
     shift
   done
+  if [[ "$apply" == yes && "$dry_run" == yes ]]; then
+    usage >&2
+    return 2
+  fi
+  # Preserve the read-only default of explicit commands published before full cleanup.
+  if [[ "$dry_run" == yes || ( "$legacy" == yes && "$apply" == no ) ]]; then
+    mode=preview
+  fi
   if [[ "$(/usr/bin/uname -s)" != Darwin ]]; then
     error "This helper supports macOS only."
     return 2
@@ -859,7 +877,7 @@ main() {
   umask 077
   shopt -s nullglob
   stage "Suitup cleanup (mode: $mode, scope: $scope)"
-  if [[ "$scope" == suitup ]]; then
+  if [[ "$scope" != homebrew ]]; then
     state_home="${XDG_STATE_HOME:-$user_home/.local/state}"
     data_home="${XDG_DATA_HOME:-$user_home/.local/share}"
     fnm_home="${FNM_DIR:-${data_home%/}/fnm}"
@@ -886,24 +904,23 @@ main() {
     fi
     printf '\n  %s identified paths. [review] items need separate consent because Suitup could have reused them.\n' "${#review_paths[@]}"
   fi
-  if [[ "$brew" == yes ]]; then
+  if [[ "$scope" != suitup ]]; then
     inspect_homebrew || brew_status=$?
-  else
-    printf '%s\n' '  Homebrew is separate; add --homebrew to include its own review and confirmation.'
   fi
   if [[ "$mode" == preview ]]; then
     stage "Preview complete: no writes; no uninstaller or sudo was run."
     return "$brew_status"
   fi
-  if (( ${#review_paths[@]} == 0 )) && { [[ "$brew" == no ]] || (( brew_status != 0 )); }; then
+  open_confirmation_terminal || return $?
+  if (( ${#review_paths[@]} == 0 )) && [[ "$brew_ready" == no ]]; then
+    exec 3>&-
     stage "No reviewed paths to move."
     return "$brew_status"
   fi
-  open_confirmation_terminal || return $?
-  if [[ "$scope" == suitup && "${#review_paths[@]}" != 0 ]]; then
+  if (( ${#review_paths[@]} != 0 )); then
     if ! confirm 'CLEAN SUITUP' 'Shut down the listed apps and other Suitup setup sessions first. Reviewed files are moved to a recovery directory.'; then
       printf '%s\n' 'Cancelled. Nothing was moved or uninstalled.'
-      return 0
+      return "$brew_status"
     fi
     if [[ " ${review_certainty[*]} " == *' review '* ]]; then
       if confirm 'MOVE MATCHING SOFTWARE' 'Also move the [review] paths? These matching apps, fonts, tools and settings may predate Suitup.'; then
@@ -916,7 +933,7 @@ main() {
     fi
     apply_reviewed_paths "$review" || apply_status=$?
   fi
-  if [[ "$brew" == yes && "$brew_status" == 0 ]]; then
+  if [[ "$brew_ready" == yes ]]; then
     run_homebrew || brew_status=$?
   fi
   exec 3>&-

@@ -56,17 +56,23 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 
 ### 重装前清理
 
-先在 macOS 上预览哪些文件和软件可以移出原位置：
+先预览 macOS 上的完整清理范围：Suitup 文件、匹配的应用、字体、工具和设置，以及 Homebrew。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/delete.sh | bash -s -- suitup --homebrew
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/delete.sh | bash -s -- --dry-run
 ```
 
-预览不写入文件，也不调用卸载器或 `sudo`。要按列表清理，在终端中加上 `--apply` 再运行。输入 `CLEAN SUITUP` 会把确认归属的 Suitup 文件移到私有恢复目录，并打印恢复清单位置。另输入 `MOVE MATCHING SOFTWARE`，也会移走识别到的应用、字体、工具与设置；这些项目可能早于 Suitup 安装。个人文件、编辑过的文件、应用数据、凭据及已有的设置备份会保留。部分 macOS 设置缺少修改前的记录，无法自动恢复。
+预览不写入文件，不访问 Homebrew 的服务器，也不调用卸载器或 `sudo`。在终端中运行完整清理，查看清单后逐步确认：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/delete.sh | bash
+```
+
+输入 `CLEAN SUITUP` 会把确认归属的 Suitup 文件移到私有恢复目录，并打印恢复清单位置。另输入 `MOVE MATCHING SOFTWARE`，也会移走识别到的应用、字体、工具与设置；这些项目可能早于 Suitup 安装。个人文件、编辑过的文件、应用数据、凭据及已有的设置备份会保留。部分 macOS 设置缺少修改前的记录，无法自动恢复。
 
 要找回已移走的项目，可在恢复清单中查看原路径。
 
-省略 `--homebrew` 会保留 Homebrew；只处理 Homebrew 可使用 `homebrew [--apply]`。脚本仅支持验证通过的 Apple Silicon 标准路径（`/opt/homebrew`）。先输入 `DELETE HOMEBREW`，再回答官方卸载器自己的确认提示。此操作会卸载该路径下全部 Homebrew 软件包，包括原有的包，且无恢复副本。Homebrew 缓存、日志及 Apple Command Line Tools 会保留。
+未发现 Homebrew 时会跳过这一步。脚本仅支持验证通过的 Apple Silicon 标准路径（`/opt/homebrew`），无法验证的安装和共享目录中的安装会保留。先输入 `DELETE HOMEBREW`，再回答官方卸载器自己的确认提示。此操作会卸载该路径下全部 Homebrew 软件包，包括原有的包，且无恢复副本。Homebrew 缓存、日志及 Apple Command Line Tools 会保留。
 
 ### 本地 clone 运行
 
