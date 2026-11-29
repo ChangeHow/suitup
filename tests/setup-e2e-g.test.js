@@ -2,6 +2,7 @@ import { PassThrough } from "node:stream";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { fetchExtension } from "../src/setup/extension.js";
@@ -100,7 +101,7 @@ describe("public setup flow integration", () => {
     await expect(readFile(join(context.home, ".zshrc"), "utf8")).rejects.toThrow();
     await expect(readFile(join(context.home, ".config", "ghostty", "config"), "utf8")).rejects.toThrow();
     expect(text()).toContain("Suitup: setup complete.");
-    expect(text()).toContain("Tasks: 2 succeeded, 0 skipped, 0 failed.");
+    expect(stripVTControlCharacters(text())).toContain("Tasks: 2 succeeded, 0 skipped, 0 failed.");
   }, 15_000);
 
   test.each([false, true])("dry-run previews a fresh Ghostty dependency without writing (extension: %s)", async (useExtension) => {

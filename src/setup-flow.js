@@ -11,7 +11,7 @@ import {
   restoreRebuild,
   selectRebuildFiles,
 } from "./setup/rebuild-files.js";
-import { fontPresetLine } from "./setup/font-preset.js";
+import { fontPresetLine, fontRecipeLines } from "./setup/font-preset.js";
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
@@ -97,98 +97,122 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   const skipped = outcomes.filter((row) => row.status === "skipped");
   const manual = plan.rows.filter((row) => row.decision.reason === "manual-install");
 
-  const lines = [`Tasks: ${succeeded} succeeded, ${skipped.length} skipped, ${failed.length} failed.`];
-  const width = Math.max(24, Math.min(stdout.columns ?? 80, 100));
-  const addDetail = (message, indent) => {
-    for (const line of taskDiagnosticLines(message, width - indent.length)) lines.push(`${indent}${line}`);
-  };
+  const part = (text, tone, keepTogether = false) => ({ text, tone, keepTogether });
+  const line = (text, tone, indent = 0) => ({ parts: [part(text, tone)], indent });
+  const note = (label, text, tone) => ({
+    parts: [part(label, tone), part(` ${text}`, "focusMuted")],
+    hanging: 2,
+  });
+  const diagnostic = (message, tone, indent) => line(taskDiagnosticLines(message, 600, 1)[0] ?? "", tone, indent);
+  const counts = { parts: [
+    part("Tasks: "),
+    part(`${succeeded} succeeded`, "green", true),
+    part(", "),
+    part(`${skipped.length} skipped`, skipped.length ? "yellow" : "focusMuted", true),
+    part(", "),
+    part(`${failed.length} failed`, failed.length ? "red" : "focusMuted", true),
+    part("."),
+  ] };
+  const sections = [[counts]];
 
   if (failed.length > 0) {
-    lines.push("Installation errors:");
+    const errors = [line("Installation errors:", "red")];
     for (const row of failed) {
-      addDetail(`failed: ${row.title}`, "  ");
-      addDetail(row.error || "No error details were reported.", "    ");
+      errors.push(
+        diagnostic(`failed: ${row.title}`, "red", 2),
+        diagnostic(row.error || "No error details were reported.", "focusMuted", 4),
+      );
     }
+    sections.push(errors);
   }
   if (summary?.error) {
-    lines.push("Setup error:");
-    addDetail(summary.error, "  ");
+    sections.push([line("Setup error:", "red"), diagnostic(summary.error, "focusMuted", 2)]);
   }
   const blocked = skipped.filter((row) => row.reason === "dependency-failed" || row.reason === "dependency-skipped");
   if (blocked.length > 0) {
-    lines.push("Skipped dependencies:");
-    for (const row of blocked) addDetail(`${row.title}: ${taskSkipExplanation(row, outcomes)}`, "  ");
+    sections.push([
+      line("Skipped dependencies:", "yellow"),
+      ...blocked.map((row) => diagnostic(`${row.title}: ${taskSkipExplanation(row, outcomes)}`, "focusMuted", 2)),
+    ]);
   }
   if (manual.length > 0) {
-    lines.push(
-      `Manual install required: ${manual.map((row) => row.title).join(", ")}. ` +
-        "Suitup did not install these."
-    );
+    sections.push([note(
+      "Manual install required:",
+      `${manual.map((row) => row.title).join(", ")}. Suitup did not install these.`,
+      "yellow",
+    )]);
   }
 
+  const changes = [];
   for (const outcome of outcomes) {
     if (outcome.status !== "succeeded") continue;
     const row = plan.rows.find((candidate) => candidate.id === outcome.id);
     if (!row?.selected) continue;
     if (row.id === "ghostty-config" && Array.isArray(row.focus) && row.focus.length > 0) {
-      lines.push(`Ghostty configuration: ${row.focus.join("; ")}`);
+      changes.push(note("Ghostty configuration:", row.focus.join("; "), "focusMuted"));
     }
     const recipe = row.decision.action !== "skip" ? fontPresetLine(row) : null;
-    if (recipe) lines.push(recipe);
+    if (recipe) {
+      const [command] = fontRecipeLines(row);
+      const commandStart = recipe.indexOf(command);
+      changes.push({
+        parts: [
+          part(recipe.slice(0, commandStart), "focusMuted"),
+          part(command, "focusMuted", true),
+          part(recipe.slice(commandStart + command.length), "focusMuted"),
+        ],
+        hanging: 2,
+      });
+    }
   }
+  sections.push(changes);
 
   if (rebuild && rebuildOutcome?.restored) {
-    lines.push(`Clean & Install failed; restored the backup from ${rebuildOutcome.directory}.`);
+    sections.push([note("Clean & Install failed;", `restored the backup from ${rebuildOutcome.directory}.`, "yellow")]);
   } else if (rebuild && rebuildOutcome?.backedUp) {
     if (rebuildOutcome.restoreError) {
-      lines.push(
-        "Clean & Install could not restore the backup. " +
-          `The original managed files are still in ${rebuildOutcome.directory}.`
-      );
-      addDetail(rebuildOutcome.restoreError, "  ");
+      sections.push([
+        note("Clean & Install could not restore the backup.", `The original managed files are still in ${rebuildOutcome.directory}.`, "red"),
+        diagnostic(rebuildOutcome.restoreError, "focusMuted", 2),
+      ]);
     } else {
-      lines.push(`Clean & Install backup: ${rebuildOutcome.directory}.`);
+      sections.push([note("Clean & Install backup:", `${rebuildOutcome.directory}.`, "focusMuted")]);
     }
   }
 
   if (reason === "install") {
-    lines.push("Partial installs from completed tasks remain in place.");
+    sections.push([line("Partial installs from completed tasks remain in place.", "focusMuted")]);
   }
 
-  if (accounts) lines.push(accountsOutcomeLine(accounts));
-
-  if (status !== "cancelled") {
-    const { printCompletion } = await import("./setup/shared/completion.js");
-    printCompletion(stdout, env, lines, { failed: status === "failed" });
-    return;
+  if (accounts) {
+    const { text, warning } = accountsOutcomeNote(accounts);
+    sections.push([note("Accounts & access:", text, warning ? "yellow" : "focusMuted")]);
   }
-
-  stdout.write(`${["Suitup: interrupted. Remaining tasks were not run.", ...lines].join("\n")}\n`);
+  const { printCompletion } = await import("./setup/shared/completion.js");
+  printCompletion(stdout, env, sections, { status });
 }
 
 /** Optional follow-ups never change the installation status or exit code. */
-function accountsOutcomeLine(outcome) {
+function accountsOutcomeNote(outcome) {
   if (outcome.status === "unavailable") {
-    return "Accounts & access: unavailable; install result unchanged.";
+    return { text: "unavailable; install result unchanged.", warning: true };
   }
 
   const items = Array.isArray(outcome.items) ? outcome.items : [];
-  const notes = items
-    .filter(
-      (item) => item.kind === "extension" || (
-        outcome.status !== "cancelled" &&
-        (item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle")
-      )
-    )
-    .map((item) => {
-      if (item.kind === "shuttle") return "Shuttle permissions manual follow-up";
-      if (item.status === "done") return `${item.title} script exited 0`;
-      return `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`;
-    });
-  if (outcome.status === "cancelled" && notes.length === 0) return "Accounts & access: skipped.";
-  return notes.length > 0
-    ? `Accounts & access: ${notes.join("; ")}.`
-    : "Accounts & access: complete.";
+  const reported = items.filter((item) => item.kind === "extension" || (
+    outcome.status !== "cancelled" &&
+    (item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle")
+  ));
+  const notes = reported.map((item) => {
+    if (item.kind === "shuttle") return "Shuttle permissions manual follow-up";
+    if (item.status === "done") return `${item.title} script exited 0`;
+    return `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`;
+  });
+  if (outcome.status === "cancelled" && notes.length === 0) return { text: "skipped.", warning: true };
+  return {
+    text: notes.length ? `${notes.join("; ")}.` : "complete.",
+    warning: outcome.status === "cancelled" || reported.some((item) => item.kind === "shuttle" || item.status !== "done"),
+  };
 }
 
 async function askForP10k({
