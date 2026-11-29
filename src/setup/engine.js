@@ -3,7 +3,7 @@ import { createSoftwareAdapters } from "../steps/software/index.js";
 import { createLogEvent, createStatusEvent } from "./events.js";
 import { deepFreeze } from "./immutable.js";
 
-const ACTIONS = new Set(["install", "configure", "reuse", "skip"]);
+const ACTIONS = new Set(["install", "configure", "reuse", "skip", "account"]);
 
 function normalizeContext(context = {}) {
   return Object.freeze({
@@ -28,6 +28,9 @@ function sanitizeInspection(inspection) {
   if (typeof result.preview === "string") next.preview = sanitizeText(result.preview);
   if (Array.isArray(result.targets)) {
     next.targets = result.targets.filter((target) => typeof target === "string");
+  }
+  if (Array.isArray(result.existingTargets)) {
+    next.existingTargets = result.existingTargets.filter((target) => typeof target === "string");
   }
   return next;
 }
@@ -279,6 +282,11 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
 
               if (row.decision.action === "skip") {
                 markSkipped(row.id, row.decision.reason ?? "skipped");
+                progressed = true;
+                continue;
+              }
+              if (row.decision.action === "account") {
+                markSkipped(row.id, row.decision.reason);
                 progressed = true;
                 continue;
               }

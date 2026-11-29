@@ -256,6 +256,7 @@ export async function createPlan(
     const selected = explicit.has(id);
     let action = "reuse";
     let reason = "already-configured";
+    let inspection;
 
     if (entry.available === false) {
       action = "skip";
@@ -275,12 +276,15 @@ export async function createPlan(
     } else if (blockedIds.has(id)) {
       action = "skip";
       reason = "dependency-blocked";
+    } else if (entry.kind === "account") {
+      action = "account";
+      reason = "accounts-only";
     } else if (removed && isRebuilt(entry, removed, rebuild.home)) {
       // The file is gone before this row runs, so the current state is irrelevant.
       action = entry.kind === "software" ? "install" : "configure";
       reason = "rebuild";
     } else {
-      const inspection = (await inspect(entry, { catalog, selected })) ?? {};
+      inspection = (await inspect(entry, { catalog, selected })) ?? {};
       if (entry.kind === "software") {
         if (inspection.installed === true) {
           action = "reuse";
@@ -301,7 +305,7 @@ export async function createPlan(
       }
     }
 
-    rows.push({
+    const row = {
       id,
       title: entry.label,
       group: entry.group,
@@ -315,7 +319,18 @@ export async function createPlan(
         reason,
         targets: entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },
-    });
+    };
+    if (entry.extension) {
+      const existing = new Set(inspection?.existingTargets ?? []);
+      row.extension = {
+        ...entry.extension,
+        files: entry.resources.map((file) => ({
+          ...file,
+          operation: existing.has(file.target) ? "keep" : "create",
+        })),
+      };
+    }
+    rows.push(row);
   }
 
   return deepFreeze({

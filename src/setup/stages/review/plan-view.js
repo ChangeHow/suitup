@@ -25,6 +25,7 @@ export const REVIEW_GROUPS = Object.freeze([
   { action: "configure", label: "Configuration" },
   { action: "install", label: "Install" },
   { action: "reuse", label: "Reuse" },
+  { action: "account", label: "Optional account actions" },
   { action: "skip", label: "Skipped" },
 ]);
 
@@ -76,6 +77,18 @@ export function skipReasonLabel(row) {
 /** Lines of a focused row's reason/dependency/file detail, ready for display. */
 export function rowDetail(row, width = 76) {
   const lines = [];
+  if (row.extension) {
+    const { source, account, files } = row.extension;
+    lines.push(`Extension: ${source.namespace} from ${source.host}`);
+    if (files.length) {
+      const keep = files.filter((file) => file.operation === "keep").length;
+      lines.push(`Files: ${files.length - keep} to create, ${keep} existing to keep`);
+    }
+    if (account) {
+      lines.push(`Accounts only (explicit): requires ${account.requires.join(", ") || "no extra executables"}`);
+    }
+    return lines.map((line) => (line.length > width ? `${line.slice(0, width - 1)}\u2026` : line));
+  }
   if (row.decision?.action === "skip" && row.decision.reason) {
     lines.push(SKIP_REASON_DETAILS[row.decision.reason] ?? row.decision.reason);
   }
@@ -100,8 +113,41 @@ export function rowDetail(row, width = 76) {
   return lines.map((line) => (line.length > width ? `${line.slice(0, width - 1)}\u2026` : line));
 }
 
+function contentLines(content, width) {
+  return content.split("\n").flatMap((line) => {
+    const letters = Array.from(line.replaceAll("\t", "    "));
+    const lines = [];
+    for (let offset = 0; offset < letters.length; offset += width) {
+      lines.push(letters.slice(offset, offset + width).join(""));
+    }
+    // Ink needs a space to reserve a row for a blank line.
+    return lines.length ? lines : [" "];
+  });
+}
+
 /** Full, wrapped target paths for the focused row's detail view. */
 export function targetLines(row, width = 76) {
+  if (row.extension) {
+    const { source, account, files } = row.extension;
+    const lines = [
+      ...wrapLine(`Extension: ${source.namespace} from ${source.host}`, width),
+      ...wrapLine(`SHA-256: ${source.sha256}`, width),
+    ];
+    for (const file of files) {
+      lines.push(...wrapLine(`${file.operation === "create" ? "Create" : "Keep existing"}: ${file.target}`, width));
+      if (file.operation === "create") {
+        for (const line of contentLines(file.content, width)) lines.push(line);
+      }
+    }
+    if (account) {
+      lines.push(
+        ...wrapLine(`Requires: ${account.requires.join(", ") || "no extra executables"}`, width),
+        ...wrapLine("Runs as you only if started in Accounts & access.", width)
+      );
+      for (const line of contentLines(account.script, width)) lines.push(line);
+    }
+    return lines;
+  }
   const targets = row.decision?.targets ?? [];
   return targets.flatMap((target, index) => {
     const prefix = `${index + 1}. `;
@@ -109,6 +155,10 @@ export function targetLines(row, width = 76) {
       lineIndex === 0 ? `${prefix}${line}` : `${" ".repeat(prefix.length)}${line}`
     );
   });
+}
+
+export function hasRowDetails(row) {
+  return Boolean(row?.extension) || (row?.decision.targets?.length ?? 0) > 0;
 }
 
 export const DETAIL_PAGE_SIZE = 4;

@@ -53,6 +53,7 @@ export async function runSetupSession({
   previous = null,
   hasManagedFiles = false,
   resolvePlan,
+  dryRun = false,
   persistSelection,
   run,
   accounts,
@@ -67,10 +68,10 @@ export async function runSetupSession({
   if (typeof resolvePlan !== "function") {
     throw new TypeError("runSetupSession requires a resolvePlan function");
   }
-  if (typeof persistSelection !== "function") {
+  if (!dryRun && typeof persistSelection !== "function") {
     throw new TypeError("runSetupSession requires a persistSelection function");
   }
-  if (typeof run !== "function") {
+  if (!dryRun && typeof run !== "function") {
     throw new TypeError("runSetupSession requires a run function");
   }
 
@@ -81,6 +82,7 @@ export async function runSetupSession({
       previous,
       hasManagedFiles,
       resolvePlan,
+      dryRun,
       persistSelection,
       run,
       accounts,

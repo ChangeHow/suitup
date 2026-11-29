@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkNodeVersion } from "./utils/node-version.js";
-import { getHelpText, resolveCommand } from "./cli-config.js";
+import { getHelpText, parseSetupOptions, resolveCommand } from "./cli-config.js";
 import { runSetupFlow } from "./setup-flow.js";
 import { runGhosttyTheme } from "./setup/theme-command.js";
 
@@ -103,8 +103,11 @@ export async function main(argv = process.argv, io = {}) {
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   const command = resolveCommand(argv[2]);
+  const args = argv.slice(3);
 
-  if (command === "help") {
+  if (command === "help" || (
+    command === "setup" && args.length === 1 && ["--help", "-h"].includes(args[0])
+  )) {
     stdout.write(`${getHelpText()}\n`);
     return 0;
   }
@@ -112,6 +115,15 @@ export async function main(argv = process.argv, io = {}) {
   if (command !== "setup" && command !== "ghostty-theme") {
     stderr.write(`suitup: unknown command: ${argv[2] ?? ""}\n`);
     stderr.write("Run `suitup --help` to see the available commands.\n");
+    return 2;
+  }
+
+  let options;
+  try {
+    if (command === "setup") options = parseSetupOptions(args);
+    else if (args.length > 0) throw new Error("ghostty-theme does not take options.");
+  } catch (error) {
+    stderr.write(`suitup: ${error.message}\n`);
     return 2;
   }
 
@@ -132,12 +144,19 @@ export async function main(argv = process.argv, io = {}) {
       return 0;
     }
 
+    let extension = null;
+    if (options.extensionUrl) {
+      const { fetchExtension } = await import("./setup/extension.js");
+      extension = await fetchExtension(options.extensionUrl, io.signal);
+    }
     const { createSetupRuntime } = await import("./setup/runtime.js");
-    const runtime = createSetupRuntime({ context });
+    const runtime = createSetupRuntime({ context, extension });
     const result = await runSetupFlow({
       context,
       engine: runtime.engine,
       ui: withInstallLifecycle(runtime.ui, io),
+      catalog: runtime.catalog,
+      dryRun: options.dryRun,
       managedZshFiles: runtime.managedZshFiles,
       p10kConfigureResource: runtime.p10kConfigureResource,
       runP10kWizard: runtime.runP10kWizard,

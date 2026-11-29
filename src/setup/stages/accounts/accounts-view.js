@@ -4,6 +4,7 @@ import { theme } from "../../shared/theme.js";
 import { padTo, wrapLine } from "../../shared/text.js";
 
 function statusLabel(item) {
+  if (item.kind === "extension" && item.status === "done") return "exited 0";
   if (item.status === "done") return "done";
   if (item.status === "needs-attention") return "needs attention";
   if (item.status === "skipped") return "skipped";
@@ -48,9 +49,12 @@ export function AccountsView({
   const canAct =
     Boolean(focused) &&
     focused.status !== "done" &&
-    (focused.kind === "git" || focused.kind === "gh");
+    ["git", "gh", "extension"].includes(focused.kind);
   const actionHint =
-    focused?.kind === "git" ? "enter edit" : focused?.kind === "gh" ? "enter sign in" : null;
+    focused && { git: "enter edit", gh: "enter sign in", extension: "enter run script" }[focused.kind];
+  const maxItems = Math.max(1, rows - 10);
+  const start = Math.max(0, Math.min(focusIndex - Math.floor(maxItems / 2), items.length - maxItems));
+  const visibleItems = items.slice(start, start + maxItems);
   const listHint = [
     canAct ? actionHint : null,
     "s skip",
@@ -120,8 +124,8 @@ export function AccountsView({
     h(
       Box,
       { flexDirection: "column", marginTop: 1 },
-      ...items.map((item, index) => {
-        const focusedItem = index === focusIndex;
+      ...visibleItems.map((item, index) => {
+        const focusedItem = start + index === focusIndex;
         const status = statusLabel(item);
         const labelWidth = Math.max(12, lineWidth - status.length - 2);
         return h(
@@ -237,6 +241,27 @@ export function AccountsApp({
     }
   };
 
+  const startExtensionAction = async () => {
+    setBusy(true);
+    setMessage("Running the reviewed extension script\u2026");
+    try {
+      await accounts.runExtensionAction(focused.id, { suspendTerminal });
+      updateItem(focused.id, {
+        status: "done",
+        detail: "Script exited with status 0. Suitup did not check sign-in.",
+      });
+      setMessage("Extension script exited with status 0.");
+    } catch (error) {
+      updateItem(focused.id, {
+        status: "needs-attention",
+        detail: "Script did not complete. You can try again or skip.",
+      });
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveGitIdentity = async () => {
     const missing = missingFields(focused);
     if (missing.some((key) => !String(fields[key] ?? "").trim())) {
@@ -343,6 +368,11 @@ export function AccountsApp({
       }
       if (focused.kind === "gh" && focused.status !== "done") {
         startGhLogin();
+        return;
+      }
+      if (focused.kind === "extension") {
+        if (focused.status !== "done") startExtensionAction();
+        else setMessage("Script already exited with status 0. Suitup did not check sign-in.");
         return;
       }
       setMessage(

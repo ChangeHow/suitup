@@ -4,6 +4,7 @@ import { theme } from "../../shared/theme.js";
 import { padTo, truncate, wrapLine, wrapList } from "../../shared/text.js";
 import {
   DETAIL_PAGE_SIZE,
+  hasRowDetails,
   paginateLines,
   reviewGroups,
   reviewRows,
@@ -22,6 +23,7 @@ function columnWidths(width) {
 }
 
 function rowDescription(row) {
+  if (row.decision.action === "account") return "Runs only if started in Accounts";
   if (row.kind === "config" && row.decision.action !== "skip") {
     const targets = row.decision.targets ?? [];
     const first = targets[0] ?? "";
@@ -139,7 +141,7 @@ function visibleItems(items, focusIndex, maxLines) {
 function reviewDetail(focused, detailOpen, detailPage, width) {
   if (!focused) return { lines: [], hint: null };
 
-  if (detailOpen && (focused.decision.targets?.length ?? 0) > 0) {
+  if (detailOpen && hasRowDetails(focused)) {
     const page = paginateLines(targetLines(focused, width), detailPage, DETAIL_PAGE_SIZE);
     if (page.lines.length > 0) {
       return {
@@ -155,6 +157,7 @@ function reviewDetail(focused, detailOpen, detailPage, width) {
 export function ReviewView({
   plan,
   rebuild = null,
+  dryRun = false,
   focusIndex = 0,
   columns = 80,
   rows = 24,
@@ -181,7 +184,7 @@ export function ReviewView({
   const hiddenFileLines = rebuildFileLines.length - shownFileLines.length;
   const rebuildLines = rebuild
     ? [
-        "Clean & Install",
+        dryRun ? "Clean & Install preview" : "Clean & Install",
         `Backup: ${rebuild.backup?.directory ?? "automatic"}`,
         `Restore: ${rebuild.restore?.directory ?? rebuild.backup?.directory ?? "automatic"}`,
         ...shownFileLines,
@@ -223,7 +226,7 @@ export function ReviewView({
     (item) => item.type === "row" && item.row.id === focused?.id
   );
   const shownItems = visibleItems(items, focusDisplayIndex, maxGroupLines);
-  const hasTargets = (focused?.decision.targets?.length ?? 0) > 0;
+  const hasDetails = hasRowDetails(focused);
 
   return h(
     Box,
@@ -275,7 +278,9 @@ export function ReviewView({
         ? h(
             Text,
             { color: theme.yellow },
-            "No components selected \u2014 apply finishes without installing anything."
+            dryRun
+              ? "No components selected."
+              : "No components selected \u2014 apply finishes without installing anything."
           )
         : null
     ),
@@ -313,9 +318,11 @@ export function ReviewView({
       { color: plan.canApply ? theme.faint : theme.yellow, marginTop: 1 },
       `${
         plan.canApply
-          ? "enter apply  \u00b7  esc cancel  \u00b7  ctrl-c cancel"
+          ? dryRun
+            ? "enter confirm preview  \u00b7  esc cancel  \u00b7  ctrl-c cancel"
+            : "enter apply  \u00b7  esc cancel  \u00b7  ctrl-c cancel"
           : "blocked \u2014 cannot apply  \u00b7  esc exit  \u00b7  ctrl-c exit"
-      }${!detailOpen && hasTargets ? "  \u00b7  d details" : ""}`
+      }${!detailOpen && hasDetails ? "  \u00b7  d details" : ""}`
     )
   );
 }
@@ -323,6 +330,7 @@ export function ReviewView({
 export function ReviewApp({
   plan,
   rebuild = null,
+  dryRun = false,
   onDone,
   columns: columnsOverride,
   rows: rowsOverride,
@@ -352,7 +360,7 @@ export function ReviewApp({
     }
     if (input === "d" || input === "D") {
       const focused = orderedRows[focusIndex];
-      if ((focused?.decision.targets?.length ?? 0) > 0) {
+      if (hasRowDetails(focused)) {
         setDetailOpen((open) => !open);
         setDetailPage(0);
       }
@@ -380,6 +388,7 @@ export function ReviewApp({
   return h(ReviewView, {
     plan,
     rebuild,
+    dryRun,
     focusIndex,
     columns,
     rows,

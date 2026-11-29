@@ -9,6 +9,8 @@ export function SelectionView({
   selectedIds,
   focusIndex,
   clean = false,
+  dryRun = false,
+  noManagedFiles = false,
   columns = 80,
   rows = 24,
 }) {
@@ -28,7 +30,9 @@ export function SelectionView({
     h(
       Text,
       { color: theme.muted },
-      clean ? "Select what Suitup should install after the rebuild" : "Select the components to set up"
+      dryRun && noManagedFiles
+        ? "No Suitup-managed files to rebuild. Select components to preview."
+        : clean ? "Select what Suitup should install after the rebuild" : "Select the components to set up"
     ),
     h(
       Box,
@@ -87,6 +91,8 @@ export function SelectionApp({
   catalog,
   initialSelectedIds,
   clean = false,
+  dryRun = false,
+  noManagedFiles = false,
   onDone,
   columns: columnsOverride,
   rows: rowsOverride,
@@ -136,6 +142,8 @@ export function SelectionApp({
     selectedIds,
     focusIndex,
     clean,
+    dryRun,
+    noManagedFiles,
     columns,
     rows,
   });

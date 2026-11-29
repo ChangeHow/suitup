@@ -16,6 +16,8 @@
 - 交互式终端界面，可选择 Shell、终端、应用和开发工具组件
 - 只有两个公开命令：`suitup setup` 和 `suitup ghostty-theme`
 - 先展示完整解析后的计划，确认前不会安装任何内容
+- 交互式 dry-run 会预览同一份计划，不保存选择，也不执行
+- 可通过一个 HTTPS 扩展添加私有配置和账号操作
 - 精确保存用户显式选择（包括空选择），后续运行原样复用
 - Clean & Install 会备份并校验 Suitup 自有文件，重建其中已选中的自有文件，并在重建或安装失败、被中断时自动恢复
 - 个人 alias、机器覆盖、密钥和无关配置不会进入重建
@@ -66,6 +68,8 @@ node src/cli.js setup
 |------|------|
 | `suitup` | 等同于 `suitup setup` |
 | `suitup setup` | 选择组件、审阅解析后的计划，然后安装 |
+| `suitup setup --dry-run` | 选择组件并审阅计划，不保存选择，也不执行 |
+| `suitup setup --extension <HTTPS URL>` | 加载一个可信的扩展，可与 `--dry-run` 一起使用 |
 | `suitup ghostty-theme` | 只写入 Suitup Ghostty 主题预设 |
 | `suitup help` / `suitup --help` | 显示用法，不安装任何内容 |
 
@@ -73,7 +77,7 @@ node src/cli.js setup
 
 两个公开命令都需要可读写的控制终端。没有终端时，Suitup 会在写入状态或用户配置前以 `2` 退出。不提供公开的非交互或 JSONL 模式。
 
-退出码：取消选择或审阅为 `0`，安装中断为 `130`，有任务失败为 `1`，计划被阻止、未知命令或缺少终端为 `2`。
+退出码：取消选择、取消审阅或确认 dry-run 为 `0`；安装中断为 `130`；下载失败、扩展包无效或安装失败为 `1`；计划被阻止、参数错误或缺少终端为 `2`。
 
 ## Setup
 
@@ -83,14 +87,43 @@ Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶�
 
 尚不存在 Suitup 管理的文件时，第一阶段直接打开选择列表。已存在时，它会改为打开重新进入菜单：Previous selections 直接带着已保存的选择进入 review，Reselect 打开列表并勾选该选择，Clean & Install… 打开下文说明的确认页。
 
+### 只预览，不执行
+
+使用已安装且支持这些参数的 Suitup。若 `suitup` 不在 `PATH` 中，可换成 `~/.local/bin/suitup`。
+
+```bash
+suitup setup --dry-run
+suitup setup --dry-run --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+Dry-run 会下载显式指定的扩展，使用与正式安装相同的选择界面和计划。有可重建的自有文件时，可按原流程选择 Clean & Install；在全新的用户目录中，会提示没有可重建的文件。确认或取消审阅都不会保存选择、创建备份、删除文件、安装任何内容，或进入账号操作和 Powerlevel10k 后续流程。可以用同一份已保存的选择反复预览。`install.sh` 在引导前直接拒绝 `--dry-run`，避免预览安装或升级启动器、Node.js 和依赖。
+
+### 添加私有 Setup 扩展
+
+提供一个可信的静态 JSON 包的直连 HTTPS URL。无需 token、额外请求头或第二次下载。默认 Setup 不会联系扩展主机。已安装时运行：
+
+```bash
+suitup setup --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+用一行命令引导并运行 `v3` 分支：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SUITUP_REF=v3 bash -s -- setup --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+把示例 URL 换成团队提供的、可直连的文件地址。扩展选项位于独立分组；对应选项不可用时，已保存的扩展选项不会参与本次运行。正式确认时只保存选项 ID。已存在的扩展目标文件原样保留，Clean & Install 也不会删除它们。
+
+审阅时，将焦点移到扩展选项上，按 `d` 查看来源、拟创建的文件及内容，或账号脚本及其前置条件。正式安装成功后，在 `Accounts & access` 中选中对应操作，按 Enter 才会在前台运行，也可以跳过。请只使用可信发布方：你主动启动的脚本会以当前用户身份运行。Suitup 报告脚本退出状态，不推断登录是否成功。参见[扩展包格式和示例](docs/setup-contract.md#setup-extension-package)。
+
 | 界面 | 按键 |
 |------|------|
 | 重新进入菜单 | `↑`/`↓` 移动，`enter` 选择，`ctrl-c` 取消 |
 | 选择列表 | `↑`/`↓` 移动，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
 | Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
-| `Review configuration` | `↑`/`↓` 移动，`d` 打开或关闭焦点行的目标文件列表（`tab`/`shift+tab` 翻页），`enter` 应用，`esc` 或 `ctrl-c` 取消 |
+| `Review configuration` | `↑`/`↓` 移动，`d` 打开或关闭焦点行的详情（`tab`/`shift+tab` 翻页），`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
 | `Installing` | `tab`/`shift+tab` 在同时运行的任务之间切换日志窗格，`ctrl-c` 取消 |
-| `Accounts & access` | `↑`/`↓` 移动，`s` 跳过某项，`f` 或 `esc`/`ctrl-c` 结束；焦点在 Git identity 上显示 `enter edit`，在未登录的 GitHub CLI 上显示 `enter sign in`，已完成、只读或手动的项目不显示 `enter` 提示。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
+| `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
 `Review configuration` 按动作把解析后的行分组——Configuration、Install、Reuse 和 Skipped——排成两列并可换行：标题占 40% 宽度，描述占 60%。Configuration 行显示第一个目标路径，Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
 

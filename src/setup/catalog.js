@@ -56,18 +56,30 @@ function normalizeEntry(entry, index, platform) {
  *
  * @param {{ platform?: NodeJS.Platform, arch?: string }} [options]
  */
-export function loadCatalog({ platform = process.platform, arch = process.arch } = {}) {
+export function loadCatalog({ platform = process.platform, arch = process.arch, extension = null } = {}) {
   const document = parse(readFileSync(CATALOG_PATH, "utf8"));
 
   if (!document || typeof document !== "object" || !Array.isArray(document.groups) || !Array.isArray(document.entries)) {
     throw new Error(`Invalid suitup catalog: ${CATALOG_PATH}`);
   }
 
+  const groups = document.groups.map(normalizeGroup);
+  const entries = document.entries.map((entry, index) => normalizeEntry(entry, index, platform));
+  if (extension) {
+    const group = `extension:${extension.namespace}`;
+    const ids = new Set(entries.map((entry) => entry.id));
+    if (groups.some(({ id }) => id === group) || extension.entries.some(({ id }) => ids.has(id))) {
+      throw new Error("Setup extension IDs overlap the built-in catalog.");
+    }
+    groups.push(normalizeGroup({ id: group, label: `Extension: ${extension.label}` }, groups.length));
+    for (const entry of extension.entries) entries.push({ ...entry, order: entries.length });
+  }
+
   return deepFreeze({
     version: document.version ?? 1,
     platform,
     arch,
-    groups: document.groups.map(normalizeGroup),
-    entries: document.entries.map((entry, index) => normalizeEntry(entry, index, platform)),
+    groups,
+    entries,
   });
 }

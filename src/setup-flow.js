@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { loadCatalog } from "./setup/catalog.js";
+import { isExtensionSelection } from "./setup/extension.js";
 import { createPlan } from "./setup/plan.js";
 import { createRebuildPlan } from "./setup/rebuild.js";
 import {
@@ -141,7 +142,6 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
 
 /** Optional follow-ups never change the installation status or exit code. */
 function accountsOutcomeLine(outcome) {
-  if (outcome.status === "cancelled") return "Accounts & access: skipped.";
   if (outcome.status === "unavailable") {
     return "Accounts & access: unavailable; install result unchanged.";
   }
@@ -149,14 +149,17 @@ function accountsOutcomeLine(outcome) {
   const items = Array.isArray(outcome.items) ? outcome.items : [];
   const notes = items
     .filter(
-      (item) =>
-        item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle"
+      (item) => item.kind === "extension" || (
+        outcome.status !== "cancelled" &&
+        (item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle")
+      )
     )
-    .map((item) =>
-      item.kind === "shuttle"
-        ? "Shuttle permissions manual follow-up"
-        : `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`
-    );
+    .map((item) => {
+      if (item.kind === "shuttle") return "Shuttle permissions manual follow-up";
+      if (item.status === "done") return `${item.title} script exited 0`;
+      return `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`;
+    });
+  if (outcome.status === "cancelled" && notes.length === 0) return "Accounts & access: skipped.";
   return notes.length > 0
     ? `Accounts & access: ${notes.join("; ")}.`
     : "Accounts & access: complete.";
@@ -238,16 +241,26 @@ export async function runSetupFlow({
   runP10kWizard,
   catalog = loadCatalog({ platform: context.platform, arch: context.arch }),
   accounts: accountsOverride,
+  dryRun = false,
   stdin = process.stdin,
   stdout = process.stdout,
   signal,
 }) {
-  const previous = await readState(context);
-  const accounts = accountsOverride ?? createAccountsService({ context });
+  const saved = await readState(context);
+  const availableIds = new Set(catalog.entries.map(({ id }) => id));
+  // Unloaded extension choices are dormant. Keep their IDs in state without
+  // letting a normal setup try to resolve them or contact their publisher.
+  const dormant = [];
+  const previous = saved && {
+    selectedIds: saved.selectedIds.filter((id, index) => {
+      if (!isExtensionSelection(id) || availableIds.has(id)) return true;
+      dormant.push({ id, index });
+      return false;
+    }),
+  };
   let plan = null;
   let rebuild = null;
   let rebuildFiles = [];
-  let selectedIds = [];
   let rebuildOutcome = null;
 
   const rawManaged = (await managedZshFiles(context)) ?? [];
@@ -303,11 +316,12 @@ export async function runSetupFlow({
     catalog,
     previous,
     hasManagedFiles,
+    dryRun,
     stdin,
     stdout,
     signal,
     resolvePlan: async ({ selectedIds: ids, clean }) => {
-      selectedIds = [...ids];
+      const selectedIds = [...ids];
       rebuildFiles = clean ? rebuildable : [];
       rebuild =
         rebuildFiles.length > 0
@@ -326,14 +340,29 @@ export async function runSetupFlow({
       });
       return { plan, rebuild };
     },
-    // Save only after the user explicitly confirms the resolved plan.
-    persistSelection: async ({ selectedIds: ids }) => {
-      selectedIds = [...ids];
-      await writeState(selectedIds, context);
-    },
-    run,
-    accounts,
+    ...(dryRun ? {} : {
+      // Save only after the user explicitly confirms the resolved plan.
+      async persistSelection({ selectedIds: ids }) {
+        const persisted = [...ids];
+        for (const { id, index } of dormant) persisted.splice(index, 0, id);
+        await writeState(persisted, context);
+      },
+      run,
+      accounts: accountsOverride ?? createAccountsService({ context }),
+    }),
   });
+
+  if (dryRun) {
+    const outcomes = {
+      previewed: "Review confirmed.",
+      blocked: "Plan blocked.",
+      cancelled: "Cancelled.",
+    };
+    const outcome = Object.hasOwn(outcomes, session?.status) && outcomes[session.status];
+    if (!outcome) throw new TypeError("Dry-run ended without a preview, blocker or cancellation.");
+    stdout.write(`Suitup dry-run: ${outcome} No changes applied.\n`);
+    return session;
+  }
 
   if (session?.status === "cancelled" && session.reason !== "install") {
     return { status: "cancelled", reason: session.reason };

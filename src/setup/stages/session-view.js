@@ -27,10 +27,12 @@ export function stageStatus(index, stage) {
   return index < stage ? "done" : "upcoming";
 }
 
-export function StepHeader({ stage = 0, showAccounts = false }) {
-  const labels = showAccounts ? [...WIZARD_STAGES, ACCOUNT_STAGE] : WIZARD_STAGES;
+export function StepHeader({ stage = 0, showAccounts = false, dryRun = false }) {
+  const labels = dryRun
+    ? WIZARD_STAGES.slice(0, 2)
+    : showAccounts ? [...WIZARD_STAGES, ACCOUNT_STAGE] : WIZARD_STAGES;
   const current = Math.max(0, Math.min(stage, labels.length - 1));
-  const parts = [];
+  const parts = dryRun ? [h(Text, { key: "dry-run", color: theme.yellow }, "Dry-run  ·  ")] : [];
 
   labels.forEach((label, index) => {
     if (index > 0) {
@@ -70,6 +72,7 @@ export function OptionsStep({
   catalog,
   previous = null,
   hasManagedFiles = false,
+  dryRun = false,
   onDone,
   columns: columnsOverride,
   rows: rowsOverride,
@@ -112,8 +115,8 @@ export function OptionsStep({
   if (view.kind === "clean") {
     return h(ConfirmApp, {
       title: "Clean & Install",
-      ...cleanConfirmation(hasManagedFiles),
-      confirmLabel: "Clean & Install",
+      ...cleanConfirmation(hasManagedFiles, { dryRun }),
+      confirmLabel: dryRun ? "Preview rebuild" : "Clean & Install",
       columns,
       rows,
       onDone: (confirmed) => {
@@ -130,6 +133,8 @@ export function OptionsStep({
     catalog,
     initialSelectedIds: view.selectedIds,
     clean: view.clean,
+    dryRun,
+    noManagedFiles: !hasManagedFiles,
     columns,
     rows,
     onDone: (result) => {
@@ -166,6 +171,7 @@ export function SetupSessionApp({
   previous = null,
   hasManagedFiles = false,
   resolvePlan,
+  dryRun = false,
   persistSelection,
   run,
   accounts,
@@ -244,6 +250,7 @@ export function SetupSessionApp({
           const next = await accounts.plan({
             selectedIds: selection.selectedIds,
             summary,
+            setupPlan: resolved.plan,
           });
           if (!active || finished.current) return;
           if (Array.isArray(next?.items) && next.items.length > 0) {
@@ -295,6 +302,7 @@ export function SetupSessionApp({
       catalog,
       previous,
       hasManagedFiles,
+      dryRun,
       columns,
       rows,
       onDone: (choice) => {
@@ -315,11 +323,21 @@ export function SetupSessionApp({
     body = h(ReviewApp, {
       plan: resolved.plan,
       rebuild: resolved.rebuild,
+      dryRun,
       columns,
       rows,
       onDone: (action) => {
         if (action === "apply") {
-          apply();
+          if (dryRun) {
+            finish({
+              status: "previewed",
+              plan: resolved.plan,
+              rebuild: resolved.rebuild,
+              selectedIds: selection.selectedIds,
+            });
+          } else {
+            apply();
+          }
           return;
         }
         if (!resolved.plan.canApply) {
@@ -366,7 +384,7 @@ export function SetupSessionApp({
   return h(
     Box,
     { flexDirection: "column", width: Math.max(24, columns) },
-    h(StepHeader, { stage, showAccounts: stage === 3 }),
+    h(StepHeader, { stage, showAccounts: stage === 3, dryRun }),
     body
   );
 }

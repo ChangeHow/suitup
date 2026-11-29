@@ -9,8 +9,6 @@ SUITUP_REF="${SUITUP_REF:-main}"
 ARCHIVE_URL="${SUITUP_ARCHIVE_URL:-https://github.com/${REPO_SLUG}/archive/refs/heads/${SUITUP_REF}.tar.gz}"
 NODE_VERSION="${SUITUP_NODE_VERSION:-26.13.1}"
 NODE_DIST_BASE="${SUITUP_NODE_DIST_BASE:-https://nodejs.org/dist}"
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/suitup-install.XXXXXX")"
-
 : "${XDG_DATA_HOME:=${HOME}/.local/share}"
 : "${XDG_STATE_HOME:=${HOME}/.local/state}"
 : "${XDG_CACHE_HOME:=${HOME}/.cache}"
@@ -33,6 +31,7 @@ NODE_BIN=""
 NPM_BIN=""
 APP_DIR=""
 APP_ENTRY=""
+WANTS_EXTENSION=0
 CLEANUP_DIRS=()
 
 log() { printf '==> %s\n' "$*" >&2; }
@@ -47,7 +46,6 @@ cleanup() {
   fi
   rm -rf "${WORK_DIR}"
 }
-trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -61,10 +59,44 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- ghostty-theme
   curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | bash -s -- help
 
+Setup options (use a compatible app ref):
+  setup --extension <HTTPS URL>
+
 Setup is interactive and requires a terminal. The bootstrap installs Suitup
 under ~/.local/share/suitup and a launcher at ~/.local/bin/suitup. It does not
 use Homebrew, fnm, Nix, sudo, or edit shell startup files.
+
+Run setup --dry-run with an installed Suitup that supports it.
+The bootstrap does not install or upgrade Suitup for a dry-run.
 EOF
+}
+
+usage_error() {
+  printf 'suitup: %s\n' "$1" >&2
+  exit 2
+}
+
+validate_setup_options() {
+  local extension=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run)
+        usage_error 'Run `suitup setup --dry-run` with a compatible installed launcher. The bootstrap made no changes.'
+        ;;
+      --extension)
+        [ -z "${extension}" ] && [ "$#" -ge 2 ] || usage_error '--extension requires one HTTPS URL.'
+        case "$2" in
+          [Hh][Tt][Tt][Pp][Ss]://?*)
+            extension="$2"
+            WANTS_EXTENSION=1
+            ;;
+          *) usage_error '--extension requires one HTTPS URL.' ;;
+        esac
+        shift 2
+        ;;
+      *) usage_error 'Invalid setup option. Run the bootstrap with `help`.' ;;
+    esac
+  done
 }
 
 open_tty() {
@@ -333,6 +365,9 @@ install_app() {
   archive_sha="$(sha256_of "${WORK_DIR}/suitup.tar.gz")"
   tar -xzf "${WORK_DIR}/suitup.tar.gz" --strip-components=1 -C "${staging}" \
     || die "Could not extract the Suitup app archive."
+  if [ "${WANTS_EXTENSION}" = 1 ] && [ ! -f "${staging}/src/setup/extension.js" ]; then
+    die "This Suitup archive does not support --extension. Use a compatible ref (for v3, set SUITUP_REF=v3)."
+  fi
 
   version="$(app_version "${staging}")" || die "Suitup app archive has no readable package.json."
   app_id="v${version}"
@@ -385,11 +420,10 @@ write_launcher() {
 }
 
 launch_app() {
-  local command="$1"
   if ! printf '%s' ":${PATH}:" | grep -Fq ":${BIN_DIR}:"; then
     printf '\nSuitup is installed at %s. Add %s to PATH to run it later.\n' "${LAUNCHER}" "${BIN_DIR}" >&2
   fi
-  exec "${LAUNCHER}" "${command}" <&3
+  exec "${LAUNCHER}" "$@" <&3
 }
 
 main() {
@@ -406,10 +440,14 @@ main() {
       ;;
     ""|setup)
       command="setup"
-      open_tty
+      if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
+        print_usage
+        exit 0
+      fi
+      validate_setup_options "$@"
       ;;
     ghostty-theme)
-      open_tty
+      [ "$#" -eq 0 ] || usage_error 'ghostty-theme does not take options.'
       ;;
     *)
       printf 'suitup: unknown command: %s\n' "${command}" >&2
@@ -418,6 +456,9 @@ main() {
       ;;
   esac
 
+  open_tty
+  WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/suitup-install.XXXXXX")"
+  trap cleanup EXIT
   require_tools
   check_isolation_paths
   rewrite_launcher_check
@@ -438,7 +479,7 @@ main() {
   verify_npm_isolation
   install_app
   write_launcher
-  launch_app "${command}"
+  launch_app "${command}" "$@"
 }
 
 main "$@"

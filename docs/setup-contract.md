@@ -83,7 +83,7 @@ Returns a frozen catalog in declaration order:
       installer,
       kind,
       decision: {
-        action,           // "install" | "configure" | "reuse" | "skip"
+        action,           // "install" | "configure" | "reuse" | "skip" | "account"
         reason,
         targets
       }
@@ -108,6 +108,7 @@ Stable actions:
 - `configure`: config is not configured.
 - `reuse`: the inspected state is already present.
 - `skip`: the row is blocked or intentionally unavailable and must not run.
+- `account`: an extension row only for optional follow-up. The engine skips it with `accounts-only`; it can be started separately in Accounts & access.
 
 Stable reasons:
 
@@ -140,6 +141,8 @@ The public `suitup setup` and `suitup ghostty-theme` commands require a usable c
 
 The interactive setup session uses one alternate-screen Ink viewport. Its header is fixed and read-only: `Setup options`, `Review configuration`, `Installing`. Re-entry, selection, and the Clean & Install confirmation are bodies of the first stage; review and install replace them, so only the current body is visible. The header highlights the current stage and there is no navigation to an earlier stage. Review Escape cancels the run and writes nothing; a blocked plan exits explicitly instead of returning to the picker.
 
+`suitup setup --dry-run` resolves that same plan, including a proposed Clean & Install rebuild when owned files exist. Confirming review exits successfully without persisting the selection or entering install, Accounts & access, or the Powerlevel10k follow-up. The bootstrap rejects dry-run before creating any files; use the installed CLI.
+
 Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
 
 ## Accounts & access
@@ -164,3 +167,43 @@ Clean & Install is a separate, explicit rebuild proposal, not an install choice:
 `createRebuildPlan({ files, backupDirectory })` requires an explicit non-empty file list. The caller detects managed files, shows this proposal on the confirmation page, verifies the backup, and only then rebuilds. A cancelled or failed backup leaves the original files untouched. Personal aliases, environment files, secrets, private Ghostty config, and files without ownership evidence never enter this list.
 
 The reviewed `backup.files` list is what the plan is resolved against (`createPlan`'s `rebuild`), what is removed, and what the engine rewrites, so review, execution, and output consume one plan and nothing is re-planned after the removal. A removed file whose row is not selected stays removed. A restore that fails is reported with the backup location instead of a restore note.
+
+## Setup extension package
+
+Publish a single UTF-8 JSON file at a direct, trusted HTTPS URL, for example `https://intranet.example.invalid/suitup/team-v1.json`. Suitup fetches it after the terminal check, with normal TLS certificate validation, no redirects, a 15-second deadline, and a 256 KiB limit. There are no secondary downloads, credentials, or custom headers to configure. Login pages and schema or version mismatches are errors. The server should serve JSON directly without a login prompt.
+
+```json
+{
+  "version": 1,
+  "id": "example-team",
+  "label": "Example team",
+  "entries": [
+    {
+      "id": "settings",
+      "label": "Team settings",
+      "description": "Create the team tool settings if they do not already exist.",
+      "files": [
+        {
+          "path": "tool/settings.json",
+          "content": "{\n  \"endpoint\": \"https://tools.example.invalid\"\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "kerberos",
+      "label": "Kerberos ticket",
+      "description": "Optionally request a ticket in Accounts & access.",
+      "account": {
+        "requires": ["kinit"],
+        "script": "exec kinit developer@EXAMPLE.INVALID\n"
+      }
+    }
+  ]
+}
+```
+
+- Use a stable, team-controlled package ID. Package and entry IDs contain up to 32 lowercase letters, digits or hyphens and start with a letter or digit. Entries are appended as `extension:<package-id>:<entry-id>`, never preselected on first run and cannot replace built-in entries. Choose 1–16 entries; each supplies files, one account action, or both.
+- File paths are literal, relative to `~/.config/suitup/extensions/<package-id>/`; no expansion or templating takes place. Use letters, digits, `.`, `_`, and `-` in each segment, with no `.` or `..` segments. An entry can supply up to 16 files. File targets must be distinct across the package, including on case-insensitive file systems. Only missing files are created, with mode `0600`; existing paths (including symlinks) are left untouched, and symlinked parent directories beneath the home are refused. Other programs may need to be pointed at these files. This directory is outside Clean & Install.
+- `content` and `script` are literal text with LF line endings. `requires` names up to eight executables to check on `PATH` (including `~/.local/bin`) before starting the script. Add private sign-in and realm-specific commands here on the internal host. The example realm, principal, and hosts are placeholders; use your team's values.
+- Review shows the package ID, source host and download digest, each file operation and the contents that would be written, and the prerequisite list and script. The parsed package stays in memory; the same data is used after confirmation. Suitup saves only the selected IDs, never the URL, downloaded package, credentials or output. Unavailable saved extension IDs stay dormant and become selectable again if the same package and entry IDs are supplied on a later run.
+- Account scripts are optional, run with `/bin/sh` and an interactive terminal from the user's home, and are only started by an explicit action in Accounts & access after a successful real install. Scripts have the current user's permissions; publish them only through a trusted internal source and keep credentials out of the URL, manifest, and script text. Suitup reports the script's exit status; it does not certify sign-in. No script is evaluated during download, selection, review, or dry-run.

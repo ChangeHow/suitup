@@ -29,7 +29,7 @@ function fileLines(files, width) {
  * action does and stays on screen; the targets and backup locations can be
  * long, so the dialog pages through them.
  */
-export function cleanConfirmation(hasManagedFiles) {
+export function cleanConfirmation(hasManagedFiles, { dryRun = false } = {}) {
   const files = managedFiles(hasManagedFiles);
   const directory =
     hasManagedFiles && typeof hasManagedFiles === "object" && !Array.isArray(hasManagedFiles)
@@ -42,7 +42,10 @@ export function cleanConfirmation(hasManagedFiles) {
     : ["Backup and restore: a timestamped directory under Suitup state"];
 
   return {
-    description: [
+    description: dryRun ? [
+      "Preview the same backup and rebuild plan as a real run.",
+      "Suitup will not create a backup or remove any files.",
+    ] : [
       "These files will be backed up and removed; selected items are rebuilt.",
       "The backup is restored if the rebuild or install fails.",
       "This cannot be undone without that backup.",

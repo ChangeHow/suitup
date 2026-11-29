@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createEngine } from "./engine.js";
 import { ghosttyAdapters } from "./ghostty-adapters.js";
+import { loadCatalog } from "./catalog.js";
+import { extensionFilesAdapter } from "./extension-files.js";
 import {
   managedZshFiles,
   p10kConfigureResource,
@@ -45,17 +47,21 @@ async function runP10kWizard({ resource }) {
  * Loaded only after the interactive TTY check. The engine receives the zsh
  * adapters from the zsh wave and the Ghostty adapters owned here.
  */
-export function createSetupRuntime({ context }) {
+export function createSetupRuntime({ context, extension = null }) {
   const engine = createEngine({
     context,
     adapters: {
       ...zshAdapters,
       ...ghosttyAdapters,
+      "extension-files": extensionFilesAdapter,
     },
   });
 
   return {
     engine,
+    catalog: extension
+      ? loadCatalog({ platform: context.platform, arch: context.arch, extension })
+      : undefined,
     ui,
     managedZshFiles,
     p10kConfigureResource,

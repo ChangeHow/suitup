@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
 import { runProcess as runProcessDefault } from "../../../steps/software/process.js";
 
 function accountEnv(context) {
@@ -80,10 +82,30 @@ function taskStatus(summary, id) {
   return null;
 }
 
+function extensionEnv(context) {
+  return {
+    ...context.env,
+    HOME: context.home,
+    PATH: [join(context.home, ".local", "bin"), context.env?.PATH].filter(Boolean).join(delimiter),
+  };
+}
+
+function missingExecutables(requires, context, env) {
+  const directories = env.PATH.split(delimiter);
+  return requires.filter((name) => !directories.some((directory) => {
+    const path = resolve(context.home, directory, name);
+    try {
+      accessSync(path, constants.X_OK);
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  }));
+}
+
 /**
- * Read-only account status plus the two explicit actions Suitup may perform:
- * fill a missing global Git identity field, or start the official gh login.
- * It never creates SSH keys, grants permissions, or launches Shuttle.
+ * Read-only account status and explicit follow-ups. Suitup's built-in actions
+ * never create SSH keys, grant permissions, or launch Shuttle.
  */
 export function createAccountsService({
   context,
@@ -93,8 +115,9 @@ export function createAccountsService({
   if (!context || typeof context.home !== "string") {
     throw new TypeError("createAccountsService requires a context with a home");
   }
+  const extensionActions = new Map();
 
-  async function plan({ selectedIds = [], summary = null } = {}) {
+  async function plan({ selectedIds = [], summary = null, setupPlan = null } = {}) {
     const items = [];
     const gitRelevant = selectedIds.some((id) => ["commitizen", "git-cz", "gh"].includes(id));
 
@@ -161,6 +184,26 @@ export function createAccountsService({
       });
     }
 
+    extensionActions.clear();
+    for (const row of setupPlan?.rows ?? []) {
+      const action = row.extension?.account;
+      if (!action || !row.selected || row.decision.action === "skip") continue;
+      if (row.decision.action !== "account" && taskStatus(summary, row.id) !== "succeeded") continue;
+
+      extensionActions.set(row.id, action);
+      const missing = missingExecutables(action.requires, context, extensionEnv(context));
+      const { namespace, host } = row.extension.source;
+      items.push({
+        id: row.id,
+        kind: "extension",
+        title: row.title,
+        status: "needs-attention",
+        detail: missing.length
+          ? `Missing: ${missing.join(", ")}. Install these prerequisites or skip.`
+          : `Extension ${namespace} (${host}). Enter runs the reviewed script as your user; s skips.`,
+      });
+    }
+
     return { items };
   }
 
@@ -201,5 +244,33 @@ export function createAccountsService({
     return inspectGh(runProcess, context);
   }
 
-  return { plan, saveGitIdentity, loginGh };
+  async function runExtensionAction(id, { suspendTerminal } = {}) {
+    const action = extensionActions.get(id);
+    if (!action || typeof suspendTerminal !== "function") {
+      throw new Error("No reviewed extension action is available.");
+    }
+    const env = extensionEnv(context);
+    const missing = missingExecutables(action.requires, context, env);
+    if (missing.length) throw new Error(`Missing executable${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}.`);
+
+    const directory = await mkdtemp(join(tmpdir(), "suitup-account-"));
+    try {
+      const script = join(directory, "action.sh");
+      await writeFile(script, action.script, { mode: 0o600, flag: "wx" });
+      await suspendTerminal(async () => {
+        const result = await spawnForeground("/bin/sh", [script], {
+          stdio: "inherit",
+          env,
+          cwd: context.home,
+        });
+        if (result.error) throw new Error("Could not start the extension script.");
+        if (result.signal) throw new Error(`Extension script interrupted (${result.signal}).`);
+        if (result.status !== 0) throw new Error(`Extension script exited with status ${result.status}.`);
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  return { plan, saveGitIdentity, loginGh, runExtensionAction };
 }

@@ -16,6 +16,8 @@ Named after Barney's catchphrase from [How I Met Your Mother](https://www.themov
 - Interactive terminal UI for choosing shell, terminal, app, and developer-tool components
 - Two public commands: `suitup setup` and `suitup ghostty-theme`
 - One review screen for the exact resolved plan; nothing installs before you confirm
+- Interactive dry-run previews the same plan without saving or applying it
+- One optional HTTPS extension can add private configuration and account actions
 - Explicit choices are saved exactly (including an empty selection) and reused on later runs
 - Clean & Install backs up and verifies Suitup-owned files, rebuilds the ones whose rows are selected, and restores the backup if the rebuild or install fails or is interrupted
 - Personal aliases, machine overrides, secrets, and unrelated files never enter a rebuild
@@ -66,6 +68,8 @@ node src/cli.js setup
 |---------|-------------|
 | `suitup` | Same as `suitup setup` |
 | `suitup setup` | Choose components, review the resolved plan, then install |
+| `suitup setup --dry-run` | Choose components and review the plan without saving or applying it |
+| `suitup setup --extension <HTTPS URL>` | Add one trusted extension to setup; can be combined with `--dry-run` |
 | `suitup ghostty-theme` | Write the Suitup Ghostty theme preset only |
 | `suitup help` / `suitup --help` | Show usage without installing anything |
 
@@ -73,7 +77,7 @@ Only `setup` and `ghostty-theme` are public. Removed commands such as `init`, `a
 
 Both public commands require a controlling terminal that can be read and written. Without one, Suitup exits `2` before writing setup state or user configuration. There is no public non-interactive or JSONL mode.
 
-Exit status: cancelling selection or review is `0`, an interrupted install is `130`, a run with failed tasks is `1`, and blockers, unknown commands, or a missing TTY are `2`.
+Exit status: cancelling selection or review or confirming a dry-run is `0`; an interrupted install is `130`; a failed download, invalid extension package, or failed install is `1`; blockers, invalid usage, or a missing TTY are `2`.
 
 ## Setup
 
@@ -83,14 +87,43 @@ Setup runs in one alternate-screen Ink viewport with the fixed stage labels `Set
 
 When no Suitup-managed files exist yet, the first stage opens the selection list directly. When they do exist, it opens with the re-entry menu instead: Previous selections goes straight to review with the saved selection, Reselect opens the list with that selection checked, and Clean & Install… opens the confirmation described below.
 
+### Preview setup without changes
+
+Run these commands with an installed Suitup that supports the flags. Use `~/.local/bin/suitup` in place of `suitup` if needed.
+
+```bash
+suitup setup --dry-run
+suitup setup --dry-run --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+Dry-run downloads the extension if requested, uses the same picker and plan as a real run, and offers the same Clean & Install path when there are owned files to rebuild. On a fresh home it says there are no Suitup-managed files to rebuild. Confirm or cancel review: neither saves your selections, creates a backup, removes files, installs anything, or starts account or Powerlevel10k follow-ups. You can repeat the preview from the same saved selection. `install.sh` rejects `--dry-run` before bootstrapping so a preview cannot install or upgrade the launcher, Node.js, or dependencies.
+
+### Add a private setup extension
+
+Supply the direct HTTPS URL of a trusted static JSON package. No token, special header, or extra download is required. The default setup never contacts an extension host. On an installed version:
+
+```bash
+suitup setup --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+To bootstrap and run the `v3` branch in one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SUITUP_REF=v3 bash -s -- setup --extension 'https://intranet.example.invalid/suitup/team-v1.json'
+```
+
+Replace the example URL with the directly reachable asset URL from your team. Extension choices appear in a separate group; saved extension choices stay dormant when their entries are unavailable. Confirming a real run saves choice IDs only. Existing extension target files are kept as-is, and Clean & Install does not remove them.
+
+In Review, focus an extension row and press `d` to inspect its source, planned new files and contents, or account script and prerequisites. After a successful real install, select a reviewed action in `Accounts & access` and press Enter to run it in the foreground, or skip it. Only use a publisher you trust: a script you start runs as your user. Its exit status is reported without inferring whether sign-in succeeded. See the [package format and example](docs/setup-contract.md#setup-extension-package).
+
 | Screen | Keys |
 |--------|------|
 | Re-entry menu | `↑`/`↓` move, `enter` select, `ctrl-c` cancel |
 | Selection list | `↑`/`↓` move, `space` toggle, `enter` continue, `ctrl-c` cancel |
 | Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
-| `Review configuration` | `↑`/`↓` move, `d` open or close the focused row's target list (`tab`/`shift+tab` page it), `enter` apply, `esc` or `ctrl-c` cancel |
+| `Review configuration` | `↑`/`↓` move, `d` open or close the focused row's details (`tab`/`shift+tab` page them), `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
 | `Installing` | `tab`/`shift+tab` switch the log pane between running tasks, `ctrl-c` cancel |
-| `Accounts & access` | `↑`/`↓` move, `s` skip an item, `f` or `esc`/`ctrl-c` finish; `enter edit` on a Git identity item and `enter sign in` on a GitHub CLI item that is not signed in — items that are done, read-only, or manual show no `enter` hint. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
+| `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
 `Review configuration` groups the resolved rows by action — Configuration, Install, Reuse, and Skipped — in two wrapping columns: the title takes 40% of the width and the description 60%. Configuration rows show their first target path and skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
 
