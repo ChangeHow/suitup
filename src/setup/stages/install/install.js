@@ -54,17 +54,14 @@ export function activeTasks(tasks) {
   return tasks.filter((task) => task.status === "running");
 }
 
-/** At most five contiguous plan rows, anchored on the first running task. */
-export function visibleTasks(tasks, max = 5) {
-  if (tasks.length <= max) return tasks;
+/** Follow the first running task, or the last non-pending task in plan order. */
+export function installTaskAnchor(tasks) {
   const firstRunning = tasks.findIndex((task) => task.status === "running");
-  const lastProgress = tasks.reduce(
+  if (firstRunning !== -1) return firstRunning;
+  return tasks.reduce(
     (last, task, index) => (task.status !== "pending" ? index : last),
     0
   );
-  const anchor = firstRunning === -1 ? lastProgress : firstRunning;
-  const start = Math.max(0, Math.min(anchor - Math.floor(max / 2), tasks.length - max));
-  return tasks.slice(start, start + max);
 }
 
 export function taskLogEntries(task) {

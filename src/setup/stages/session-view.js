@@ -363,7 +363,7 @@ export function SetupSessionApp({
     body = h(BusyView, { message: "Saving your choices\u2026", columns });
   } else if (phase === "starting-homebrew") {
     body = h(BusyView, {
-      message: "Preparing the Homebrew installer\u2026",
+      message: "Preparing the Homebrew installer\u2026\nSuitup downloads the official script before its terminal prompt. Ctrl+C cancels.",
       columns,
       onCancel: install.requestCancel,
     });

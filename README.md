@@ -151,12 +151,14 @@ In Review, focus an extension row and press `d` to inspect its source, planned n
 | Selection list | `↑`/`↓` move, `space` toggle, `enter` continue, `ctrl-c` cancel |
 | Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
 | `Review configuration` | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` scroll, `d` expand or collapse the focused row's details, `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
-| `Installing` | `tab`/`shift+tab` switch the log pane between running tasks, `ctrl-c` cancel |
+| `Installing` | `↑`/`↓` select a task and show its log, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch to a running task's log, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
 The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Choosing a child checks its required entries automatically. Uncheck the child before removing a parent it needs; parents you checked independently stay selected when their children are removed. Zinit and Oh My Zsh cannot be selected together. To switch to Oh My Zsh from the fresh defaults, first uncheck the Zinit plugins and then Zinit.
 
-`Review configuration` keeps the same nesting for dependencies in a group. Top-level rows are grouped by action; a child with a different action shows it inline. `d` expands the focused row to show prerequisites, planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason. `Installing` shows task rows with their state, five at a time around the running task, and one log pane with a tab per running task.
+`Review configuration` keeps the same nesting for dependencies in a group. Top-level rows are grouped by action; a child with a different action shows it inline. `d` expands the focused row to show prerequisites, planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason.
+
+`Installing` shows up to five rows at a time and follows the running task until you move the selection. You can browse all tasks while the run is active, including queued, finished, and failed tasks. The log pane follows your selection, even as the run advances.
 
 ### Screens
 
@@ -191,7 +193,7 @@ A successful run in Terminal.app at 100×32, captured in a separate batch and no
 - Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
 - An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
 - Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
-- On macOS, if Review lists a new Homebrew installation, its official installer runs in the foreground immediately after you confirm, before other tasks. It may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
+- On macOS, Review reuses Homebrew when it finds the launcher and core files without running `brew`. It lists a recognizable but incomplete installation under Install and explains when the existing install path cannot be safely used. After confirmation, Suitup downloads the official script before starting other tasks; that download has a 30-second limit. The installer then runs in the foreground and may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
 - Existing installed packages are reused, not upgraded or uninstalled silently.
 
 **What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.

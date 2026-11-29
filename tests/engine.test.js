@@ -1,4 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { createEngine } from "../src/setup/engine.js";
 import { createPlan } from "../src/setup/plan.js";
@@ -108,7 +110,9 @@ describe("setup engine execution", () => {
     });
     try {
       const engine = createEngine({
-        context: makeContext({ env: { PATH: "", HOMEBREW_PREFIX: "/dev/null" } }),
+        context: makeContext({
+          env: { PATH: "", HOMEBREW_PREFIX: join(tmpdir(), `suitup-no-brew-${process.pid}`) },
+        }),
         adapters: {
           independent: { apply: async () => calls.push("independent") },
           dependent: { apply: async () => calls.push("dependent") },

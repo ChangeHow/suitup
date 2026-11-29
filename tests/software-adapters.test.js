@@ -1081,7 +1081,12 @@ esac
     const runProcess = vi.fn(async (command, args, options) => {
       calls.push({ command, args, env: options.env });
       const prefix = options.env.HOMEBREW_PREFIX;
-      makeExecutable(join(prefix, "bin", "brew"));
+      makeExecutable(join(prefix, "bin", "brew"), "#!/bin/bash\n# Homebrew/brew.sh\n");
+      const library = join(prefix, "Library", "Homebrew");
+      mkdirSync(library, { recursive: true });
+      for (const file of ["brew.sh", "brew.rb"]) {
+        writeFileSync(join(library, file), "# layout fixture\n");
+      }
       return { code: 0, stdout: "", stderr: "" };
     });
     const download = vi.fn(async (url, destination) => {
@@ -1106,6 +1111,101 @@ esac
     expect(calls.some((call) => call.command === "brew")).toBe(false);
   });
 
+  test("a stalled Homebrew download fails without starting its terminal prompt", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const runProcess = vi.fn();
+    const suspendTerminal = vi.fn();
+    const download = vi.fn((_url, path, { signal }) => {
+      writeFileSync(path, "partial download fixture\n");
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
+    const context = makeContext(sandbox, {
+      env: { HOMEBREW_PREFIX: join(sandbox, "homebrew"), PATH: sandbox },
+      signal: new AbortController().signal,
+      suspendTerminal,
+    });
+    const { homebrew } = createSoftwareAdapters({ runProcess, download });
+
+    try {
+      const applying = homebrew.apply({ id: "homebrew" }, context);
+      const outcome = expect(applying).rejects.toThrow("Homebrew installer download timed out after 30 seconds");
+      deadline.abort(new DOMException("fixture deadline", "TimeoutError"));
+      await outcome;
+      expect(timeout).toHaveBeenCalledWith(30_000);
+      expect(suspendTerminal).not.toHaveBeenCalled();
+      expect(runProcess).not.toHaveBeenCalled();
+      expect(existsSync(download.mock.calls[0][1])).toBe(false);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  test("reviews native and legacy Homebrew layouts without executing their launchers", () => {
+    const runProcess = vi.fn();
+    const { homebrew } = createSoftwareAdapters({ runProcess });
+    const prefix = join(sandbox, "prefix");
+    const command = join(prefix, "bin", "brew");
+    const context = makeContext(sandbox, {
+      env: { PATH: dirname(command), HOMEBREW_PREFIX: prefix },
+    });
+    const launcher = "#!/bin/bash\nexec /bin/bash Homebrew/brew.sh\n";
+    makeExecutable(command, launcher);
+    expect(homebrew.inspect({}, context)).toMatchObject({
+      installed: false,
+      preview: expect.stringContaining(`Incomplete Homebrew at ${command}`),
+    });
+
+    const nativeLibrary = join(prefix, "Library", "Homebrew");
+    mkdirSync(nativeLibrary, { recursive: true });
+    for (const file of ["brew.sh", "brew.rb"]) {
+      writeFileSync(join(nativeLibrary, file), "# layout fixture\n");
+    }
+    expect(homebrew.inspect({}, context)).toMatchObject({
+      installed: true,
+      preview: `Found Homebrew launcher and core files at ${command}`,
+    });
+
+    rmSync(command);
+    symlinkSync("../Homebrew/bin/brew", command);
+    const intel = { ...context, arch: "x64" };
+    expect(homebrew.inspect({}, intel)).toMatchObject({
+      installed: false,
+      preview: expect.stringContaining(`Incomplete Homebrew at ${command}`),
+    });
+    const repository = join(prefix, "Homebrew");
+    const legacyLibrary = join(repository, "Library", "Homebrew");
+    makeExecutable(join(repository, "bin", "brew"), launcher);
+    mkdirSync(legacyLibrary, { recursive: true });
+    for (const file of ["brew.sh", "brew.rb"]) {
+      writeFileSync(join(legacyLibrary, file), "# layout fixture\n");
+    }
+    expect(homebrew.inspect({}, intel)).toMatchObject({
+      installed: true,
+      preview: `Found Homebrew launcher and core files at ${command}`,
+    });
+    expect(runProcess).not.toHaveBeenCalled();
+  });
+
+  test("does not install over an unrecognized file at Homebrew's target path", async () => {
+    const download = vi.fn();
+    const { homebrew } = createSoftwareAdapters({ download });
+    const prefix = join(sandbox, "prefix");
+    const command = join(prefix, "bin", "brew");
+    const context = makeContext(sandbox, { env: { PATH: sandbox, HOMEBREW_PREFIX: prefix } });
+    makeExecutable(command, "#!/bin/sh\nexit 1\n");
+
+    expect(homebrew.inspect({}, context)).toEqual({
+      blocked: true,
+      blockReason: `Unrecognized file at the Homebrew installation path: ${command}`,
+    });
+    await expect(homebrew.apply({}, context)).rejects.toThrow("Unrecognized file");
+    expect(download).not.toHaveBeenCalled();
+    expect(readFileSync(command, "utf8")).toBe("#!/bin/sh\nexit 1\n");
+  });
+
   test("installs the named apps from their official macOS disk images", async () => {
     const downloads = [];
     let mountedApp = "";
@@ -1116,9 +1216,6 @@ esac
     const fetchJson = vi.fn(async (url) => {
       if (url === "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json") {
         return { latestVersion: "1.15.1" };
-      }
-      if (url === "https://api.github.com/repos/openchamber/openchamber/releases/latest") {
-        return { assets: [{ name: "OpenChamber-arm64.dmg", browser_download_url: "https://fixture.invalid/openchamber.dmg" }] };
       }
       throw new Error(`Unexpected release lookup: ${url}`);
     });
@@ -1162,7 +1259,6 @@ esac
         "https://updates.paperapp.net/app/pap.er_v5.6.5_71_f9947c843c7e65.dmg",
       ],
       ["ghostty-app", "Ghostty.app", "https://release.files.ghostty.org/stable/Ghostty.dmg"],
-      ["openchamber-desktop", "OpenChamber.app", "https://fixture.invalid/openchamber.dmg"],
     ]) {
       mountedApp = app;
       await adapters[id].apply({ id }, { ...context, log: () => {} });
@@ -1290,6 +1386,57 @@ esac
     expect(existsSync(join(injected, "Google Chrome.app"))).toBe(true);
     expect(existsSync(join(sandbox, "Applications", "Google Chrome.app"))).toBe(false);
     expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(false);
+  });
+
+  test.each(["arm64", "x64"])("installs OpenChamber on %s without relying on GitHub release API access", async (arch) => {
+    const context = makeContext(sandbox, { arch });
+    const harness = dmgHarness("OpenChamber.app");
+    const base = "https://downloads.openchamber.dev/desktop/stable/";
+    const fetchImpl = vi.fn(async (url) => {
+      if (url === `${base}latest-mac.yml`) {
+        return new Response(`version: 2.8.1
+files:
+  - url: OpenChamber-2.8.1-mac-arm64.zip
+  - url: OpenChamber-2.8.1-mac-arm64.dmg
+  - url: OpenChamber-2.8.1-mac-x64.zip
+  - url: OpenChamber-2.8.1-mac-x64.dmg
+`);
+      }
+      if (url === "https://api.github.com/repos/openchamber/openchamber/releases/latest") {
+        return new Response("API rate limit exceeded", { status: 403, statusText: "Forbidden" });
+      }
+      throw new Error(`Unexpected network request: ${url}`);
+    });
+    const adapters = createSoftwareAdapters({ ...harness, fetchImpl });
+    const engine = createEngine({ context, adapters });
+    const catalog = loadCatalog({ platform: "darwin", arch });
+    const plan = await createPlan(catalog, ["openchamber-desktop"], { inspect: engine.inspect });
+    expect(plan.rows.map(({ id, decision }) => [id, decision.action])).toEqual([
+      ["openchamber-desktop", "install"],
+    ]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const result = await engine.run(plan);
+    expect(result.rows).toMatchObject([{ id: "openchamber-desktop", status: "succeeded" }]);
+    expect(harness.downloads).toEqual([`${base}OpenChamber-2.8.1-mac-${arch}.dmg`]);
+    expect(readdirSync(context.env.SUITUP_APPLICATIONS_DIR)).toEqual(["OpenChamber.app"]);
+    expect(await adapters["openchamber-desktop"].inspect({}, context)).toMatchObject({ installed: true });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${base}latest-mac.yml`]);
+  });
+
+  test("does not download a mismatched OpenChamber image", async () => {
+    const context = makeContext(sandbox);
+    const harness = dmgHarness("OpenChamber.app");
+    const adapters = createSoftwareAdapters({
+      ...harness,
+      fetchImpl: async () => new Response("version: 2.8.1\nfiles:\n  - url: OpenChamber-2.8.1-mac-x64.dmg\n"),
+    });
+
+    await expect(adapters["openchamber-desktop"].apply({}, context)).rejects.toThrow(
+      /OpenChamber 2\.8\.1.*no macOS arm64 disk image/
+    );
+    expect(harness.downloads).toEqual([]);
+    expect(readdirSync(context.env.SUITUP_APPLICATIONS_DIR)).toEqual([]);
   });
 
   test("reuses a shared OpenChamber app without release lookup or download", async () => {

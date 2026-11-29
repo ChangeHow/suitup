@@ -27,9 +27,12 @@ fi
 echo "brew-fixture: installer started (stage 1/3)"
 sleep "$delay"
 echo "brew-fixture: downloading stage (stage 2/3)"
-mkdir -p "$prefix/bin"
+mkdir -p "$prefix/bin" "$prefix/Library/Homebrew"
+printf '# fake Homebrew launcher support\n' > "$prefix/Library/Homebrew/brew.sh"
+printf '# fake Homebrew Ruby entry point\n' > "$prefix/Library/Homebrew/brew.rb"
 cat > "$prefix/bin/brew" << BREW
 #!/bin/bash
+# Represents the Homebrew/brew.sh launcher for read-only layout inspection.
 printf '%s\n' "brew-double \$*" >> "\${SUITUP_DOUBLES_LOG:-/dev/null}"
 case "\$1" in
   --version|-v) echo "Homebrew 4.9-double"; exit 0;;

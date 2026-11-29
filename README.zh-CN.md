@@ -151,12 +151,14 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | 选择列表 | `↑`/`↓` 移动，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
 | Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
 | `Review configuration` | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 滚动，`d` 展开或折叠焦点行的详情，`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
-| `Installing` | `tab`/`shift+tab` 在同时运行的任务之间切换日志窗格，`ctrl-c` 取消 |
+| `Installing` | `↑`/`↓` 选择任务并显示其日志，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 切换到运行中任务的日志，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
 选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选子项会自动勾选它所需的选项；要取消必需的父项，请先取消它的子项。手动勾选的父项会在最后一个子项取消后保留。Zinit 和 Oh My Zsh 不能同时选；要从首次运行的默认选择切换到 Oh My Zsh，先取消 Zinit 下的两个插件，再取消 Zinit。
 
-`Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。`Installing` 显示带状态的任务行（一次五行，围绕正在运行的任务），以及一个日志窗格，每个运行中的任务一个标签页。
+`Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。
+
+`Installing` 每次最多显示五行，默认跟随运行中的任务。安装期间可以浏览所有任务，包括排队中、已完成和失败的任务。手动选择后，即使安装继续推进，日志窗格也会保留你选中的任务。
 
 ### 界面截图
 
@@ -191,7 +193,7 @@ Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上�
 - 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
 - 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
 - 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
-- 在 macOS 上，如果 Review 列出了全新安装 Homebrew，确认后会在前台先运行官方安装器，再执行其他任务。它可能请求管理员授权，并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
+- 在 macOS 上，Review 找到 Homebrew 的启动器和核心文件后会将其列为复用，无需运行 `brew`。可识别但不完整的安装会列在 Install 下；现有安装路径无法安全使用时，Review 会说明原因。确认后，Suitup 会在其他任务开始前下载官方脚本，下载限时 30 秒。安装器随后在前台运行，可能请求管理员授权并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
 - 已安装的软件包会被复用，不会静默升级或卸载。
 
 **Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。

@@ -89,6 +89,15 @@ def build_sandbox(root):
 
     harness = os.path.dirname(os.path.abspath(__file__))
     doubles_dir = os.path.join(harness, "doubles")
+    brew_prefix = os.path.join(root, "brew-fixture")
+    brew_bin = os.path.join(brew_prefix, "bin")
+    brew_library = os.path.join(brew_prefix, "Library", "Homebrew")
+    os.makedirs(brew_bin, exist_ok=True)
+    os.makedirs(brew_library, exist_ok=True)
+    shutil.copy2(os.path.join(doubles_dir, "brew"), os.path.join(brew_bin, "brew"))
+    for name in ("brew.sh", "brew.rb"):
+        with open(os.path.join(brew_library, name), "w") as core_file:
+            core_file.write("# Homebrew layout fixture\n")
     node_bin = shutil.which("node")
     if not node_bin:
         raise SystemExit("node not found on PATH; cannot run the CLI")
@@ -117,6 +126,7 @@ def build_sandbox(root):
         "LANG": "en_US.UTF-8",
         "LC_ALL": "en_US.UTF-8",
         "NO_NETWORK": "1",
+        "HOMEBREW_PREFIX": brew_prefix,
         "SUITUP_APPLICATIONS_DIR": dirs["applications"],
         "SUITUP_DOUBLES_LOG": os.path.join(root, "doubles.log"),
         "SUITUP_FETCH_LOG": os.path.join(root, "fetch.log"),
@@ -179,6 +189,8 @@ def run_scenario(scenario, repo, size_name, out_root, keep=False, reuse=None):
             mode = pre.get("mode", "a")
             with open(path, mode) as fh:
                 fh.write(pre["bytes"].replace("$HOME", dirs["home"]))
+            if pre.get("executable"):
+                os.chmod(path, 0o700)
             pre_steps.append({"op": "write_file", "path": pre["path"],
                               "mode": mode, "ok": True})
 

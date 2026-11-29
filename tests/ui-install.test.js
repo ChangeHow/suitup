@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { renderToString } from "ink";
 import { createElement } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { showInstall } from "../src/setup/stages/session.js";
 import { InstallView } from "../src/setup/stages/install/install-view.js";
 import {
@@ -10,8 +10,8 @@ import {
   createInstallState,
   summarizeInstall,
   taskLogEntries,
-  visibleTasks,
 } from "../src/setup/stages/install/install.js";
+import { visibleScreen } from "./helpers.js";
 
 function ttyStreams(columns = 80, rows = 24) {
   const stdout = new PassThrough();
@@ -62,22 +62,12 @@ describe("install model", () => {
     expect(taskLogEntries(state.tasks[1])).toEqual([{ stream: "stderr", text: "b-one" }]);
   });
 
-  test("caps the read-only task window at five rows and summarizes actual statuses", () => {
+  test("summarizes actual statuses", () => {
     const rows = Array.from({ length: 8 }, (_, index) => row(`task-${index}`));
     const state = createInstallState(plan(rows));
 
-    expect(visibleTasks(state.tasks)).toHaveLength(5);
-    expect(visibleTasks(state.tasks, 5).map((task) => task.id)).toEqual([
-      "task-0",
-      "task-1",
-      "task-2",
-      "task-3",
-      "task-4",
-    ]);
-
     let running = applyInstallEvent(state, { type: "status", taskId: "task-6", status: "running" });
     running = applyInstallEvent(running, { type: "status", taskId: "task-4", status: "failed" });
-    expect(visibleTasks(running.tasks).map((task) => task.id)).toContain("task-6");
     expect(summarizeInstall(running)).toMatchObject({ status: "failed", failed: ["task-4"] });
     expect(summarizeInstall(running, { cancelled: true })).toMatchObject({
       status: "cancelled",
@@ -101,8 +91,7 @@ describe("install screen", () => {
     const output = renderToString(
       createElement(InstallView, {
         tasks: state.tasks,
-        activeIds: ["a", "b"],
-        selectedId: "b",
+        focusIndex: 1,
         columns: 80,
         rows: 24,
       }),
@@ -131,8 +120,7 @@ describe("install screen", () => {
       const output = renderToString(
         createElement(InstallView, {
           tasks,
-          activeIds: ["a", "b"],
-          selectedId: "b",
+          focusIndex: 1,
           columns,
           rows,
           logLines,
@@ -156,8 +144,8 @@ describe("install screen", () => {
 
       // One outer edge for the task block/panel, one inset inside the panel.
       expect(border.indexOf("\u250c")).toBe(2);
-      expect(tabs.indexOf("Short task")).toBe(4);
-      expect(hint.indexOf("tab / shift+tab log")).toBe(4);
+      expect(tabs.indexOf("Log: A much longer task name")).toBe(4);
+      expect(hint.indexOf("↑/↓ tasks")).toBe(4);
       expect(log.indexOf("line-39")).toBe(4);
 
       expect(task.indexOf("\u203a")).toBe(2);
@@ -175,7 +163,7 @@ describe("install screen", () => {
     }
   });
 
-  test("shows one tab and only the honest ctrl-c hint when one task is active", () => {
+  test("does not offer tab cycling when only the selected task is active", () => {
     const tasks = [
       { id: "a", title: "Only task", depth: 0, status: "running", percent: null, logs: [] },
       { id: "b", title: "Finished task", depth: 0, status: "succeeded", percent: null, logs: [] },
@@ -183,8 +171,6 @@ describe("install screen", () => {
     const output = renderToString(
       createElement(InstallView, {
         tasks,
-        activeIds: ["a"],
-        selectedId: "a",
         columns: 80,
         rows: 24,
         logLines: [],
@@ -199,6 +185,83 @@ describe("install screen", () => {
 });
 
 describe("showInstall", () => {
+  test("scrolls to queued and failed tasks without losing the selected log as the run advances", async () => {
+    const { stdin, stdout } = ttyStreams();
+    let output = "";
+    stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    const frame = () => visibleScreen(output, 80, 24).join("\n");
+    const expectFrame = (text) => vi.waitFor(() => expect(frame()).toContain(text));
+    const press = async (key, text) => {
+      stdin.write(key);
+      await expectFrame(text);
+    };
+    const rows = Array.from({ length: 8 }, (_, index) => row(`task-${index}`));
+    rows[1].title = "OpenChamber";
+    let emit;
+    const session = showInstall({
+      plan: plan(rows),
+      stdin,
+      stdout,
+      run: async ({ onEvent, signal }) => {
+        emit = onEvent;
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      },
+    });
+    const status = (task, status, percent) =>
+      emit({ type: "status", taskId: `task-${task}`, status, percent });
+    const log = (task, text, stream = "stdout") =>
+      emit({ type: "log", taskId: `task-${task}`, stream, text });
+
+    try {
+      await expectFrame("Log: TASK-0");
+      expect(frame()).not.toContain("TASK-7");
+      status(0, "succeeded");
+      log(1, "OpenChamber installer failed", "stderr");
+      status(1, "failed");
+      status(5, "running", 42);
+      log(5, "active task log");
+      await expectFrame("active task log");
+      expect(frame()).toContain("42%");
+
+      await press("\u001b[B", "Log: TASK-6");
+      await press("\u001b[B", "Log: TASK-7");
+      expect(frame()).toMatch(/^  · TASK-7$/m);
+      expect(frame().split("\n").filter((line) => /^  [·›✓✗–] /.test(line))).toHaveLength(5);
+      expect(frame()).toContain("↑/↓ tasks");
+      expect(frame()).toContain("pgup/pgdn page");
+      expect(frame()).toContain("ctrl+c cancel");
+      expect(frame()).not.toContain("TASK-0");
+
+      status(5, "succeeded");
+      status(2, "running");
+      log(2, "different task started");
+      await vi.waitFor(() => expect(frame()).toMatch(/TASK-5\s+done/));
+      expect(frame()).toContain("Log: TASK-7");
+      await press("\u001b[5~", "Log: TASK-2");
+      await press("\u001b[6~", "Log: TASK-7");
+      for (const title of ["TASK-6", "TASK-5", "TASK-4", "TASK-3", "TASK-2", "OpenChamber"]) {
+        await press("\u001b[A", `Log: ${title}`);
+      }
+      await expectFrame("OpenChamber installer failed");
+      expect(frame()).toMatch(/^  ✗ OpenChamber\s+failed$/m);
+      status(3, "running", 70);
+      log(1, "failure details arrived");
+      await expectFrame("failure details arrived");
+      expect(frame()).toContain("Log: OpenChamber");
+      expect(frame()).toContain("70%");
+      expect(frame()).not.toContain("different task started");
+
+      await press("\u001b[A", "Log: TASK-0");
+      await press("\t", "different task started");
+      await press("\u001b[Z", "Log: TASK-3");
+      expect(frame()).toContain("tab / shift+tab log");
+    } finally {
+      stdin.write("\u0003");
+      await session;
+    }
+    await expect(session).resolves.toMatchObject({ status: "cancelled", failed: ["task-1"] });
+  });
+
   test("runs the engine and returns the actual task summary", async () => {
     const { stdin, stdout } = ttyStreams();
     const result = await showInstall({

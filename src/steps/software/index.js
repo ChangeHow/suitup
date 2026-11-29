@@ -21,6 +21,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { createFontAdapters } from "./fonts.js";
 import { SETUP_DIR } from "../../constants.js";
 import { downloadFile, runProcess as runProcessDefault } from "./process.js";
@@ -39,7 +40,7 @@ const PAPER_APP = "pap.er.app";
 const PAPER_DMG_FILE = "pap.er_v5.6.5_71_f9947c843c7e65.dmg";
 const PAPER_DMG_URL = `https://updates.paperapp.net/app/${PAPER_DMG_FILE}`;
 const OPENCHAMBER_APP = "OpenChamber.app";
-const OPENCHAMBER_RELEASE_URL = "https://api.github.com/repos/openchamber/openchamber/releases/latest";
+const OPENCHAMBER_DOWNLOAD_BASE = "https://downloads.openchamber.dev/desktop/stable/";
 const CHROME_APP = "Google Chrome.app";
 const CHROME_DMG_URL = "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg";
 const OBSIDIAN_APP = "Obsidian.app";
@@ -520,27 +521,84 @@ function defaultFetchJson(url, { fetchImpl = globalThis.fetch, signal } = {}) {
 }
 
 function homebrewAdapter(deps) {
-  function brewCommand(context) {
+  const installerUrl = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh";
+  const downloadTimeoutSeconds = 30;
+
+  function inspectBrew(context) {
     const prefix = context.env.HOMEBREW_PREFIX ||
       (context.platform === "darwin"
         ? context.arch === "arm64" ? "/opt/homebrew" : "/usr/local"
         : "/home/linuxbrew/.linuxbrew");
-    return findCommand(context, "brew", [join(prefix, "bin", "brew")]);
+    const prefixCommand = resolve(prefix, "bin", "brew");
+    if (context.platform !== "darwin") {
+      return { command: findCommand(context, "brew", [prefixCommand]) };
+    }
+    const candidates = new Set([
+      prefixCommand,
+      ...pathEntries(context).map((directory) => resolve(directory, "brew")),
+    ]);
+    let incomplete;
+    let blockReason;
+    for (const command of candidates) {
+      try {
+        const entry = lstatSync(command, { throwIfNoEntry: false });
+        if (!entry) continue;
+        const launcher = statSync(command, { throwIfNoEntry: false });
+        const recognizedLauncher = launcher?.isFile() && launcher.size <= 65_536 &&
+          readFileSync(command, "utf8").includes("Homebrew/brew.sh");
+        if (recognizedLauncher && (launcher.mode & 0o111) !== 0) {
+          accessSync(command, constants.R_OK | constants.X_OK);
+          const library = join(dirname(dirname(realpathSync(command))), "Library", "Homebrew");
+          // `brew --version` can rewrite Homebrew's Git version cache. Keep
+          // Review read-only by checking the launcher and its core files.
+          const core = ["brew.sh", "brew.rb"].map((file) => join(library, file));
+          if (core.every((file) => {
+            const stat = statSync(file, { throwIfNoEntry: false });
+            if (!stat?.isFile() || !stat.size) return false;
+            accessSync(file, constants.R_OK);
+            return true;
+          })) return { command };
+        }
+        const missingLegacyTarget = !launcher && entry.isSymbolicLink() &&
+          resolve(dirname(command), readlinkSync(command)) === resolve(prefix, "Homebrew", "bin", "brew");
+        if (command === prefixCommand && !recognizedLauncher && !missingLegacyTarget) {
+          blockReason ??= `Unrecognized file at the Homebrew installation path: ${command}`;
+        } else {
+          incomplete ??= command;
+        }
+      } catch (error) {
+        if (error.code === "ENOENT") incomplete ??= command;
+        else if (command === prefixCommand || error.code !== "ENOTDIR") {
+          blockReason ??= `Could not inspect the existing Homebrew at ${command}`;
+        }
+      }
+    }
+    return { incomplete, blockReason };
   }
 
   return {
     lane: "homebrew",
     inspect(entry, context) {
-      const installed = Boolean(brewCommand(context));
-      return {
-        installed,
-        ...(!installed && context.platform === "darwin" && {
-          preview: "May ask for macOS administrator authorization and its own confirmation after you apply",
-        }),
-      };
+      const { command, incomplete, blockReason } = inspectBrew(context);
+      if (command) {
+        return {
+          installed: true,
+          ...(context.platform === "darwin" && { preview: `Found Homebrew launcher and core files at ${command}` }),
+        };
+      }
+      if (blockReason) return { blocked: true, blockReason };
+      const prompt = "May ask for macOS administrator authorization and its own confirmation after you apply";
+      const preview = incomplete ? `Incomplete Homebrew at ${incomplete}. ${prompt}` : prompt;
+      return context.platform === "darwin" ? { installed: false, preview } : { installed: false };
     },
     async apply(entry, context) {
-      if (brewCommand(context)) return { reused: true };
+      function reuseExisting() {
+        const { command, blockReason } = inspectBrew(context);
+        if (command) return true;
+        if (blockReason) throw new Error(blockReason);
+        return false;
+      }
+      if (reuseExisting()) return { reused: true };
       const { suspendTerminal } = context;
       const env = {
         ...context.env,
@@ -556,11 +614,19 @@ function homebrewAdapter(deps) {
       const installDirectory = mkdtempSync(join(tmpdir(), "suitup-homebrew-"));
       const script = join(installDirectory, "install.sh");
       try {
-        await deps.download(
-          "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
-          script,
-          { fetchImpl: deps.fetchImpl, signal: context.signal }
-        );
+        const timeout = AbortSignal.timeout(downloadTimeoutSeconds * 1000);
+        const downloadSignal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
+        try {
+          await deps.download(installerUrl, script, { fetchImpl: deps.fetchImpl, signal: downloadSignal });
+        } catch (error) {
+          if (downloadSignal.aborted && downloadSignal.reason === timeout.reason) {
+            throw new Error(
+              `Homebrew installer download timed out after ${downloadTimeoutSeconds} seconds (${installerUrl})`,
+              { cause: error }
+            );
+          }
+          throw error;
+        }
         const install = () => deps.runProcess("/bin/bash", [script], {
           env,
           signal: context.signal,
@@ -568,15 +634,15 @@ function homebrewAdapter(deps) {
           ...(suspendTerminal && { foreground: true }),
         });
         // A separate setup session could have installed it during the download.
-        if (brewCommand(context)) return { reused: true };
+        if (reuseExisting()) return { reused: true };
         if (suspendTerminal) await suspendTerminal(install);
         else await install();
       } finally {
         rmSync(installDirectory, { recursive: true, force: true });
       }
 
-      if (!brewCommand(context)) {
-        throw new Error("Homebrew installation finished without creating the brew command");
+      if (!reuseExisting()) {
+        throw new Error("Homebrew installation finished without creating its launcher and core files");
       }
     },
   };
@@ -1157,23 +1223,25 @@ function openchamberAdapter(deps) {
   return dmgAppAdapter(deps, {
     name: OPENCHAMBER_APP,
     async resolveDmg(context) {
-      const release = await deps.fetchJson(OPENCHAMBER_RELEASE_URL, {
-        fetchImpl: deps.fetchImpl,
+      const architecture = macArch(context);
+      const manifestUrl = `${OPENCHAMBER_DOWNLOAD_BASE}latest-mac.yml`;
+      const response = await deps.fetchImpl(manifestUrl, {
         signal: context.signal,
+        headers: { "user-agent": "suitup" },
       });
-      const installers = (release.assets ?? []).filter((asset) =>
-        asset.name.toLowerCase().endsWith(".dmg")
-      );
-      const architecture =
-        context.arch === "arm64" ? /(arm64|aarch64|universal|all)/i : /(x64|x86_64|amd64|universal|all)/i;
-      const asset =
-        installers.find((candidate) => architecture.test(candidate.name)) ??
-        (installers.length === 1 ? installers[0] : null);
-      if (!asset) {
-        throw new Error("The latest OpenChamber release has no matching macOS disk image");
+      if (!response.ok) {
+        throw new Error(`Could not read the OpenChamber stable macOS manifest (HTTP ${response.status}): ${manifestUrl}`);
       }
-
-      return { url: asset.browser_download_url, filename: "OpenChamber.dmg" };
+      const manifest = parseYaml(await response.text(), { maxAliasCount: 0 });
+      const version = manifest?.version;
+      if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+        throw new Error(`The OpenChamber stable macOS manifest has no valid version: ${manifestUrl}`);
+      }
+      const filename = `OpenChamber-${version}-mac-${architecture}.dmg`;
+      if (!Array.isArray(manifest.files) || !manifest.files.some((file) => file?.url === filename)) {
+        throw new Error(`OpenChamber ${version} has no macOS ${architecture} disk image in its stable manifest`);
+      }
+      return { url: `${OPENCHAMBER_DOWNLOAD_BASE}${filename}`, filename };
     },
   });
 }

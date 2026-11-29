@@ -1,4 +1,5 @@
 #!/bin/sh
+# Represents the Homebrew/brew.sh launcher for read-only layout inspection.
 # Offline process double. Logs the invocation and exits 0 unless stated.
 printf '%s\n' "brew $*" >> "${SUITUP_DOUBLES_LOG:-/dev/null}"
 case "$1" in

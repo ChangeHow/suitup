@@ -2,7 +2,17 @@ import { createElement as h, useState, useSyncExternalStore } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { theme } from "../../shared/theme.js";
 import { truncate } from "../../shared/text.js";
-import { activeTasks, taskLogEntries, visibleTasks } from "./install.js";
+import { activeTasks, installTaskAnchor, taskLogEntries } from "./install.js";
+
+function taskViewportSize(rows) {
+  // Reserve the rest of the body for padding and the log panel.
+  return Math.max(1, Math.min(5, rows - 11));
+}
+
+function taskWindowStart(focus, size, total, offset = focus - Math.floor(size / 2)) {
+  const start = Math.min(offset, focus, total - size);
+  return Math.max(0, start, focus - size + 1);
+}
 
 function statusMark(status) {
   if (status === "running") return "\u203a";
@@ -34,8 +44,8 @@ function progressText(task, barWidth) {
 
 export function InstallView({
   tasks,
-  activeIds,
-  selectedId,
+  focusIndex = installTaskAnchor(tasks),
+  scrollOffset,
   logLines,
   columns = 80,
   rows = 24,
@@ -44,17 +54,23 @@ export function InstallView({
   const width = Math.max(30, columns);
   const taskWidth = Math.max(20, width - 4);
   const barWidth = width >= 90 ? 10 : 8;
-  const topRows = visibleTasks(tasks, 5);
-  const panelHeight = Math.max(8, rows - topRows.length - 3);
-  const logHeight = Math.max(3, panelHeight - 5);
-  const active = tasks.filter((task) => activeIds.includes(task.id));
-  const current = tasks.find((task) => task.id === selectedId) ?? active[0] ?? null;
+  const viewportSize = taskViewportSize(rows);
+  const start = taskWindowStart(focusIndex, viewportSize, tasks.length, scrollOffset);
+  const topRows = tasks.slice(start, start + viewportSize);
+  const panelHeight = Math.max(6, rows - topRows.length - 3);
+  const logHeight = panelHeight - 5;
+  const active = activeTasks(tasks);
+  const current = tasks[focusIndex];
+  const tabs = current ? [current, ...active.filter((task) => task.id !== current.id)] : [];
   const lines = (logLines ?? taskLogEntries(current)).slice(-logHeight);
-  const hint = interrupted
+  const hints = [];
+  if (tasks.length > 1) hints.push("↑/↓ tasks");
+  if (tasks.length > viewportSize) hints.push("pgup/pgdn page");
+  if (tabs.length > 1) hints.push("tab / shift+tab log");
+  hints.push("ctrl+c cancel");
+  const footer = interrupted
     ? "interrupted \u2014 waiting for running tasks to stop"
-    : active.length > 1
-      ? "tab / shift+tab log  \u00b7  ctrl+c cancel"
-      : "ctrl+c cancel";
+    : hints.join("  \u00b7  ");
 
   return h(
     Box,
@@ -63,6 +79,7 @@ export function InstallView({
       Box,
       { flexDirection: "column", width: taskWidth },
       ...topRows.map((task) => {
+        const focused = task.id === current?.id;
         const indent = "  ".repeat(task.depth ?? 0);
         const progress = progressText(task, barWidth);
         const mark = `${indent}${statusMark(task.status)} `;
@@ -75,17 +92,21 @@ export function InstallView({
           ? Math.max(2, taskWidth - mark.length - title.length - progress.length)
           : 0;
         return h(
-          Text,
-          { key: task.id, wrap: "truncate" },
-          h(Text, { color: statusColor(task.status) }, mark),
-          h(Text, { color: theme.text }, title),
-          progress
-            ? h(
-                Text,
-                { color: task.status === "running" ? theme.muted : statusColor(task.status) },
-                `${" ".repeat(gap)}${progress}`
-              )
-            : null
+          Box,
+          { key: task.id, backgroundColor: focused ? theme.focus : undefined },
+          h(
+            Text,
+            { wrap: "truncate" },
+            h(Text, { color: statusColor(task.status) }, mark),
+            h(Text, { bold: focused, color: theme.text }, title),
+            progress
+              ? h(
+                  Text,
+                  { color: task.status === "running" ? theme.muted : statusColor(task.status) },
+                  `${" ".repeat(gap)}${progress}`
+                )
+              : null
+          )
         );
       })
     ),
@@ -101,10 +122,11 @@ export function InstallView({
         width: taskWidth,
       },
       h(
-        Box,
-        { flexDirection: "row", height: 1 },
-        ...active.map((task) => {
-          const selected = task.id === selectedId;
+        Text,
+        { wrap: "truncate-end" },
+        h(Text, { color: theme.muted }, "Log: "),
+        ...tabs.map((task) => {
+          const selected = task.id === current.id;
           return h(
             Text,
             {
@@ -112,11 +134,11 @@ export function InstallView({
               backgroundColor: selected ? theme.surface : undefined,
               color: selected ? theme.accent : theme.muted,
             },
-            `${truncate(task.title, 24)}  `
+            selected ? truncate(task.title, taskWidth - 9) : `  ${truncate(task.title, 24)}`
           );
         })
       ),
-      h(Text, { color: theme.faint }, hint),
+      h(Text, { color: theme.faint, wrap: "truncate-end" }, footer),
       h(
         Box,
         { flexDirection: "column", height: logHeight, marginTop: 1 },
@@ -146,10 +168,10 @@ export function InstallScreen({
   const columns = columnsOverride ?? size.columns;
   const rows = rowsOverride ?? size.rows;
   const state = useSyncExternalStore(store.subscribe, store.getState);
-  const [selectedId, setSelectedId] = useState(null);
-  const active = activeTasks(state.tasks);
-  const effectiveId =
-    active.find((task) => task.id === selectedId)?.id ?? active[0]?.id ?? null;
+  const { tasks } = state;
+  const [manualFocus, setManualFocus] = useState(null);
+  const followIndex = installTaskAnchor(tasks);
+  const viewportSize = taskViewportSize(rows);
 
   useInput((input, key) => {
     if (key.ctrl && input === "c") {
@@ -157,20 +179,35 @@ export function InstallScreen({
       return;
     }
 
-    if (active.length < 2) return;
+    const page = key.pageUp || key.pageDown;
+    if (tasks.length < 2 || !(key.tab || key.upArrow || key.downArrow || page)) return;
 
-    const currentIndex = Math.max(0, active.findIndex((task) => task.id === effectiveId));
-    if (key.tab) {
-      const direction = key.shift ? -1 : 1;
-      const next = (currentIndex + direction + active.length) % active.length;
-      setSelectedId(active[next].id);
-    }
+    setManualFocus((previous) => {
+      const index = previous?.index ?? followIndex;
+      let next;
+      if (key.tab) {
+        const active = activeTasks(tasks);
+        if (active.length === 0) return previous;
+        const current = active.findIndex((task) => task.id === tasks[index].id);
+        const direction = key.shift ? -1 : 1;
+        const start = current === -1 && key.shift ? 0 : current;
+        const target = active[(start + direction + active.length) % active.length];
+        next = tasks.indexOf(target);
+      } else {
+        const distance = page ? viewportSize : 1;
+        const direction = key.upArrow || key.pageUp ? -1 : 1;
+        next = Math.max(0, Math.min(index + direction * distance, tasks.length - 1));
+      }
+      if (next === index) return previous;
+      const offset = taskWindowStart(index, viewportSize, tasks.length, previous?.offset);
+      return { index: next, offset: taskWindowStart(next, viewportSize, tasks.length, offset) };
+    });
   });
 
   return h(InstallView, {
-    tasks: state.tasks,
-    activeIds: active.map((task) => task.id),
-    selectedId: effectiveId,
+    tasks,
+    focusIndex: manualFocus?.index ?? followIndex,
+    scrollOffset: manualFocus?.offset,
     columns,
     rows,
     interrupted: state.interrupted === true,

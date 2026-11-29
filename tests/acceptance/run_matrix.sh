@@ -63,6 +63,7 @@ run clean_install_success_rebuild_80x24   # reuses success
 run clean_install_apply_interrupt_80x24   # reuses success
 run install_interrupt_100x32              # reuses all_clear
 run homebrew_foreground_100x32
+run homebrew_incomplete_100x32
 run homebrew_resume_interrupt_100x32
 
 # pass 2: same flows at 100x32

@@ -170,6 +170,8 @@ The picker computes implied checks from `dependsOn` and does not persist them. I
 
 Review uses the same nesting in one top-anchored visual-line scroll viewport. Root rows are grouped by action, and children with different actions show them inline. This display order does not change the engine's plan. Configuration rows show a short `preview` when present; `d` toggles the focused row's prerequisites, settings, paths, or extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, blockers, rebuild cues, and footer stay fixed. Displayed settings come from the templates and resources the adapters write.
 
+Install shows up to five tasks at a time. The list follows the first running task until the user moves focus. `↑`/`↓` and `PgUp`/`PgDn` can reach any task; `tab`/`shift+tab` navigate running tasks. The log pane shows the focused task's output, including after that task finishes or fails while the run continues.
+
 Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
 
 ## Accounts & access
