@@ -270,9 +270,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   com.lwouis.alt-tab-macos.plist       # AltTab preferences (when selected and absent)
 ```
 
-GUI apps install under `~/Applications`. An app already present in the shared `/Applications` folder is reused read-only, without copying or upgrading it; Suitup does not use sudo or change shared apps.
-
-If no usable AltTab copy exists, Review offers to reinstall an incomplete user bundle and shows its path. Suitup validates the replacement before moving the old bundle. See the [AltTab app guide](docs/apps.md#alttab).
+GUI apps install under `~/Applications`. Suitup reuses structurally valid bundles in the user or shared `/Applications` folder without upgrading them. If only a damaged user bundle exists, Review can offer a reinstall. Suitup validates the replacement and checks bundle identity before moving the old copy. The shared folder stays read-only. See the [app guide](docs/apps.md).
 
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 

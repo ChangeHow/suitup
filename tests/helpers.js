@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -14,6 +14,30 @@ export function createSandbox() {
       rmSync(path, { recursive: true, force: true });
     },
   };
+}
+
+export function makeAppBundle(app, { executable = "fixture-app", id = "test.suitup.app" } = {}) {
+  const contents = join(app, "Contents");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  writeFileSync(join(contents, "MacOS", executable), "fixture executable", { mode: 0o755 });
+  writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>${id}</string>
+<key>CFBundleExecutable</key><string>${executable}</string>
+</dict></plist>
+`);
+}
+
+export function readFixturePlist(command, args) {
+  const [operation, key, format, outputFlag, output, path] = args;
+  if (command !== "/usr/bin/plutil" || operation !== "-extract" || format !== "xml1" ||
+      outputFlag !== "-o" || output !== "-" ||
+      !["CFBundleExecutable", "CFBundleIdentifier"].includes(key)) {
+    throw new Error(`Unexpected plist command: ${command} ${args.join(" ")}`);
+  }
+  const value = readFileSync(path, "utf8").match(new RegExp(`<key>${key}</key><string>([^<]+)</string>`))?.[1];
+  if (!value) throw Object.assign(new Error(`Missing fixture metadata: ${key}`), { exitCode: 1 });
+  return { code: 0, stdout: `<plist version="1.0"><string>${value}</string></plist>\n`, stderr: "" };
 }
 
 /**

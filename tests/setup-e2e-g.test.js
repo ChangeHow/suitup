@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -9,7 +9,12 @@ import { createSetupRuntime } from "../src/setup/runtime.js";
 import { readState, writeState } from "../src/setup/state.js";
 import { ghosttyThemePath } from "../src/setup/ghostty-theme.js";
 import { runSetupFlow } from "../src/setup-flow.js";
-import { visibleScreen } from "./helpers.js";
+import { makeAppBundle, visibleScreen } from "./helpers.js";
+
+vi.mock("../src/steps/software/process.js", async (importOriginal) => {
+  const { readFixturePlist } = await import("./helpers.js");
+  return { ...(await importOriginal()), runProcess: readFixturePlist };
+});
 
 const sandboxes = [];
 
@@ -49,16 +54,14 @@ afterEach(async () => {
 describe("public setup flow integration", () => {
   test("a saved Ghostty theme reuses the app and writes only the selected configuration", async () => {
     const context = await isolate();
-    await mkdir(join(context.home, "Applications", "Ghostty.app"), { recursive: true });
+    makeAppBundle(join(context.home, "Applications", "Ghostty.app"));
     await writeState(["ghostty-theme"], context);
     const runtime = createSetupRuntime({ context });
     const catalog = loadCatalog({ platform: context.platform, arch: context.arch });
     const { stdin, stdout, text } = ttyStreams();
 
-    setTimeout(() => stdin.write("\r"), 150);
-    setTimeout(() => stdin.write("\r"), 900);
-
-    const result = await runSetupFlow({
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network in setup fixture"));
+    const pending = runSetupFlow({
       context,
       catalog,
       engine: runtime.engine,
@@ -69,6 +72,20 @@ describe("public setup flow integration", () => {
       stdin,
       stdout,
     });
+    const frame = () => visibleScreen(text(), 80, 24).join("\n");
+    let result;
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("space toggle"));
+      stdin.write("\r");
+      await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+      stdin.write("\r");
+      result = await pending;
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      stdin.write("\u0003");
+      await pending.catch(() => {});
+      fetch.mockRestore();
+    }
 
     expect(result.status).toBe("applied");
     expect(result.plan.rows.map((row) => [row.id, row.decision.action, row.implied])).toEqual([

@@ -270,9 +270,7 @@ Clean & Install 会：
   com.lwouis.alt-tab-macos.plist       # AltTab 偏好设置（选择且文件不存在时）
 ```
 
-GUI 应用安装到 `~/Applications`。共享 `/Applications` 中已有的应用会被只读复用，不复制也不升级；Suitup 不使用 sudo，也不会修改共享应用。
-
-如果找不到可用的 AltTab，Review 会列出残缺用户副本的路径，并在确认后安排重装。Suitup 会先检查新应用，再移动旧副本。参见 [AltTab 应用指南](docs/apps.zh-CN.md#alttab)。
+GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中结构完整的应用包会被复用，不会升级。如果只剩损坏的用户副本，Review 可以列出重装计划；Suitup 会先验证新包并核对应用身份，再移动旧副本。共享目录始终只读。参见[应用指南](docs/apps.zh-CN.md)。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 

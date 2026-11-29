@@ -22,6 +22,7 @@ import { createEngine } from "../src/setup/engine.js";
 import { createPlan } from "../src/setup/plan.js";
 import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
 import { createSoftwareAdapters } from "../src/steps/software/index.js";
+import { makeAppBundle, readFixturePlist } from "./helpers.js";
 
 function makeExecutable(path, contents = "") {
   mkdirSync(dirname(path), { recursive: true });
@@ -63,12 +64,13 @@ function dmgHarness(appName) {
     downloads.push(url);
     writeFileSync(destination, "disk image");
   });
-  const runProcess = vi.fn(async (command, args) => {
+  const runProcess = vi.fn(async (command, args, options) => {
+    if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
     if (command === "/usr/bin/sw_vers") {
       return { code: 0, stdout: "15.6\n", stderr: "" };
     }
     if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
-      mkdirSync(join(args[args.indexOf("-mountpoint") + 1], appName), { recursive: true });
+      makeAppBundle(join(args[args.indexOf("-mountpoint") + 1], appName));
     }
     return { code: 0, stdout: "", stderr: "" };
   });
@@ -76,21 +78,7 @@ function dmgHarness(appName) {
 }
 
 function makeAltTabBundle(app) {
-  const contents = join(app, "Contents");
-  makeExecutable(join(contents, "MacOS", "AltTab"), "fixture executable");
-  writeFileSync(join(contents, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleExecutable</key><string>AltTab</string></dict></plist>
-`);
-}
-
-function readAltTabPlist(command, args, { env }) {
-  if (process.platform === "darwin") {
-    return { code: 0, stdout: execFileSync(command, args, { env, encoding: "utf8" }), stderr: "" };
-  }
-  expect(command).toBe("/usr/bin/plutil");
-  expect(args.slice(0, -1)).toEqual(["-extract", "CFBundleExecutable", "raw", "-expect", "string", "-o", "-"]);
-  expect(readFileSync(args.at(-1), "utf8")).toContain("<key>CFBundleExecutable</key><string>AltTab</string>");
-  return { code: 0, stdout: "AltTab\n", stderr: "" };
+  makeAppBundle(app, { executable: "AltTab" });
 }
 
 describe("software catalog", () => {
@@ -301,11 +289,9 @@ describe("software adapters", () => {
   test("inspects fnm, pnpm, VS Code, OpenChamber, and Ghostty without writing", async () => {
     const context = makeContext(sandbox);
     const adapters = createSoftwareAdapters({
-      runProcess: vi.fn(async (command) => ({
-        code: 0,
-        stdout: command === "/usr/bin/sw_vers" ? "15.6\n" : "",
-        stderr: "",
-      })),
+      runProcess: vi.fn(async (command, args, options) => command === "/usr/bin/plutil"
+        ? readFixturePlist(command, args, options)
+        : { code: 0, stdout: command === "/usr/bin/sw_vers" ? "15.6\n" : "", stderr: "" }),
       download: vi.fn(),
       fetchJson: vi.fn(),
     });
@@ -319,7 +305,7 @@ describe("software adapters", () => {
       configured: false,
       preview: expect.stringContaining("showHiddenWindows=1"),
     });
-    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: false });
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: false });
     expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["ghostty-app"].inspect({}, context)).toEqual({ installed: false });
@@ -357,11 +343,13 @@ describe("software adapters", () => {
       "Keka.app",
       "pap.er.app",
     ]) {
-      mkdirSync(join(sandbox, "Applications", app), { recursive: true });
+      makeAppBundle(join(sandbox, "Applications", app));
     }
-    mkdirSync(join(sandbox, "Applications", "Alfred 5.app"), { recursive: true });
-    mkdirSync(join(sandbox, "Applications", "Loomhand", "Shuttle.app"), { recursive: true });
-    makeExecutable(join(sandbox, ".local", "bin", "shuttle"));
+    const alfred = join(sandbox, "Applications", "Alfred 5.app");
+    makeAppBundle(alfred);
+    const shuttle = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
+    makeAppBundle(shuttle, { executable: "shuttle" });
+    symlinkSync(join(shuttle, "Contents", "MacOS", "shuttle"), join(sandbox, ".local", "bin", "shuttle"));
     mkdirSync(join(sandbox, "Library", "Fonts"), { recursive: true });
     for (const file of [
       ...FONT_PACKAGES["font-monaspace"].files,
@@ -370,13 +358,10 @@ describe("software adapters", () => {
       writeFileSync(join(sandbox, "Library", "Fonts", file.target), "font");
     }
 
-    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["obsidian-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["alfred-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true });
+    for (const id of ["chrome-app", "obsidian-app", "raycast-app", "iina-app", "keka-app", "paper-app"]) {
+      expect(await adapters[id].inspect({}, context), id).toMatchObject({ installed: true });
+    }
+    expect(await adapters["alfred-app"].inspect({}, context)).toEqual({ installed: true, targets: [alfred] });
     expect(await adapters["font-monaspace"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["font-maple-mono-nf-cn"].inspect({}, context)).toEqual({
       installed: true,
@@ -386,12 +371,12 @@ describe("software adapters", () => {
     expect(adapters.pnpm.inspect({}, context)).toEqual({ installed: true });
     expect(adapters.bat.inspect({}, context)).toEqual({ installed: true });
     expect(adapters["fnm-node"].inspect({}, context)).toEqual({ installed: true });
-    expect(adapters["vscode-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(adapters["alttab-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["vscode-app"].inspect({}, context)).toMatchObject({ installed: true });
+    expect(await adapters["alttab-app"].inspect({}, context)).toMatchObject({ installed: true });
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: true });
     expect(adapters["github-cli"].inspect({}, context)).toEqual({ installed: true });
-    expect(adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: true });
-    expect(adapters["ghostty-app"].inspect({}, context)).toEqual({
+    expect(await adapters["openchamber-desktop"].inspect({}, context)).toMatchObject({ installed: true });
+    expect(await adapters["ghostty-app"].inspect({}, context)).toEqual({
       installed: true,
       targets: [join(sandbox, "Applications", "Ghostty.app")],
     });
@@ -543,19 +528,20 @@ esac
 
   test("supports the VS Code code command and refuses to overwrite a conflict", async () => {
     const adapters = createSoftwareAdapters({
-      runProcess: vi.fn(),
+      runProcess: readFixturePlist,
       download: vi.fn(),
       fetchJson: vi.fn(),
     });
     const context = makeContext(sandbox);
     const app = join(sandbox, "Applications", "Visual Studio Code.app");
+    makeAppBundle(app);
     const binary = join(app, "Contents", "Resources", "app", "bin", "code");
     makeExecutable(binary);
 
-    expect(adapters["vscode-code"].inspect({}, context)).toEqual({ configured: false });
+    expect(await adapters["vscode-code"].inspect({}, context)).toEqual({ configured: false });
     await adapters["vscode-code"].apply({}, { ...context, log: () => {} });
     expect(readlinkSync(join(sandbox, ".local", "bin", "code"))).toBe(binary);
-    expect(adapters["vscode-code"].inspect({}, context)).toEqual({ configured: true });
+    expect(await adapters["vscode-code"].inspect({}, context)).toEqual({ configured: true });
 
     rmSync(join(sandbox, ".local", "bin", "code"));
     makeExecutable(join(sandbox, ".local", "bin", "code"), "other");
@@ -563,6 +549,41 @@ esac
       adapters["vscode-code"].apply({}, { ...context, log: () => {} })
     ).rejects.toThrow(/different code command/);
     expect(readFileSync(join(sandbox, ".local", "bin", "code"), "utf8")).toBe("other");
+  });
+
+  test("does not publish an interrupted VS Code ZIP, then retries and reuses", async () => {
+    const context = makeContext(sandbox);
+    const applications = join(sandbox, "Applications");
+    const app = join(applications, "Visual Studio Code.app");
+    const download = vi.fn(async (_url, destination) => writeFileSync(destination, "zip"));
+    let interrupted = true;
+    const runProcess = async (command, args, options) => {
+      if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
+      expect(command).toBe("/usr/bin/ditto");
+      const candidate = join(args.at(-1), basename(app));
+      if (interrupted) {
+        mkdirSync(candidate);
+        throw new Error("ZIP extraction interrupted");
+      }
+      makeAppBundle(candidate);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const { "vscode-app": vscode } = createSoftwareAdapters({ download, runProcess });
+    await expect(vscode.apply({}, context)).rejects.toThrow("ZIP extraction interrupted");
+    expect(readdirSync(applications)).toEqual([]);
+    expect(await vscode.inspect({}, context)).toEqual({ installed: false });
+
+    interrupted = false;
+    await vscode.apply({}, context);
+    await vscode.apply({}, context);
+    expect(readdirSync(applications)).toEqual([basename(app)]);
+    expect(await vscode.inspect({}, context)).toEqual({ installed: true, targets: [app] });
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(download).toHaveBeenLastCalledWith(
+      "https://update.code.visualstudio.com/latest/darwin-arm64/stable",
+      expect.any(String),
+      expect.any(Object)
+    );
   });
 
   test("retries AltTab after partial extraction and reuses the published bundle", async () => {
@@ -589,7 +610,7 @@ esac
         }
         return { code: 0, stdout: "", stderr: "" };
       }
-      return readAltTabPlist(command, args, { env: context.env });
+      return readFixturePlist(command, args, { env: context.env });
     });
     const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
     const engine = createEngine({ context, adapters });
@@ -649,7 +670,7 @@ esac
       .mockImplementation(async (_url, destination) => writeFileSync(destination, "zip"));
     let invalidCandidate = true;
     const runProcess = vi.fn(async (command, args, options) => {
-      if (command !== "/usr/bin/ditto") return readAltTabPlist(command, args, options);
+      if (command !== "/usr/bin/ditto") return readFixturePlist(command, args, options);
       expect(readFileSync(plist, "utf8")).toBe(oldPlist);
       const staged = join(args.at(-1), "AltTab.app");
       makeAltTabBundle(staged);
@@ -664,7 +685,7 @@ esac
     const adapter = adapters["alttab-app"];
 
     expect(appRow(await plan())).toMatchObject({
-      preview: `Reinstall incomplete AltTab at ${app}`,
+      preview: `Reinstall incomplete AltTab at ${app} after checking its bundle ID`,
       decision: { action: "install" },
     });
     expect(download).not.toHaveBeenCalled();
@@ -731,7 +752,7 @@ esac
     writeFileSync(userApp, "user data");
     const download = vi.fn(async (_url, destination) => writeFileSync(destination, "zip"));
     const runProcess = async (command, args, options) => {
-      if (command !== "/usr/bin/ditto") return readAltTabPlist(command, args, options);
+      if (command !== "/usr/bin/ditto") return readFixturePlist(command, args, options);
       makeAltTabBundle(join(args.at(-1), "AltTab.app"));
       return { code: 0, stdout: "", stderr: "" };
     };
@@ -798,40 +819,86 @@ esac
       }
       throw new Error(`Unexpected download: ${url}`);
     });
-    const runProcess = vi.fn(async (command, args) => {
+    let incomplete = true;
+    const runProcess = vi.fn(async (command, args, options) => {
+      if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
       if (command === "/usr/bin/sw_vers") {
         return { code: 0, stdout: "15.0\n", stderr: "" };
       }
       if (command === "tar") {
         const destination = args[args.indexOf("-C") + 1];
-        makeExecutable(
-          join(destination, "Shuttle.app", "Contents", "MacOS", "shuttle"),
-          "#!/bin/sh\n"
-        );
+        const bundle = join(destination, "Shuttle.app");
+        makeAppBundle(bundle, { executable: "shuttle" });
+        if (incomplete) rmSync(join(bundle, "Contents", "MacOS", "shuttle"));
         return { code: 0, stdout: "", stderr: "" };
       }
       throw new Error(`Unexpected command: ${command}`);
     });
     const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
     const context = makeContext(sandbox);
+    const app = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
+    const bin = join(sandbox, ".local", "bin", "shuttle");
+    const command = join(app, "Contents", "MacOS", "shuttle");
+    mkdirSync(app, { recursive: true });
+    mkdirSync(dirname(bin), { recursive: true });
+    symlinkSync(command, bin);
 
-    expect(await adapters.shuttle.inspect({}, context)).toEqual({ installed: false });
-    await adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} });
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
+      installed: false,
+      preview: `Reinstall incomplete Shuttle at ${app}`,
+    });
+    await expect(adapters.shuttle.apply({}, context)).rejects.toThrow(/incomplete Shuttle\.app bundle/);
+    expect(readdirSync(app)).toEqual([]);
+    expect(readdirSync(dirname(app))).toEqual(["Shuttle.app"]);
+    expect(readlinkSync(bin)).toBe(command);
+    expect(existsSync(bin)).toBe(false);
+    downloads.length = 0;
+    incomplete = false;
+    rmSync(bin);
+    const link = fs.symlinkSync;
+    const failCommandLink = vi.spyOn(fs, "symlinkSync").mockImplementation((target, destination, type) => {
+      if (destination === bin) throw new Error("Shuttle link creation failed");
+      return link(target, destination, type);
+    });
+    syncBuiltinESMExports();
+    try {
+      await expect(adapters.shuttle.apply({}, context)).rejects.toThrow("Shuttle link creation failed");
+    } finally {
+      failCommandLink.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(existsSync(command)).toBe(true);
+    expect(existsSync(bin)).toBe(false);
 
     expect(downloads).toEqual([
       "https://github.com/loomhand/shuttle/releases/download/v0.1.62/shuttle-v0.1.62-macos-arm64.tar.gz",
       "https://github.com/loomhand/shuttle/releases/download/v0.1.62/SHA256SUMS",
     ]);
-    const app = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
-    const bin = join(sandbox, ".local", "bin", "shuttle");
-    expect(existsSync(app)).toBe(true);
-    expect(readlinkSync(bin)).toBe(join(app, "Contents", "MacOS", "shuttle"));
+    expect(readdirSync(dirname(app))).toEqual(["Shuttle.app"]);
     expect(
       runProcess.mock.calls.some(([command]) => String(command).includes("serve"))
     ).toBe(false);
 
     downloads.length = 0;
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
+      installed: false,
+      preview: `Repair Shuttle command link at ${bin}`,
+    });
     await adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} });
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: true });
+    expect(readlinkSync(bin)).toBe(command);
+    expect(existsSync(bin)).toBe(true);
+    expect(downloads).toEqual([]);
+
+    rmSync(bin);
+    makeExecutable(bin, "user command");
+    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
+      installed: false,
+      blocked: true,
+      blockReason: expect.stringContaining(bin),
+    });
+    await expect(adapters.shuttle.apply({}, context)).rejects.toThrow(/different shuttle command/);
+    expect(readFileSync(bin, "utf8")).toBe("user command");
     expect(downloads).toEqual([]);
   });
 
@@ -1050,14 +1117,18 @@ esac
       if (url === "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json") {
         return { latestVersion: "1.15.1" };
       }
+      if (url === "https://api.github.com/repos/openchamber/openchamber/releases/latest") {
+        return { assets: [{ name: "OpenChamber-arm64.dmg", browser_download_url: "https://fixture.invalid/openchamber.dmg" }] };
+      }
       throw new Error(`Unexpected release lookup: ${url}`);
     });
-    const runProcess = vi.fn(async (command, args) => {
+    const runProcess = vi.fn(async (command, args, options) => {
+      if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
       if (command === "/usr/bin/sw_vers") {
         return { code: 0, stdout: "26.0\n", stderr: "" };
       }
       if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
-        mkdirSync(join(args[args.indexOf("-mountpoint") + 1], mountedApp), { recursive: true });
+        makeAppBundle(join(args[args.indexOf("-mountpoint") + 1], mountedApp));
       }
       return { code: 0, stdout: "", stderr: "" };
     });
@@ -1088,6 +1159,8 @@ esac
         "pap.er.app",
         "https://updates.paperapp.net/app/pap.er_v5.6.5_71_f9947c843c7e65.dmg",
       ],
+      ["ghostty-app", "Ghostty.app", "https://release.files.ghostty.org/stable/Ghostty.dmg"],
+      ["openchamber-desktop", "OpenChamber.app", "https://fixture.invalid/openchamber.dmg"],
     ]) {
       mountedApp = app;
       await adapters[id].apply({ id }, { ...context, log: () => {} });
@@ -1123,23 +1196,72 @@ esac
     expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(false);
   });
 
+  test("stages the DMG copy and replaces only the matching damaged user bundle", async () => {
+    const sharedDir = join(sandbox, "shared-apps");
+    const context = userApplicationsContext(sandbox, sharedDir);
+    const app = join(sandbox, "Applications", "Google Chrome.app");
+    const shared = join(sharedDir, basename(app));
+    mkdirSync(shared, { recursive: true });
+    const harness = dmgHarness(basename(app));
+    const { "chrome-app": chrome } = createSoftwareAdapters(harness);
+
+    const copy = fs.cpSync;
+    const interruptCopy = vi.spyOn(fs, "cpSync").mockImplementation((source, destination, options) => {
+      if (basename(destination) !== basename(app)) return copy(source, destination, options);
+      mkdirSync(destination);
+      throw new Error("DMG copy interrupted");
+    });
+    syncBuiltinESMExports();
+    try {
+      await expect(chrome.apply({}, context)).rejects.toThrow("DMG copy interrupted");
+    } finally {
+      interruptCopy.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(readdirSync(dirname(app))).toEqual([]);
+    expect(await chrome.inspect({}, context)).toEqual({ installed: false });
+
+    makeAppBundle(app, { id: "test.other.bundle" });
+    const executable = join(app, "Contents", "MacOS", "fixture-app");
+    rmSync(executable);
+    const plist = join(app, "Contents", "Info.plist");
+    const otherIdentity = readFileSync(plist, "utf8");
+    expect(await chrome.inspect({}, context)).toMatchObject({
+      installed: false,
+      preview: expect.stringContaining(app),
+    });
+    await expect(chrome.apply({}, context)).rejects.toThrow(/bundle identifier does not match/);
+    expect(readFileSync(plist, "utf8")).toBe(otherIdentity);
+    expect(existsSync(executable)).toBe(false);
+
+    makeAppBundle(app);
+    rmSync(executable);
+    await chrome.apply({}, context);
+    expect(existsSync(executable)).toBe(true);
+    expect(readdirSync(dirname(app))).toEqual([basename(app)]);
+    expect(readdirSync(shared)).toEqual([]);
+    await chrome.apply({}, context);
+    expect(harness.downloads).toHaveLength(3);
+  });
+
   test("reuses a shared app read-only without copying or downloading", async () => {
     const sharedDir = join(sandbox, "shared-apps");
-    mkdirSync(join(sharedDir, "Google Chrome.app"), { recursive: true });
+    const sharedApp = join(sharedDir, "Google Chrome.app");
+    makeAppBundle(sharedApp);
     const context = userApplicationsContext(sandbox, sharedDir);
     const download = vi.fn();
-    const runProcess = vi.fn();
+    const runProcess = vi.fn(readFixturePlist);
     const adapters = createSoftwareAdapters({
       runProcess,
       download,
       fetchJson: vi.fn(),
     });
 
-    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["chrome-app"].inspect({}, context)).toEqual({ installed: true, targets: [sharedApp] });
     await adapters["chrome-app"].apply({ id: "chrome-app" }, { ...context, log: () => {} });
 
     expect(download).not.toHaveBeenCalled();
-    expect(runProcess).not.toHaveBeenCalled();
+    expect(runProcess.mock.calls.every(([command]) => command === "/usr/bin/plutil")).toBe(true);
     expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(true);
     expect(existsSync(join(sandbox, "Applications"))).toBe(false);
   });
@@ -1170,18 +1292,20 @@ esac
 
   test("reuses a shared OpenChamber app without release lookup or download", async () => {
     const sharedDir = join(sandbox, "shared-apps");
-    mkdirSync(join(sharedDir, "OpenChamber.app"), { recursive: true });
+    const sharedApp = join(sharedDir, "OpenChamber.app");
+    makeAppBundle(sharedApp);
     const context = userApplicationsContext(sandbox, sharedDir);
     const download = vi.fn();
     const fetchJson = vi.fn();
     const adapters = createSoftwareAdapters({
-      runProcess: vi.fn(),
+      runProcess: readFixturePlist,
       download,
       fetchJson,
     });
 
     expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({
       installed: true,
+      targets: [sharedApp],
     });
     await adapters["openchamber-desktop"].apply(
       { id: "openchamber-desktop" },
@@ -1194,9 +1318,10 @@ esac
   });
 
   test("reuses an existing Pap.er app without downloading or launching it", async () => {
-    mkdirSync(join(sandbox, "Applications", "pap.er.app"), { recursive: true });
+    const app = join(sandbox, "Applications", "pap.er.app");
+    makeAppBundle(app);
     const download = vi.fn();
-    const runProcess = vi.fn();
+    const runProcess = vi.fn(readFixturePlist);
     const adapters = createSoftwareAdapters({
       runProcess,
       download,
@@ -1204,11 +1329,11 @@ esac
     });
     const context = makeContext(sandbox);
 
-    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true });
+    expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: true, targets: [app] });
     await adapters["paper-app"].apply({ id: "paper" }, { ...context, log: () => {} });
 
     expect(download).not.toHaveBeenCalled();
-    expect(runProcess).not.toHaveBeenCalled();
+    expect(runProcess.mock.calls.every(([command]) => command === "/usr/bin/plutil")).toBe(true);
   });
 
   test("uses the official Raycast 1 universal build before macOS 26 and on Intel", async () => {
@@ -1221,14 +1346,13 @@ esac
         downloads.push(url);
         writeFileSync(destination, "disk image");
       });
-      const runProcess = vi.fn(async (command, args) => {
+      const runProcess = vi.fn(async (command, args, options) => {
+        if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
         if (command === "/usr/bin/sw_vers") {
           return { code: 0, stdout: `${version}\n`, stderr: "" };
         }
         if (command === "/usr/bin/hdiutil" && args[0] === "attach") {
-          mkdirSync(join(args[args.indexOf("-mountpoint") + 1], "Raycast.app"), {
-            recursive: true,
-          });
+          makeAppBundle(join(args[args.indexOf("-mountpoint") + 1], "Raycast.app"));
         }
         return { code: 0, stdout: "", stderr: "" };
       });
@@ -1244,17 +1368,18 @@ esac
   });
 
   test("reuses an existing Raycast install before checking macOS compatibility", async () => {
-    const runProcess = vi.fn();
+    const runProcess = vi.fn(readFixturePlist);
     const adapters = createSoftwareAdapters({
       runProcess,
       download: vi.fn(),
       fetchJson: vi.fn(),
     });
     const context = makeContext(sandbox);
-    mkdirSync(join(sandbox, "Applications", "Raycast.app"), { recursive: true });
+    const app = join(sandbox, "Applications", "Raycast.app");
+    makeAppBundle(app);
 
-    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true });
-    expect(runProcess).not.toHaveBeenCalled();
+    expect(await adapters["raycast-app"].inspect({}, context)).toEqual({ installed: true, targets: [app] });
+    expect(runProcess.mock.calls.every(([command]) => command === "/usr/bin/plutil")).toBe(true);
   });
 
   test("blocks Raycast when the Mac is older than the official macOS 13 minimum", async () => {

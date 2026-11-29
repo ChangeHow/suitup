@@ -21,7 +21,9 @@
 | Agents | — | OpenCode TUI、Codex CLI | — |
 | Integrations | VS Code 命令 | — | — |
 
-新安装的 GUI 应用会放在当前用户的 `~/Applications`。Suitup 也会只读检查共享的 `/Applications`，已有应用直接复用，不复制、不升级。Shuttle 保持其明确的 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的 sandbox/覆盖路径，不是自动回退到共享位置。
+新安装的 GUI 应用会放在当前用户的 `~/Applications`。用户或共享 Applications 目录中的应用包，只要 `Info.plist` 可读且指向 `Contents/MacOS` 下非空的可执行文件，就会被复用。共享 `/Applications` 始终只读：如果共享副本损坏且用户目标路径空闲，Suitup 会安装一份用户副本。Shuttle 保持 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的沙箱或覆盖路径，不是共享目录的自动回退。
+
+如果没有可用副本，Review 会列出用户目标路径中损坏应用包的重装计划。Suitup 会在同一磁盘的暂存目录里验证下载的新包；只有旧包的 bundle ID 与新包一致，或目标 `.app` 目录为空，才会替换。最终移入失败时，Suitup 会恢复旧包，或报告旧包的保留路径。无关文件、损坏的软链接等无法确认的项目会保留原样。检查不会验证签名或启动应用。
 
 Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
 
@@ -35,7 +37,7 @@ Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin�
 
 Shuttle 是可选的、默认不勾选的 Developer tools 选项：面向 OpenChamber CUA 的免费本地 computer-use 运行时。Suitup 从官方 GitHub release 归档（已校验 SHA-256）安装 Shuttle v0.1.62 到 `~/Applications/Loomhand/Shuttle.app`，并在 `~/.local/bin/shuttle` 写入 `shuttle` 命令 shim。Shuttle 要求 macOS 13.5 或更高。
 
-- 已存在的 `Shuttle.app` 会被复用，Suitup 只确保命令 shim 存在。
+- 可用的 `Shuttle.app` 只缺命令链接，或 Suitup 管理的链接已失效时，只修链接。损坏的应用无法提供可用命令，按上述流程重装。目标路径上的无关命令会保留原样。
 - Suitup 不会启动 Shuttle 或它的守护进程，也不会向 OpenChamber 注册。macOS 权限和 MCP 注册保持手动；[`Accounts & access`](../README.zh-CN.md#accounts--access) 阶段只显示提醒。
 
 ## GitHub CLI
@@ -48,8 +50,7 @@ AltTab 是可选的、默认不勾选的 Apps 选项：免费的 Windows 风格 
 
 - 选择 AltTab 会同时规划 `~/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。Review 中应用显示在 Install，偏好设置目标显示在 Configuration。
 - 偏好文件不存在时，Suitup 写入内置 plist；如果文件已存在，则逐字节保留，报告为 reuse，不合并也不覆盖用户键值。
-- `~/Applications` 或 `/Applications` 中的 AltTab，如果其 `Info.plist` 指向 `Contents/MacOS` 中非空且可执行的文件，Suitup 就会复用。残缺的共享副本会保留原样；需要安装时，仍装到 `~/Applications`。
-- 如果没有可用副本，且 `~/Applications/AltTab.app` 是残缺的应用包，Review 会在 Install 下列出重装计划。确认后，Suitup 会先下载、解压并检查新应用，再移动旧副本。若最终移入失败，Suitup 会恢复旧副本；无法安全恢复时，会告知旧副本的保留路径。如果该路径被无关文件或损坏的软链接占用，Review 会提示先移开。
+- AltTab 与其他 GUI 应用使用相同的应用包检查和重装流程。重装应用会保留已有 AltTab 偏好设置。
 - Suitup 不启动应用，也不授予 macOS 权限。
 - 上游免费应用可能提供可选的 14 天 Pro 试用；Suitup 不购买、也不配置任何付费计划。
 - 如果应用安装失败，依赖的偏好写入会被跳过。

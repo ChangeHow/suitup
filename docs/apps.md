@@ -21,7 +21,9 @@ Current catalog groups, in list order:
 | Agents | — | OpenCode TUI, Codex CLI | — |
 | Integrations | VS Code command | — | — |
 
-Newly installed GUI apps go under the current user's `~/Applications`. Suitup also looks in the shared `/Applications` folder read-only and reuses an app already there instead of copying or upgrading it. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
+Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
+
+If no usable copy exists, Review offers to reinstall a damaged bundle at the intended user path. Suitup validates the download in a same-volume staging directory and replaces the old bundle only if its bundle ID matches the download or the intended `.app` folder is empty. If the final move fails, Suitup restores the original or reports its recovery path. Unrecognized entries such as unrelated files or damaged symlinks are left untouched. These checks do not verify signatures or launch apps.
 
 Ghostty, the installable Apps and Fonts choices, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
@@ -35,7 +37,7 @@ Choices in the last column have no verified non-Homebrew installer in this relea
 
 Shuttle is an optional, unchecked Developer tools choice: the free local computer-use runtime for OpenChamber CUA. Suitup installs Shuttle v0.1.62 from the official GitHub release archive (SHA-256 verified) as `~/Applications/Loomhand/Shuttle.app` and writes a `shuttle` command shim at `~/.local/bin/shuttle`. Shuttle requires macOS 13.5 or later.
 
-- An existing `Shuttle.app` is reused; Suitup only makes sure the command shim exists.
+- A valid `Shuttle.app` with a missing or stale Suitup link only needs a link repair. A broken app cannot produce a working command; it follows the reinstall path described above. An unrelated command at the target path is left untouched.
 - Suitup never launches Shuttle, starts its daemon, or registers it with OpenChamber. macOS permissions and MCP registration stay manual; the [`Accounts & access`](../README.md#accounts--access) stage only shows the reminder.
 
 ## GitHub CLI
@@ -48,8 +50,7 @@ AltTab is an optional, unchecked Apps choice: a free Windows-style `Option-Tab` 
 
 - Selecting AltTab plans both `~/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. Review shows the app under Install and the preference target under Configuration.
 - If the preference file is absent, Suitup writes the bundled plist. If any file already exists, Suitup preserves it byte-for-byte, reports it as reuse, and does not merge or overwrite user keys and values.
-- Suitup reuses an AltTab bundle in `~/Applications` or `/Applications` when its `Info.plist` points to a nonempty executable in `Contents/MacOS`. It leaves a broken shared copy alone and installs in `~/Applications` if needed.
-- If no usable copy exists and `~/Applications/AltTab.app` is an incomplete bundle, Review lists a reinstall under Install. On confirmation Suitup downloads, extracts, and checks the replacement before moving the old bundle. If the final move fails, Suitup restores the original or reports where it was kept if it cannot safely restore it. If the path is occupied by an unrelated file or a damaged symlink, Review asks you to move it aside.
+- AltTab uses the same bundle checks and reinstall behavior as other GUI apps. Reinstalling the app preserves existing AltTab preferences.
 - Suitup does not launch the app or grant macOS permissions.
 - The upstream free app may offer an optional 14-day Pro trial. Suitup does not purchase it or configure any paid plan.
 - If the app install fails, the dependent preference write is skipped.

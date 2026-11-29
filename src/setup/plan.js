@@ -330,7 +330,7 @@ export async function createPlan(
       decision: {
         action,
         reason,
-        targets: action === "reuse" && Array.isArray(inspection.targets)
+        targets: (action === "reuse" || action === "install") && Array.isArray(inspection.targets)
           ? [...inspection.targets]
           : entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },

@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { createFontAdapters } from "./fonts.js";
 import { SETUP_DIR } from "../../constants.js";
 import { downloadFile, runProcess as runProcessDefault } from "./process.js";
@@ -31,6 +31,7 @@ const PNPM_VERSION = "11.21.0";
 const COMMITIZEN_VERSION = "4.3.1";
 const CONVENTIONAL_CHANGELOG_VERSION = "3.3.0";
 const VSCODE_APP = "Visual Studio Code.app";
+const GHOSTTY_APP = "Ghostty.app";
 const ALTTAB_APP = "AltTab.app";
 const ALTTAB_ZIP_URL =
   "https://github.com/lwouis/alt-tab-macos/releases/download/v11.10.2/AltTab-11.10.2.zip";
@@ -47,6 +48,7 @@ const OBSIDIAN_RELEASE_URL =
 const ALFRED_VERSION = "6.0.3";
 const ALFRED_BUILD = "3225";
 const ALFRED_DMG_URL = `https://cachefly.alfredapp.com/Alfred_${ALFRED_VERSION}_${ALFRED_BUILD}.dmg`;
+const ALFRED_APP = "Alfred 6.app";
 const RAYCAST_APP = "Raycast.app";
 const RAYCAST_ARM64_DMG_URL =
   "https://x.raycast-releases.com/download/web?platform=macos&architecture=arm64";
@@ -58,7 +60,6 @@ const KEKA_DMG_URL = "https://d.keka.io/";
 const MOLE_INSTALL_URL = "https://raw.githubusercontent.com/tw93/mole/main/install.sh";
 const MOLE_COMMAND = "mo";
 const SHUTTLE_VERSION = "v0.1.62";
-const SHUTTLE_ASSET_VERSION = "0.1.62";
 const SHUTTLE_APP = "Shuttle.app";
 const GITHUB_CLI_VERSION = "2.106.0";
 const OPENCODE_PACKAGE = "opencode-ai";
@@ -273,34 +274,6 @@ function applicationsDirs(context) {
   return [join(context.home, "Applications"), ...shared];
 }
 
-function applicationsRoot(context) {
-  const root = context.env.SUITUP_APPLICATIONS_DIR || join(context.home, "Applications");
-  mkdirSync(root, { recursive: true });
-  return root;
-}
-
-function findApp(context, name) {
-  for (const root of applicationsDirs(context)) {
-    const candidate = join(root, name);
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-function findAppMatching(context, predicate) {
-  for (const root of applicationsDirs(context)) {
-    let entries;
-    try {
-      entries = readdirSync(root);
-    } catch {
-      continue;
-    }
-    const entry = entries.find(predicate);
-    if (entry) return join(root, entry);
-  }
-  return null;
-}
-
 function sameRealPath(left, right) {
   try {
     return realpathSync(left) === realpathSync(right);
@@ -331,9 +304,15 @@ async function extractZip(archive, destination, context, deps) {
   });
 }
 
-function appFromDirectory(directory) {
-  const entry = readdirSync(directory).find((name) => name.endsWith(".app"));
-  return entry ? join(directory, entry) : null;
+function bundleCandidates(directory, name, matchesName) {
+  if (!matchesName) return [join(directory, name)];
+  try {
+    const otherNames = readdirSync(directory).filter((entry) => entry !== name && matchesName(entry));
+    return [name, ...otherNames].map((entry) => join(directory, entry));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return [join(directory, name)];
+  }
 }
 
 function sha256File(path) {
@@ -448,7 +427,7 @@ function directToolAdapter(id, deps) {
   };
 }
 
-async function installDmgApp({ dmg, context, deps }) {
+async function stageDmgApp({ dmg, destination, name, matchesName, context, deps }) {
   const mount = mkdtempSync(join(tmpdir(), "suitup-mount-"));
   try {
     await deps.runProcess(
@@ -457,16 +436,11 @@ async function installDmgApp({ dmg, context, deps }) {
       { env: context.env, signal: context.signal, log: context.log }
     );
 
-    const source = appFromDirectory(mount);
-    if (!source) throw new Error("The downloaded disk image does not contain an app bundle");
-
-    const target = join(applicationsRoot(context), source.split("/").pop());
-    if (existsSync(target)) throw new Error(`App is already installed: ${target}`);
-    cpSync(source, target, { recursive: true });
-    if (!existsSync(target)) {
-      throw new Error(`App installation finished without creating ${target}`);
-    }
-    return target;
+    const source = bundleCandidates(mount, name, matchesName)
+      .find((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+    if (!source) throw new Error(`The downloaded disk image does not contain ${name}.`);
+    mkdirSync(destination);
+    cpSync(source, join(destination, basename(source)), { recursive: true, verbatimSymlinks: true });
   } finally {
     await deps
       .runProcess("/usr/bin/hdiutil", ["detach", mount, "-force"], {
@@ -510,44 +484,21 @@ async function macosVersionParts(context, deps) {
 }
 
 /**
- * Install one app from an official macOS disk image. `locate` also runs during
- * inspection, so an existing install in either Applications directory is
- * reused instead of copied a second time.
+ * Stage the expected bundle from the vendor's disk image. The shared app
+ * installer owns inspection, validation and publication.
  */
-function dmgAppAdapter(deps, { locate, resolveDmg, resolveBlock }) {
-  return {
-    lane: "applications",
-    async inspect(entry, context) {
-      if (locate(context)) return { installed: true };
-      const blockReason = resolveBlock ? await resolveBlock(context) : null;
-      return blockReason ? { installed: false, blocked: true, blockReason } : { installed: false };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("This app installer is scoped to macOS");
-      }
-      if (locate(context)) return;
-
-      const blockReason = resolveBlock ? await resolveBlock(context) : null;
-      if (blockReason) throw new Error(blockReason);
-
+function dmgAppAdapter(deps, { name, matchesName, resolveDmg, resolveBlock }) {
+  return managedApp(deps, {
+    name,
+    matchesName,
+    resolveBlock,
+    async prepare(context, workDirectory, destination) {
       const { url, filename } = await resolveDmg(context);
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-dmg-"));
       const dmg = join(workDirectory, filename);
-      try {
-        await deps.download(url, dmg, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await installDmgApp({ dmg, context, deps });
-        if (!locate(context)) {
-          throw new Error("App installation finished without creating the expected app bundle");
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
+      await deps.download(url, dmg, { fetchImpl: deps.fetchImpl, signal: context.signal });
+      await stageDmgApp({ dmg, destination, name, matchesName, context, deps });
     },
-  };
+  });
 }
 
 function defaultFetchJson(url, { fetchImpl = globalThis.fetch, signal } = {}) {
@@ -890,150 +841,178 @@ function gitCzConfigAdapter() {
   };
 }
 
-function vscodeAppAdapter(deps) {
-  return {
-    lane: "applications",
-    inspect(entry, context) {
-      return { installed: Boolean(findApp(context, VSCODE_APP)) };
+function zipAppAdapter(deps, name, urlFor) {
+  return managedApp(deps, {
+    name,
+    async prepare(context, workDirectory, destination) {
+      const archive = join(workDirectory, "app.zip");
+      await deps.download(urlFor(context), archive, { fetchImpl: deps.fetchImpl, signal: context.signal });
+      await extractZip(archive, destination, context, deps);
     },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The VS Code desktop app installer is currently scoped to macOS");
-      }
-      if (findApp(context, VSCODE_APP)) return;
-
-      const architecture = context.arch === "arm64" ? "darwin-arm64" : "darwin";
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-vscode-"));
-      const archive = join(workDirectory, "vscode.zip");
-      try {
-        await deps.download(
-          `https://update.code.visualstudio.com/latest/${architecture}/stable`,
-          archive,
-          { fetchImpl: deps.fetchImpl, signal: context.signal }
-        );
-        const root = applicationsRoot(context);
-        await extractZip(archive, root, context, deps);
-        if (!findApp(context, VSCODE_APP)) {
-          throw new Error("VS Code installation finished without creating the app bundle");
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
-    },
-  };
+  });
 }
 
-function alttabAppAdapter(deps) {
-  async function bundleState(app, context) {
+function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = applicationsDirs, executableName }) {
+  const label = name.slice(0, -".app".length);
+
+  async function plistValue(path, key, context) {
+    try {
+      const { stdout } = await deps.runProcess(
+        "/usr/bin/plutil",
+        ["-extract", key, "xml1", "-o", "-", path],
+        { env: context.env, signal: context.signal }
+      );
+      // XML output also works on macOS 11, before plutil supported raw output.
+      const value = stdout.match(/<plist\b[^>]*>\s*<string>([^<]*)<\/string>\s*<\/plist>/)?.[1];
+      const entities = { "&amp;": "&", "&lt;": "<", "&gt;": ">" };
+      return value?.replace(/&(amp|lt|gt);/g, (entity) => entities[entity]) ?? "";
+    } catch (error) {
+      if (error.exitCode === 1 && !error.signal) return "";
+      throw error;
+    }
+  }
+
+  async function bundleInfo(app, context, staged = false) {
     const contents = join(app, "Contents");
     const plist = join(contents, "Info.plist");
     try {
-      if (!statSync(plist, { throwIfNoEntry: false })?.isFile()) return "incomplete";
+      if (!statSync(plist, { throwIfNoEntry: false })?.isFile()) return {};
       accessSync(plist, constants.R_OK);
-      const { stdout } = await deps.runProcess(
-        "/usr/bin/plutil",
-        ["-extract", "CFBundleExecutable", "raw", "-expect", "string", "-o", "-", plist],
-        { env: context.env, signal: context.signal }
-      );
-      const name = stdout.replace(/\n$/, "");
-      if (!name || name.includes("/")) return "incomplete";
-      const executable = statSync(join(contents, "MacOS", name), { throwIfNoEntry: false });
-      return executable?.isFile() && executable.size > 0 && (executable.mode & 0o111)
-        ? "valid"
-        : "incomplete";
-    } catch (error) {
-      if (error.exitCode === 1 && !error.signal) return "incomplete";
-      return "unknown";
+      const id = await plistValue(plist, "CFBundleIdentifier", context);
+      if (!id || /\s/.test(id)) return {};
+      const binary = await plistValue(plist, "CFBundleExecutable", context);
+      if (!binary || basename(binary) !== binary || (executableName && binary !== executableName)) {
+        return { id };
+      }
+      const executable = join(contents, "MacOS", binary);
+      const stat = statSync(executable, { throwIfNoEntry: false });
+      if (!stat?.isFile() || !stat.size || !(stat.mode & 0o111)) return { id };
+      if (staged) {
+        const root = `${realpathSync(app)}/`;
+        if (!realpathSync(executable).startsWith(root) || !realpathSync(plist).startsWith(root)) return { id };
+      }
+      return { id, executable };
+    } catch {
+      return { unreadable: true };
     }
   }
 
-  function occupiedMessage(target) {
-    return `Cannot safely replace AltTab at ${target}. Move the existing entry aside or repair it, then rerun setup.`;
+  function occupiedMessage(target, reason = "the existing entry is not a recognized bundle") {
+    return `Cannot safely replace ${label} at ${target}: ${reason}. Move the existing entry aside or repair it, then rerun setup.`;
   }
 
   function sameEntry(left, right) {
-    return Boolean(left && right && left.dev === right.dev && left.ino === right.ino &&
-      left.ctimeMs === right.ctimeMs);
+    return Boolean(left && right && left.dev === right.dev && left.ino === right.ino
+      && left.ctimeMs === right.ctimeMs);
   }
 
-  async function inspectInstallation(context) {
-    const [userRoot, ...sharedRoots] = applicationsDirs(context);
-    const target = join(userRoot, ALTTAB_APP);
-    const entry = lstatSync(target, { throwIfNoEntry: false });
-    const state = entry && await bundleState(target, context);
-    if (state === "valid") return { installed: target };
-    for (const root of sharedRoots) {
-      const app = join(root, ALTTAB_APP);
-      if (await bundleState(app, context) === "valid") return { installed: app };
+  function inSharedApplications(path) {
+    const shared = "/Applications";
+    const resolved = resolve(path);
+    if (resolved === shared || resolved.startsWith(`${shared}/`)) return true;
+    try {
+      const physical = realpathSync(resolved);
+      return physical === shared || physical.startsWith(`${shared}/`);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = dirname(resolved);
+      return parent !== resolved && inSharedApplications(parent);
     }
-    if (resolve(userRoot) === "/Applications" ||
-        (existsSync(userRoot) && realpathSync(userRoot) === "/Applications")) {
-      return { target, blocked: "AltTab cannot be installed into shared /Applications. Use a user Applications directory." };
+  }
+
+  async function inspectLocation(context) {
+    const [userRoot, ...sharedRoots] = roots(context);
+    const target = join(userRoot, name);
+    const entry = lstatSync(target, { throwIfNoEntry: false });
+    const info = entry ? await bundleInfo(target, context) : {};
+    if (info.executable) return { installed: target, executable: info.executable };
+    for (const root of [userRoot, ...sharedRoots]) {
+      for (const app of bundleCandidates(root, name, matchesName)) {
+        if (app === target) continue;
+        const { executable } = await bundleInfo(app, context);
+        if (executable) return { installed: app, executable };
+      }
+    }
+    if (inSharedApplications(userRoot)) {
+      return { target, blocked: `${label} cannot be installed into shared /Applications. Use a user Applications directory.` };
     }
     if (!entry) return { target };
-    if (state === "incomplete" && entry.isDirectory()) {
-      // A failed extraction could leave an empty bundle. Otherwise require
-      // the standard app layout before treating the directory as AltTab.
+    if (!info.unreadable && entry.isDirectory()) {
       const contents = lstatSync(join(target, "Contents"), { throwIfNoEntry: false });
       const entries = readdirSync(target);
       if (entries.length === 0 ||
-          (contents?.isDirectory() && entries.every((name) => name === "Contents" || name === ".DS_Store"))) {
-        return { target, incomplete: entry };
+          (info.id && contents?.isDirectory() && entries.every((item) => item === "Contents" || item === ".DS_Store"))) {
+        const condition = info.id ? " after checking its bundle ID" : "";
+        return {
+          target,
+          incomplete: entry,
+          id: info.id,
+          preview: `Reinstall incomplete ${label} at ${target}${condition}`,
+        };
       }
     }
     return { target, blocked: occupiedMessage(target) };
   }
 
+  async function inspection(context) {
+    const location = await inspectLocation(context);
+    if (location.installed || location.blocked) return location;
+    const blocked = await resolveBlock?.(context);
+    return blocked ? { ...location, blocked } : location;
+  }
+
   return {
     lane: "applications",
+    inspectLocation: inspection,
     async inspect(_entry, context) {
-      const { target, installed, incomplete, blocked } = await inspectInstallation(context);
+      const { installed, blocked, preview } = await inspection(context);
       if (installed) return { installed: true, targets: [installed] };
       if (blocked) return { installed: false, blocked: true, blockReason: blocked };
-      if (incomplete) return { installed: false, preview: `Reinstall incomplete AltTab at ${target}` };
+      if (preview) return { installed: false, preview };
       return { installed: false };
     },
     async apply(_entry, context) {
       if (context.platform !== "darwin") {
-        throw new Error("The AltTab app installer is currently scoped to macOS");
+        throw new Error(`The ${label} installer is scoped to macOS`);
       }
-      const initial = await inspectInstallation(context);
-      if (initial.installed) return;
+      const initial = await inspection(context);
+      if (initial.installed) return initial;
       if (initial.blocked) throw new Error(initial.blocked);
 
-      const root = applicationsRoot(context);
-      const target = join(root, ALTTAB_APP);
-      const workDirectory = mkdtempSync(join(root, ".suitup-alttab-"));
-      const backup = join(workDirectory, "previous-AltTab.app");
+      const target = initial.target;
+      const root = dirname(target);
+      mkdirSync(root, { recursive: true });
+      const workDirectory = mkdtempSync(join(root, ".suitup-app-"));
+      const backup = join(workDirectory, `previous-${name}`);
       let keepBackup = false;
       try {
-        const archive = join(workDirectory, "AltTab-11.10.2.zip");
-        await deps.download(ALTTAB_ZIP_URL, archive, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
         const extracted = join(workDirectory, "extracted");
-        await extractZip(archive, extracted, context, deps);
-        const staged = join(extracted, ALTTAB_APP);
-        if (!lstatSync(staged, { throwIfNoEntry: false })?.isDirectory() ||
-            await bundleState(staged, context) !== "valid") {
-          throw new Error("The AltTab ZIP contains a missing or incomplete AltTab.app bundle.");
+        await prepare(context, workDirectory, extracted);
+        const staged = bundleCandidates(extracted, name, matchesName)
+          .find((app) => lstatSync(app, { throwIfNoEntry: false })?.isDirectory());
+        const candidate = staged && await bundleInfo(staged, context, true);
+        if (!candidate?.executable) {
+          throw new Error(`The downloaded package contains a missing or incomplete ${name} bundle.`);
         }
 
-        const current = await inspectInstallation(context);
-        if (current.installed) return;
+        const current = await inspectLocation(context);
+        if (current.installed) return current;
         if (current.blocked) throw new Error(current.blocked);
         context.signal?.throwIfAborted();
         const existing = lstatSync(target, { throwIfNoEntry: false });
         const replace = sameEntry(initial.incomplete, current.incomplete) && sameEntry(current.incomplete, existing);
         if (existing && !replace) throw new Error(occupiedMessage(target));
+        if (replace && current.id && current.id !== candidate.id) {
+          throw new Error(occupiedMessage(target, "its bundle identifier does not match the downloaded app"));
+        }
         if (replace) renameSync(target, backup);
         try {
           if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(occupiedMessage(target));
           renameSync(staged, target);
         } catch (error) {
           if (!replace) {
-            if (await bundleState(target, context) === "valid") return;
+            const { executable } = await bundleInfo(target, context);
+            if (executable) return { installed: target, executable };
             throw error;
           }
           try {
@@ -1042,16 +1021,17 @@ function alttabAppAdapter(deps) {
           } catch {
             keepBackup = true;
             throw new Error(
-              `Could not reinstall AltTab at ${target}. The original was preserved at ${backup}. ` +
+              `Could not reinstall ${label} at ${target}. The original was preserved at ${backup}. ` +
               "Move it back when the destination is clear.",
               { cause: error }
             );
           }
           throw new Error(
-            `Could not reinstall AltTab at ${target}. The original was restored. ${error.message}`,
+            `Could not reinstall ${label} at ${target}. The original was restored. ${error.message}`,
             { cause: error }
           );
         }
+        return { installed: target, executable: join(target, "Contents", "MacOS", basename(candidate.executable)) };
       } finally {
         if (!keepBackup) rmSync(workDirectory, { recursive: true, force: true });
       }
@@ -1127,11 +1107,11 @@ function alttabPreferencesAdapter() {
   };
 }
 
-function vscodeCodeAdapter() {
+function vscodeCodeAdapter(desktop) {
   return {
     lane: "local-bin",
-    inspect(entry, context) {
-      const app = findApp(context, VSCODE_APP);
+    async inspect(entry, context) {
+      const { installed: app } = await desktop.inspectLocation(context);
       if (!app) return { configured: false };
       const binary = appBinary(app);
       const link = join(localBin(context), "code");
@@ -1141,7 +1121,7 @@ function vscodeCodeAdapter() {
       return { configured: !existing || sameRealPath(existing, binary) };
     },
     async apply(entry, context) {
-      const app = findApp(context, VSCODE_APP);
+      const { installed: app } = await desktop.inspectLocation(context);
       if (!app) throw new Error("VS Code must be installed before its code command can be configured");
       const binary = appBinary(app);
       if (!existsSync(binary)) {
@@ -1163,17 +1143,9 @@ function vscodeCodeAdapter() {
 }
 
 function openchamberAdapter(deps) {
-  return {
-    lane: "applications",
-    inspect(entry, context) {
-      return { installed: Boolean(findApp(context, OPENCHAMBER_APP)) };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The OpenChamber desktop installer is currently scoped to macOS");
-      }
-      if (findApp(context, OPENCHAMBER_APP)) return;
-
+  return dmgAppAdapter(deps, {
+    name: OPENCHAMBER_APP,
+    async resolveDmg(context) {
       const release = await deps.fetchJson(OPENCHAMBER_RELEASE_URL, {
         fetchImpl: deps.fetchImpl,
         signal: context.signal,
@@ -1190,59 +1162,28 @@ function openchamberAdapter(deps) {
         throw new Error("The latest OpenChamber release has no matching macOS disk image");
       }
 
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-openchamber-"));
-      const dmg = join(workDirectory, "OpenChamber.dmg");
-      try {
-        await deps.download(asset.browser_download_url, dmg, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await installDmgApp({ dmg, context, deps });
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
+      return { url: asset.browser_download_url, filename: "OpenChamber.dmg" };
     },
-  };
+  });
 }
 
 function ghosttyAppAdapter(deps) {
-  return {
-    lane: "applications",
-    inspect(entry, context) {
-      const app = findApp(context, "Ghostty.app");
-      return app ? { installed: true, targets: [app] } : { installed: false };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The Ghostty desktop app installer is currently scoped to macOS");
-      }
-      if (findApp(context, "Ghostty.app")) return;
-
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-ghostty-"));
-      const dmg = join(workDirectory, "Ghostty.dmg");
-      try {
-        await deps.download("https://release.files.ghostty.org/stable/Ghostty.dmg", dmg, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await installDmgApp({ dmg, context, deps });
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
-    },
-  };
+  return dmgAppAdapter(deps, {
+    name: GHOSTTY_APP,
+    resolveDmg: () => ({ url: "https://release.files.ghostty.org/stable/Ghostty.dmg", filename: "Ghostty.dmg" }),
+  });
 }
 
 function chromeAppAdapter(deps) {
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, CHROME_APP),
+    name: CHROME_APP,
     resolveDmg: () => ({ url: CHROME_DMG_URL, filename: "GoogleChrome.dmg" }),
   });
 }
 
 function obsidianAppAdapter(deps) {
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, OBSIDIAN_APP),
+    name: OBSIDIAN_APP,
     async resolveDmg(context) {
       const release = await deps.fetchJson(OBSIDIAN_RELEASE_URL, {
         fetchImpl: deps.fetchImpl,
@@ -1262,7 +1203,8 @@ function obsidianAppAdapter(deps) {
 
 function alfredAppAdapter(deps) {
   return dmgAppAdapter(deps, {
-    locate: (context) => findAppMatching(context, (name) => /^Alfred(?: \d+)?\.app$/.test(name)),
+    name: ALFRED_APP,
+    matchesName: (name) => /^Alfred(?: \d+)?\.app$/.test(name),
     resolveDmg: () => ({ url: ALFRED_DMG_URL, filename: "Alfred.dmg" }),
   });
 }
@@ -1278,7 +1220,7 @@ function raycastAppAdapter(deps) {
   }
 
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, RAYCAST_APP),
+    name: RAYCAST_APP,
     resolveBlock,
     async resolveDmg(context) {
       const major = await macosMajorVersion(context, deps);
@@ -1315,7 +1257,7 @@ function iinaAppAdapter(deps) {
   }
 
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, IINA_APP),
+    name: IINA_APP,
     resolveBlock,
     resolveDmg: () => ({ url: IINA_DMG_URL, filename: "IINA.dmg" }),
   });
@@ -1323,7 +1265,7 @@ function iinaAppAdapter(deps) {
 
 function kekaAppAdapter(deps) {
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, KEKA_APP),
+    name: KEKA_APP,
     resolveDmg: () => ({ url: KEKA_DMG_URL, filename: "Keka.dmg" }),
   });
 }
@@ -1338,7 +1280,7 @@ function paperAppAdapter(deps) {
   }
 
   return dmgAppAdapter(deps, {
-    locate: (context) => findApp(context, PAPER_APP),
+    name: PAPER_APP,
     resolveBlock,
     resolveDmg: () => ({ url: PAPER_DMG_URL, filename: PAPER_DMG_FILE }),
   });
@@ -1393,10 +1335,11 @@ function moleAdapter(deps) {
   };
 }
 
-function shuttleAppPath(context) {
+function shuttleRoots(context) {
   const directory =
     context.env.SHUTTLE_APP_DIR || join(context.home, "Applications", "Loomhand");
-  return join(directory, SHUTTLE_APP);
+  const shared = context.env.SHUTTLE_APP_DIR ? [] : applicationsDirs(context).slice(1);
+  return [directory, ...shared.flatMap((root) => [join(root, "Loomhand"), root])];
 }
 
 function shuttleBinPath(context) {
@@ -1413,76 +1356,69 @@ function shuttleArchiveUrl(context) {
 }
 
 function shuttleAdapter(deps) {
-  return {
-    lane: "applications",
-    async inspect(entry, context) {
-      const app = shuttleAppPath(context);
-      const bin = shuttleBinPath(context);
-      if (existsSync(app) && existsSync(bin)) return { installed: true };
-
-      if (!existsSync(app)) {
-        const version = await macosVersionParts(context, deps);
-        if (version && (version.major < 13 || (version.major === 13 && version.minor < 5))) {
-          return {
-            installed: false,
-            blocked: true,
-            blockReason: "Shuttle requires macOS 13.5 or later",
-          };
-        }
-      }
-      return { installed: false };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The Shuttle installer is currently scoped to macOS");
-      }
-
-      const app = shuttleAppPath(context);
-      const bin = shuttleBinPath(context);
-      if (existsSync(app)) {
-        ensureShim(bin, join(app, "Contents", "MacOS", "shuttle"));
-        return;
-      }
-
+  const desktop = managedApp(deps, {
+    name: SHUTTLE_APP,
+    roots: shuttleRoots,
+    executableName: "shuttle",
+    async resolveBlock(context) {
       const version = await macosVersionParts(context, deps);
       if (version && (version.major < 13 || (version.major === 13 && version.minor < 5))) {
-        throw new Error("Shuttle requires macOS 13.5 or later");
+        return "Shuttle requires macOS 13.5 or later";
       }
-
+      return null;
+    },
+    async prepare(context, workDirectory, destination) {
       const { asset, base } = shuttleArchiveUrl(context);
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-shuttle-"));
       const archive = join(workDirectory, asset);
       const checksums = join(workDirectory, "SHA256SUMS");
-      try {
-        await deps.download(`${base}/${asset}`, archive, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await deps.download(`${base}/SHA256SUMS`, checksums, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        const expected = parseChecksum(readFileSync(checksums, "utf8"), asset);
-        if (!expected) throw new Error(`No SHA-256 checksum found for ${asset}`);
-        if (sha256File(archive) !== expected) {
-          throw new Error(`Checksum mismatch for ${asset}`);
-        }
+      for (const [file, path] of [[asset, archive], ["SHA256SUMS", checksums]]) {
+        await deps.download(`${base}/${file}`, path, { fetchImpl: deps.fetchImpl, signal: context.signal });
+      }
+      const expected = parseChecksum(readFileSync(checksums, "utf8"), asset);
+      if (!expected) throw new Error(`No SHA-256 checksum found for ${asset}`);
+      if (sha256File(archive) !== expected) {
+        throw new Error(`Checksum mismatch for ${asset}`);
+      }
+      await extractTarGz(archive, destination, context, deps);
+    },
+  });
 
-        const extractDirectory = join(workDirectory, "extract");
-        await extractTarGz(archive, extractDirectory, context, deps);
-        const source = appFromDirectory(extractDirectory);
-        if (!source) {
-          throw new Error(`${asset} did not contain ${SHUTTLE_APP}`);
-        }
+  function launcher(context, executable) {
+    const bin = shuttleBinPath(context);
+    if (!pathExists(bin)) return { bin };
+    if (executable && isSymlinkTo(bin, executable) && isExecutable(bin)) return { bin, ready: true };
+    const owned = shuttleRoots(context).some((root) =>
+      isSymlinkTo(bin, join(root, SHUTTLE_APP, "Contents", "MacOS", "shuttle"))
+    );
+    return owned ? { bin, replace: true } : { bin, blocked: `A different shuttle command exists at ${bin}; left unchanged.` };
+  }
 
-        mkdirSync(dirname(app), { recursive: true });
-        cpSync(source, app, { recursive: true });
-        ensureShim(bin, join(app, "Contents", "MacOS", "shuttle"));
-        if (!existsSync(app) || !existsSync(bin)) {
-          throw new Error("Shuttle installation finished without creating its app and command");
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
+  return {
+    lane: "applications",
+    async inspect(_entry, context) {
+      const { installed, target, executable, blocked, preview } = await desktop.inspectLocation(context);
+      const link = launcher(context, executable);
+      if (blocked || link.blocked) return { installed: false, blocked: true, blockReason: blocked || link.blocked };
+      if (link.ready) return { installed: true, targets: [installed, link.bin] };
+      const targets = [installed || target, link.bin];
+      if (installed) return { installed: false, targets, preview: `Repair Shuttle command link at ${link.bin}` };
+      if (preview) return { installed: false, targets, preview };
+      return { installed: false, targets };
+    },
+    async apply(entry, context) {
+      if (context.platform !== "darwin") throw new Error("The Shuttle installer is scoped to macOS");
+      const initial = launcher(context);
+      if (initial.blocked) throw new Error(initial.blocked);
+      const { executable } = await desktop.apply(entry, context);
+      const link = launcher(context, executable);
+      if (link.blocked) throw new Error(link.blocked);
+      if (link.ready) return;
+
+      if (!isExecutable(executable)) throw new Error(`Shuttle's executable is missing at ${executable}`);
+      if (link.replace) rmSync(link.bin);
+      ensureShim(link.bin, executable);
+      if (!launcher(context, executable).ready) {
+        throw new Error(`Shuttle's command link does not point to its executable: ${link.bin}`);
       }
     },
   };
@@ -1613,6 +1549,10 @@ export function createSoftwareAdapters({
     fetchImpl,
     fetchJson: fetchJson ?? ((url, options) => defaultFetchJson(url, { fetchImpl, ...options })),
   };
+  const vscode = zipAppAdapter(deps, VSCODE_APP, (context) => {
+    const architecture = context.arch === "arm64" ? "darwin-arm64" : "darwin";
+    return `https://update.code.visualstudio.com/latest/${architecture}/stable`;
+  });
 
   return {
     ...createFontAdapters(deps),
@@ -1631,9 +1571,9 @@ export function createSoftwareAdapters({
     pnpm: pnpmAdapter(deps),
     commitizen: commitizenAdapter(deps),
     "git-cz-config": gitCzConfigAdapter(),
-    "vscode-app": vscodeAppAdapter(deps),
-    "vscode-code": vscodeCodeAdapter(),
-    "alttab-app": alttabAppAdapter(deps),
+    "vscode-app": vscode,
+    "vscode-code": vscodeCodeAdapter(vscode),
+    "alttab-app": zipAppAdapter(deps, ALTTAB_APP, () => ALTTAB_ZIP_URL),
     "alttab-preferences": alttabPreferencesAdapter(),
     "chrome-app": chromeAppAdapter(deps),
     "obsidian-app": obsidianAppAdapter(deps),
