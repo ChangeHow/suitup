@@ -6,15 +6,18 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 const INSTALL = join(import.meta.dirname, "..", "install.sh");
 const HAS_EXPECT = spawnSync("sh", ["-c", "command -v expect"], { encoding: "utf8" }).status === 0;
+const BUNDLED_NPM = join(dirname(process.execPath), "npm");
 const NODE_PLATFORM = `${process.platform === "darwin" ? "darwin" : "linux"}-${
   process.arch === "arm64" ? "arm64" : "x64"
 }`;
@@ -31,7 +34,7 @@ function sh(body) {
 }
 
 function buildFixture({ compatibleNode = true, badChecksum = false, failNpm = false } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "suitup-bootstrap-"));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "suitup-bootstrap-")));
   sandboxes.push(base);
   const home = join(base, "home");
   const tmp = join(base, "tmp");
@@ -43,8 +46,20 @@ function buildFixture({ compatibleNode = true, badChecksum = false, failNpm = fa
   }
 
   write(join(build, "package.json"), JSON.stringify({ name: "suitup", version: "2.0.0", type: "module" }));
-  write(join(build, "package-lock.json"), JSON.stringify({ name: "suitup", lockfileVersion: 3, packages: {} }));
-  write(join(build, "src", "cli.js"), "#!/usr/bin/env node\n");
+  write(join(build, "package-lock.json"), JSON.stringify({
+    name: "suitup",
+    version: "2.0.0",
+    lockfileVersion: 3,
+    packages: { "": { name: "suitup", version: "2.0.0" } },
+  }));
+  write(join(build, ".npmrc"), "offline=true\n");
+  write(join(build, "src", "cli-config.js"), readFileSync(join(dirname(INSTALL), "src", "cli-config.js"), "utf8"));
+  write(join(build, "src", "cli.js"), `import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+if (resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[3] === "--dry-run") {
+  console.log("fixture preview", process.env.HOME);
+}
+`);
   write(join(build, "setup", "catalog.yaml"), "version: 1\n");
   execFileSync("tar", ["-czf", join(fixtures, "suitup.tar.gz"), "-C", join(base, "build"), "suitup-main"]);
 
@@ -53,6 +68,7 @@ function buildFixture({ compatibleNode = true, badChecksum = false, failNpm = fa
   write(join(nodeRuntime, "root", "bin", "node"), sh(`case "$1" in
   -v) echo "v26.13.1" ;;
   -e) echo "2.0.0" ;;
+  --input-type=module|*/src/cli.js) exec "${process.execPath}" "$@" ;;
   *) exit 0 ;;
 esac`), 0o755);
   write(join(nodeRuntime, "root", "bin", "npm"), sh(`if [ "$1" = "-v" ]; then echo "11.0.0"; exit 0; fi
@@ -64,7 +80,17 @@ if [ "$1" = "config" ] && [ "$2" = "get" ]; then
   esac
   exit 0
 fi
-if [ "$1" = "ci" ]; then mkdir -p node_modules; echo "$PWD" >> "$FAKE_NPM_LOG"; exit 0; fi
+if [ "$1" = "ci" ]; then
+  if [ -n "\${FAKE_NPM_LOG:-}" ]; then
+    mkdir -p node_modules
+    echo "$PWD" >> "$FAKE_NPM_LOG"
+  else
+    [ "$(command -v node)" = "\${0%/*}/node" ] || exit 1
+    [ "$(node -v)" = "v26.13.1" ] || exit 1
+    echo "fixture bundled npm"
+  fi
+  exit 0
+fi
 exit 0`), 0o755);
   execFileSync("tar", ["-czf", join(fixtures, "node.tar.gz"), "-C", nodeRuntime, "root"]);
   const digest = execFileSync("shasum", ["-a", "256", join(fixtures, "node.tar.gz")], { encoding: "utf8" })
@@ -80,7 +106,7 @@ for a in "$@"; do
   if [ "$want_out" = 1 ]; then out="$a"; want_out=0; continue; fi
   case "$a" in
     --output) want_out=1 ;;
-    --fail|--show-error|--silent|--location) ;;
+    -q|--fail|--show-error|--silent|--location) ;;
     *) url="$a" ;;
   esac
 done
@@ -154,7 +180,7 @@ function runUnderExpect(fixture, args = ["setup"]) {
   writeFileSync(
     drive,
     `set timeout 90
-spawn /bin/sh -c "source $env(ENV_FILE); bash ${INSTALL} ${args.join(" ")}; echo install-exit=\\$? > $env(STATUS_FILE)"
+spawn /bin/sh -c ". \\"$env(ENV_FILE)\\"; bash \\"${INSTALL}\\" ${args.join(" ")}; echo install-exit=\\$? > \\"$env(STATUS_FILE)\\""
 expect {
   -re {\\[Y/n\\] } { send "y\\r"; exp_continue }
   eof {}
@@ -164,10 +190,13 @@ expect {
   );
 
   const result = spawnSync("expect", ["-f", drive], {
-    env: { ...process.env, ...fixture.env, ENV_FILE: envFile, STATUS_FILE: statusFile },
+    env: { ...process.env, ...fixture.env, PATH: process.env.PATH, ENV_FILE: envFile, STATUS_FILE: statusFile },
     encoding: "utf8",
     timeout: 120_000,
   });
+  if (!existsSync(statusFile)) {
+    throw new Error(`Bootstrap did not return an exit status:\n${result.stdout}\n${result.stderr}`);
+  }
   const status = Number.parseInt(readFileSync(statusFile, "utf8").trim().split("=")[1], 10);
   return { ...result, status };
 }
@@ -216,6 +245,48 @@ describe("install.sh bootstrap", () => {
     expect(result.stderr).toContain("interactive terminal");
     expect(() => readFileSync(f.env.FAKE_CURL_LOG, "utf8")).toThrow();
     expect(readdirSync(f.home)).toEqual([]);
+  });
+
+  test.skipIf(!HAS_EXPECT || !existsSync(BUNDLED_NPM))("previews with real npm and a symlinked temporary directory", () => {
+    const f = buildFixture({ compatibleNode: false });
+    symlinkSync(process.execPath, join(f.bin, "node"));
+    symlinkSync(BUNDLED_NPM, join(f.bin, "npm"));
+    const tmpAlias = join(f.base, "tmp-alias");
+    symlinkSync(f.tmp, tmpAlias, "dir");
+    f.env.TMPDIR = tmpAlias;
+
+    const result = runUnderExpect(f, ["--dry-run"]);
+
+    expect(result.status, result.stdout).toBe(0);
+    expect(result.stdout).toContain(`fixture preview ${f.home}`);
+    expect(result.stdout).not.toContain("Downloading Node.js");
+    expect(readdirSync(f.home)).toEqual([]);
+    expect(readdirSync(f.tmp)).toEqual([]);
+  });
+
+  test.skipIf(!HAS_EXPECT)("previews without system Node or npm using the verified temporary bundle", () => {
+    const f = buildFixture({ compatibleNode: false });
+    const systemPath = "/usr/bin:/bin";
+    const tools = ["bash", "dirname", "env", "mktemp", "rm", "mkdir", "tar", "uname", "awk", "cp", "shasum"];
+    for (const tool of tools) {
+      const path = execFileSync("/bin/sh", ["-c", 'command -v "$1"', "sh", tool], {
+        env: { PATH: systemPath },
+        encoding: "utf8",
+      }).trim();
+      symlinkSync(path, join(f.bin, tool));
+    }
+    f.env.PATH = f.bin;
+
+    const result = runUnderExpect(f, ["setup", "--dry-run"]);
+
+    expect(result.status, result.stdout).toBe(0);
+    const checksum = result.stdout.indexOf("SHA-256 verified:");
+    const npm = result.stdout.indexOf("fixture bundled npm");
+    expect(checksum).toBeGreaterThan(-1);
+    expect(npm).toBeGreaterThan(checksum);
+    expect(result.stdout.slice(npm)).toContain(`fixture preview ${f.home}`);
+    expect(readdirSync(f.home)).toEqual([]);
+    expect(readdirSync(f.tmp)).toEqual([]);
   });
 
   test.skipIf(!HAS_EXPECT)("reuses a compatible Node and publishes an absolute, reusable launcher", () => {

@@ -641,6 +641,10 @@ main() {
       /*) ;;
       *) temporary_root="${PWD}/${temporary_root}" ;;
     esac
+    # npm's prefix and Node's entry path must agree with their real paths,
+    # including when macOS provides TMPDIR through the /var symlink.
+    temporary_root="$(cd "${temporary_root}" && pwd -P)" \
+      || die "Could not resolve the temporary directory."
     trap 'interrupt 129' HUP
     trap cleanup EXIT
     PREVIEW_STARTING=1
