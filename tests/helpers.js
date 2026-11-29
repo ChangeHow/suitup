@@ -25,14 +25,20 @@ export function createSandbox() {
  * as the terminal would, so a frame taller than the screen is caught even
  * though the byte stream itself looks complete.
  *
+ * Entering the alternate screen (DEC 1049) swaps in a blank buffer but keeps
+ * the cursor wherever the primary screen left it, as xterm and Ghostty do;
+ * leaving restores the earlier buffer and cursor.
+ *
  * @param {string} output everything written to the terminal, in order
  * @returns {string[]} one string per screen row, trailing blanks removed
  */
 export function visibleScreen(output, columns, rows) {
-  const screen = Array.from({ length: rows }, () => Array(columns).fill(" "));
+  const blankScreen = () => Array.from({ length: rows }, () => Array(columns).fill(" "));
+  let screen = blankScreen();
   const blank = () => Array(columns).fill(" ");
   let row = 0;
   let column = 0;
+  let primary = null;
 
   const lineFeed = () => {
     if (row === rows - 1) {
@@ -57,6 +63,18 @@ export function visibleScreen(output, columns, rows) {
     const at = (value, limit) => Math.max(0, Math.min(limit, (Number(value) || 1) - 1));
 
     switch (final) {
+      case "h":
+      case "l":
+        if (params.split(";").includes("?1049")) {
+          if (final === "h" && !primary) {
+            primary = { screen, row, column };
+            screen = blankScreen();
+          } else if (final === "l" && primary) {
+            ({ screen, row, column } = primary);
+            primary = null;
+          }
+        }
+        break;
       case "A":
         row = Math.max(0, row - count(values[0]));
         break;

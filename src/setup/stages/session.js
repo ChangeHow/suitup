@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { render } from "ink";
-import { runInk } from "../shared/terminal.js";
+import { runInk, topLeftAlternateScreen } from "../shared/terminal.js";
 import { ConfirmApp } from "./options/reentry-view.js";
 import { ReviewApp } from "./review/review-view.js";
 import { InstallScreen } from "./install/install-view.js";
@@ -111,7 +111,7 @@ export async function showInstall({ plan, run, stdin, stdout, signal }) {
     createElement(InstallScreen, { store: session.store, onCancel: session.requestCancel }),
     {
       stdin,
-      stdout,
+      stdout: topLeftAlternateScreen(stdout),
       exitOnCtrlC: false,
       patchConsole: false,
       alternateScreen: true,

@@ -215,6 +215,109 @@ describe("setup session", () => {
     await expect(session).resolves.toEqual({ status: "cancelled", reason: "selection" });
   });
 
+  test("starts every stage at the top of the alternate screen after earlier output", async () => {
+    const { stdin, stdout, text } = ttyStreams(100, 50);
+    // The curl installer prints its own messages first and leaves the cursor
+    // where the last one ended, well below the top of the pane.
+    const earlier = "==> Installing production dependencies\r\n".repeat(20);
+    const frame = () => visibleScreen(earlier + text(), 100, 50).join("\n");
+    const session = runSetupSession({
+      catalog: fixtureCatalog(),
+      hasManagedFiles: {
+        files: ["/sandbox/home/.config/zsh/core/env.zsh"],
+        backupDirectory: "/sandbox/home/.local/state/suitup/backups/run-1",
+      },
+      persistSelection: async () => {},
+      resolvePlan: async () => ({ plan: plan(), rebuild: null }),
+      run: async () => ({ ok: true }),
+      stdin,
+      stdout,
+    });
+
+    await vi.waitFor(() => expect(frame()).toContain("Suitup-managed configuration found"));
+    expect(frame().split("\n")[0]).toContain("Setup options");
+
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toContain("Select the components to set up"));
+    expect(frame().split("\n")[0]).toContain("Setup options");
+
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+    expect(frame().split("\n")[0]).toContain("Setup options");
+
+    await press(stdin, "\u001b");
+    await expect(session).resolves.toEqual({ status: "cancelled", reason: "review" });
+
+    // Leaving the alternate screen puts the earlier output and its cursor back,
+    // so the caller's summary follows that output instead of landing on top of it.
+    const restored = visibleScreen(earlier + text() + "Suitup: summary\r\n", 100, 50);
+    expect(restored[19]).toContain("Installing production dependencies");
+    expect(restored[20]).toBe("Suitup: summary");
+    expect(restored.join("\n")).not.toContain("Setup options");
+  });
+
+  test("redraws from the top once a suspended sign-in returns to the alternate screen", async () => {
+    const { stdin, stdout, text } = ttyStreams(100, 50);
+    const earlier = "==> Installing production dependencies\r\n".repeat(20);
+    const frame = () => visibleScreen(earlier + text(), 100, 50).join("\n");
+    const accounts = {
+      plan: async () => ({
+        items: [
+          {
+            id: "github-cli",
+            kind: "gh",
+            title: "GitHub CLI",
+            status: "needs-attention",
+            detail: "Not signed in.",
+            gh: { authenticated: false },
+          },
+        ],
+      }),
+      loginGh: async ({ suspendTerminal }) => {
+        // `gh auth login` owns the primary screen meanwhile and leaves the
+        // cursor lower still.
+        await suspendTerminal(() => {
+          stdout.write("gh: press Enter to open github.com\r\n".repeat(8));
+        });
+        return { authenticated: false };
+      },
+    };
+    const session = runSetupSession({
+      catalog: fixtureCatalog(),
+      persistSelection: async () => {},
+      resolvePlan: async () => ({ plan: plan(), rebuild: null }),
+      run: async ({ onEvent }) => {
+        onEvent({ type: "status", taskId: "Alpha", status: "running" });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        onEvent({ type: "status", taskId: "Alpha", status: "succeeded" });
+        return { ok: true };
+      },
+      accounts,
+      stdin,
+      stdout,
+    });
+
+    await vi.waitFor(() => expect(frame()).toContain("Select the components to set up"));
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toMatch(/Alpha\s+installing/));
+    expect(frame().split("\n")[0]).toContain("Setup options");
+
+    await vi.waitFor(() => expect(frame()).toContain("Accounts & access"));
+    expect(frame().split("\n")[0]).toContain("Accounts & access");
+
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toContain("GitHub CLI: needs attention"));
+    expect(frame().split("\n")[0]).toContain("Accounts & access");
+
+    await press(stdin, "f");
+    await expect(session).resolves.toMatchObject({
+      status: "install",
+      accounts: { status: "completed" },
+    });
+  });
+
   test("shows the wait for plan resolution under the Setup options stage", async () => {
     const { stdin, stdout, text } = ttyStreams(80, 24);
     const frame = () => screen(text, 80, 24);
