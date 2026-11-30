@@ -332,6 +332,8 @@ GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中
 
 要勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq`，请先勾选 **Foundations → Homebrew**。这些选项首次运行都默认不勾选。Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
 
+受管的 [Ghostty 配置](docs/apps.zh-CN.md#ghostty) 中，选中文本后需要手动复制。可选的 Suitup 主题将 ANSI 亮黑色（色号 8）设为 `#808090`。
+
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 
 ## 测试

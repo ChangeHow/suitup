@@ -88,10 +88,10 @@ describe("ghostty theme preset", () => {
       selectionForeground: "#f8f8f2",
     });
     expect(request.preview.palette).toHaveLength(16);
-    expect(request.preview.palette[0]).toBe("#21222c");
+    expect(request.preview.palette[8]).toBe("#808090");
     expect(request.preview.palette[15]).toBe("#ffffff");
     // The preset is long, so it is what the confirmation pages through.
-    expect(request.details.join("\n")).toContain("palette = 0=#21222c");
+    expect(request.details).toContain("palette = 8=#808090");
     await expect(readFile(ghosttyThemePath(ctx), "utf8")).rejects.toThrow();
   });
 

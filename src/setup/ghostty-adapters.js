@@ -285,18 +285,6 @@ export async function applyGhosttyConfig(entry, context = {}) {
   return { targets: resolved.resources.map((resource) => resource.target) };
 }
 
-function themePalette(contents) {
-  const values = [];
-  for (const line of String(contents).split("\n")) {
-    const match =
-      /^\s*(background|foreground|selection-background|selection-foreground|cursor-color)\s*=\s*(#[0-9a-fA-F]{6})\s*$/.exec(
-        line
-      );
-    if (match) values.push({ key: match[1], value: match[2] });
-  }
-  return values;
-}
-
 export async function inspectGhosttyThemeAdapter(entry, context = {}) {
   const inspection = await inspectGhosttyTheme(context);
   if (inspection.configured && inspection.owned === false) {
@@ -307,16 +295,17 @@ export async function inspectGhosttyThemeAdapter(entry, context = {}) {
       details: [],
     };
   }
-  const values = themePalette(await readGhosttyThemePreset());
-  const summary = values
+  const palette = parseSettings(await readGhosttyThemePreset());
+  const namedColors = palette.filter(({ key }) => key !== "palette");
+  const summary = namedColors
     .slice(0, 4)
     .map((value) => `${value.key}=${value.value}`)
     .join(" \u00b7 ");
   return {
     ...inspection,
     preview: `${inspection.configured && inspection.owned ? "palette suitup already present" : "palette suitup"}: ${summary}`,
-    focus: values.map((value) => `${value.key} = ${value.value}`),
-    details: [{ title: "Palette", lines: values.map((value) => `${value.key} = ${value.value}`) }],
+    focus: namedColors.map(formatSetting),
+    details: [{ title: "Palette", lines: palette.map(formatSetting) }],
   };
 }
 

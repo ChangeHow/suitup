@@ -114,6 +114,7 @@ describe("Ghostty configuration plan", () => {
     const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-config"]);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
     const keySection = row.details.find((section) => section.title === "Keybindings");
+    const generalSection = row.details.find((section) => section.title === "General");
 
     expect(row.preview).toContain("super+d");
     expect(row.preview).toContain("super+w");
@@ -131,6 +132,7 @@ describe("Ghostty configuration plan", () => {
 
     const summary = await engine.run(plan);
     const appearance = readGhostty(home, "conf.d/appearance.conf");
+    const general = readGhostty(home, "conf.d/general.conf");
     const window = readGhostty(home, "conf.d/window.conf");
     const writtenKeys = keyLines(readGhostty(home, "conf.d/keybindings.conf"));
 
@@ -143,6 +145,10 @@ describe("Ghostty configuration plan", () => {
     expect(window).toContain("window-padding-x = 4");
     expect(window).toContain("window-padding-y = 4");
     expect(window).toContain("window-inherit-working-directory = false");
+    expect(generalSection.lines).toContain("copy-on-select = false");
+    expect(general.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(
+      generalSection.lines
+    );
     expect(writtenKeys).toEqual(keySection.lines);
     expect(existsSync(ghosttyPath(home, "themes/suitup"))).toBe(false);
     expect(summary.rows.find((entry) => entry.id === "ghostty-config").status).toBe("succeeded");
@@ -158,6 +164,7 @@ describe("Ghostty configuration plan", () => {
       "font-maple-mono-nf-cn",
     ]);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
+    const theme = plan.rows.find((candidate) => candidate.id === "ghostty-theme");
     const order = plan.rows.map((candidate) => candidate.id);
 
     expect(order.indexOf("ghostty-theme")).toBeLessThan(order.indexOf("ghostty-config"));
@@ -179,7 +186,12 @@ describe("Ghostty configuration plan", () => {
     expect(appearance).toMatch(/^theme = suitup$/m);
     expect(appearance).toMatch(/^font-family = "Maple Mono NF CN"$/m);
     expect(appearance).toMatch(/^font-size = 16$/m);
-    expect(readGhostty(home, "themes/suitup")).toContain("background = #282a36");
+    const palette = theme.details.find((section) => section.title === "Palette");
+    expect(palette.lines).toContain("palette = 8=#808090");
+    const writtenPalette = readGhostty(home, "themes/suitup")
+      .split("\n")
+      .filter((line) => line && !line.startsWith("#"));
+    expect(writtenPalette).toEqual(palette.lines);
     expect(keyLines(readGhostty(home, "conf.d/keybindings.conf"))).toEqual(
       row.details.find((section) => section.title === "Keybindings").lines
     );
@@ -618,10 +630,10 @@ describe("Ghostty configuration plan", () => {
       expect(frame()).toContain("esc cancel");
       expect(frame()).toContain("d collapse");
 
-      for (let index = 0; index < 8 && !frame().includes("shell-integration = zsh"); index += 1) {
+      for (let index = 0; index < 8 && !frame().includes("copy-on-select = false"); index += 1) {
         await press("\t");
       }
-      expect(frame()).toContain("shell-integration = zsh");
+      expect(frame()).toContain("copy-on-select = false");
       expect(frame()).toContain("enter apply");
 
       await press("d");
