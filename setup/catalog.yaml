@@ -499,12 +499,13 @@ entries:
 
   - id: fzf
     label: fzf
-    description: Interactive fuzzy finder for your terminal.
+    description: Fuzzy finder. The Zsh Ctrl-T picker uses fd to find paths and bat and eza for previews.
     group: developer-tools
     source: official
     installer: fzf
     kind: software
     platforms: [darwin]
+    dependsOn: [fd, bat, eza]
     defaultOnFresh: false
     targets:
       - ~/.local/bin/fzf

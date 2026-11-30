@@ -2,20 +2,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { renderToString } from "ink";
-import { createElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createEngine } from "../src/setup/engine.js";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { createPlan } from "../src/setup/plan.js";
 import { runSetupFlow } from "../src/setup-flow.js";
-import { ReviewView } from "../src/setup/stages/review/review-view.js";
 import { ghosttyAdapters } from "../src/setup/ghostty-adapters.js";
 import { reviewPlan } from "../src/setup/stages/session.js";
 import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
 import { createSoftwareAdapters } from "../src/steps/software/index.js";
 import { zshAdapters } from "../setup/dotfiles/zsh/init.js";
-import { visibleScreen } from "./helpers.js";
+import { makeAppBundle, readFixturePlist, visibleScreen } from "./helpers.js";
 
 const sandboxes = [];
 const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
@@ -459,8 +456,8 @@ describe("Ghostty configuration plan", () => {
     const home = sandbox();
     const shared = join(home, "shared-apps");
     const app = join(shared, "Ghostty.app");
-    mkdirSync(app, { recursive: true });
-    const ghostty = createSoftwareAdapters()["ghostty-app"];
+    makeAppBundle(app, { id: "com.mitchellh.ghostty", executable: "ghostty" });
+    const ghostty = createSoftwareAdapters({ runProcess: readFixturePlist })["ghostty-app"];
     const download = vi.fn();
     const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-theme"], {
       "ghostty-app": {
@@ -483,6 +480,19 @@ describe("Ghostty configuration plan", () => {
     });
     const summary = await engine.run(plan);
     expect(summary.rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
+    expect(download).not.toHaveBeenCalled();
+    expect(existsSync(join(home, "Applications", "Ghostty.app"))).toBe(false);
+  });
+
+  test("does not reuse an invalid shared Ghostty app", async () => {
+    const home = sandbox();
+    const shared = join(home, "shared-apps");
+    const app = join(shared, "Ghostty.app");
+    mkdirSync(app, { recursive: true });
+    const download = vi.fn();
+    const ghostty = createSoftwareAdapters({ runProcess: readFixturePlist, download })["ghostty-app"];
+    const result = await ghostty.inspect({}, { ...context(home), sharedApplicationsDirs: [shared] });
+    expect(result.installed).toBe(false);
     expect(download).not.toHaveBeenCalled();
     expect(existsSync(join(home, "Applications", "Ghostty.app"))).toBe(false);
   });
@@ -581,67 +591,45 @@ describe("Ghostty configuration plan", () => {
     expect(reusedById.get("git-cz").details).toEqual([]);
   });
 
-  test("review expands known configuration summaries with their actual shipped values", async () => {
+  test("review pages known configuration summaries with their actual shipped values", async () => {
     const home = sandbox();
     const { plan } = await planFor(home, ["zsh-config", "aliases", "alttab", "fnm-node", "commitizen", "git-cz"]);
     const byId = new Map(plan.rows.map((row) => [row.id, row]));
 
-    const zsh = plain(
-      renderToString(
-        createElement(ReviewView, {
-          plan: oneRowPlan(byId.get("zsh-config")),
-          columns: 100,
-          rows: 32,
-          expanded: new Set(["zsh-config"]),
-        }),
-        { columns: 100 }
-      )
-    );
-    expect(zsh).toContain('BAT_THEME = "TwoDark"');
-    expect(zsh).toContain("HISTSIZE = 50000");
-    expect(zsh).toContain("setopt AUTO_CD");
+    const pages = async (row, columns, rows) => {
+      const { stdin, stdout } = ttyStreams(columns, rows);
+      const chunks = []; stdout.on("data", (chunk) => chunks.push(chunk));
+      const frame = () => visibleScreen(Buffer.concat(chunks).toString("utf8"), columns, rows).join("\n");
+      const pending = reviewPlan({ plan: oneRowPlan(row), stdin, stdout });
+      try {
+        await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+        let output = frame();
+        for (let i = 0; i < 20; i += 1) {
+          stdin.write("\u001b[C");
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          output += `\n${frame()}`;
+        }
+        stdin.write("\u001b");
+        await pending;
+        return output;
+      } finally { stdin.write("\u0003"); }
+    };
+    const zsh = await pages(byId.get("zsh-config"), 100, 32);
+    expect(zsh).toMatch(/BAT_THEME\s*=\s*"TwoDark"/);
+    expect(zsh).toMatch(/HISTSIZE\s*=\s*50000/);
+    expect(zsh).toContain("AUTO_CD");
 
-    const aliases = plain(
-      renderToString(
-        createElement(ReviewView, {
-          plan: oneRowPlan(byId.get("aliases")),
-          columns: 100,
-          rows: 32,
-          expanded: new Set(["aliases"]),
-        }),
-        { columns: 100 }
-      )
-    );
+    const aliases = await pages(byId.get("aliases"), 100, 32);
     expect(aliases).toContain('alias cat="bat"');
     expect(aliases).toContain('alias gco="git checkout"');
 
-    const alttab = plain(
-      renderToString(
-        createElement(ReviewView, {
-          plan: oneRowPlan(byId.get("alttab")),
-          columns: 80,
-          rows: 24,
-          expanded: new Set(["alttab"]),
-        }),
-        { columns: 80 }
-      )
-    );
+    const alttab = await pages(byId.get("alttab"), 80, 24);
     expect(alttab).toContain("appearanceSize = 0");
     expect(alttab).toContain("settingsWindowShownOnFirstLaunch = true");
     expect(alttab).toContain("showHiddenWindows = 1");
     expect(alttab).toContain("updatePolicy = 1");
 
-    const gitCz = plain(
-      renderToString(
-        createElement(ReviewView, {
-          plan: oneRowPlan(byId.get("git-cz")),
-          columns: 80,
-          rows: 24,
-          expanded: new Set(["git-cz"]),
-        }),
-        { columns: 80 }
-      )
-    );
+    const gitCz = await pages(byId.get("git-cz"), 80, 24);
     expect(gitCz).toContain("path = cz-conventional-changelog");
   });
 
@@ -689,78 +677,46 @@ describe("Ghostty configuration plan", () => {
     expect(theme.details.find(({ title }) => title === "Theme activation").lines[0]).toContain("Palette only");
     const result = await runReviewedSetup(home, themeIds);
     expect(result.status).toBe("applied");
-    expect(result.output).toContain("Palette saved. Setup did not enable the theme.");
-    expect(result.output).toContain("Ghostty configuration controls activation and window padding.");
+    expect(result.output).toContain("Palette saved.");
+    expect(result.output).toContain("theme = suitup");
     expect(readGhostty(home, "themes/suitup")).toContain("palette = 8=#808090");
     expect(readGhostty(home, "conf.d/window.conf")).toBe(window);
     expect(readGhostty(home, "conf.d/appearance.conf")).not.toMatch(/^theme\s*=/m);
   });
 
-  test("review expands the exact Ghostty settings inline, scrolls, and collapses at 80x24 and 100x32", async () => {
-    for (const [columns, rows] of [
-      [80, 24],
-      [100, 32],
-    ]) {
+  test("review pages exact Ghostty settings at 80x24 and 100x32", async () => {
+    for (const [columns, rows] of [[80, 24], [100, 32]]) {
       const home = sandbox();
       writeFonts(home, "font-maple-mono-nf-cn");
-      const { plan } = await planFor(home, [
-        "ghostty-app",
-        "ghostty-config",
-        "ghostty-theme",
-        "font-maple-mono-nf-cn",
-      ]);
+      const { plan } = await planFor(home, ["ghostty-app", "ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"]);
       const { stdin, stdout } = ttyStreams(columns, rows);
-      const chunks = [];
-      stdout.on("data", (chunk) => chunks.push(chunk));
-      const frame = () =>
-        visibleScreen(Buffer.concat(chunks).toString("utf8"), columns, rows).join("\n");
-      const press = async (input) => {
-        stdin.write(input);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      };
+      const chunks = []; stdout.on("data", (chunk) => chunks.push(chunk));
+      const frame = () => visibleScreen(Buffer.concat(chunks).toString("utf8"), columns, rows).join("\n");
+      const press = async (key) => { stdin.write(key); await new Promise((resolve) => setTimeout(resolve, 50)); };
       const pending = reviewPlan({ plan, stdin, stdout });
-
-      await vi.waitFor(() => expect(frame()).toContain("enter apply"));
-      expect(frame()).toContain("Configure · Peer install · Ghostty configuration");
-      expect(frame()).not.toContain("keys: super+d");
-
-      for (let index = 0; index < 3; index += 1) await press("\u001b[B");
-      await press("d");
-      await vi.waitFor(() => expect(frame()).toContain("Keybindings"));
-      expect(frame()).toContain("super+d \u2192 new_split:right");
-      expect(frame()).toContain("super+shift+d \u2192 new_split:down");
-      expect(frame()).toContain("appearance: font-size 16");
-      expect(frame()).toContain("theme = suitup");
-      expect(frame()).toContain('font-family = "Maple Mono NF CN"');
-      expect(frame()).toContain("enter apply");
-      expect(frame()).toContain("esc cancel");
-      expect(frame()).toContain("d collapse");
-
-      for (let index = 0; index < 8 && !frame().includes(NESTED_CLEAR_REVIEW); index += 1) {
-        await press("\t");
-      }
-      expect(frame()).toContain(NESTED_CLEAR_REVIEW);
-      for (let index = 0; index < 8 && !frame().includes("copy-on-select = false"); index += 1) {
-        await press("\t");
-      }
-      expect(frame()).toContain("copy-on-select = false");
-      expect(frame()).toContain("enter apply");
-
-      await press("d");
-      await vi.waitFor(() => expect(frame()).not.toContain("Keybindings"));
-      expect(frame()).toContain("Configure · Peer install · Ghostty configuration");
-      expect(frame()).toContain("d expand");
-
-      await press("d");
-      await vi.waitFor(() => expect(frame()).toContain("Keybindings"));
-      for (let index = 0; index < 10 && !frame().includes("Maple Mono"); index += 1) {
-        await press("\t");
-      }
-      expect(frame()).toContain("Maple Mono NF CN");
-      expect(frame()).toContain("enter apply");
-
-      await press("\u001b");
-      await expect(pending).resolves.toBe("cancel");
+      try {
+        await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+        expect(frame()).not.toMatch(/(?:Install|Configure|Reuse) · Ghostty/);
+        expect(frame()).toContain("Ghostty configuration");
+        await press("\u001b[B");
+        await vi.waitFor(() => expect(frame()).toContain("Requires: Ghostty App"));
+        let seen = frame();
+        for (let index = 0; index < 30; index += 1) {
+          await press("\u001b[C");
+          seen += `\n${frame()}`;
+        }
+        expect(seen).toContain("super+d → new_split:right");
+        expect(seen).toContain("super+shift+d → new_split:down");
+        expect(seen).toContain(NESTED_CLEAR_REVIEW);
+        expect(seen).toContain("copy-on-select = false");
+        for (const target of plan.rows.find(({ id }) => id === "ghostty-config").decision.targets) {
+          expect(seen).toContain(target);
+        }
+        expect(seen).toContain("theme = suitup");
+        expect(seen).toContain('font-family = "Maple Mono NF CN"');
+        await press("\u001b");
+        await expect(pending).resolves.toBe("cancel");
+      } finally { stdin.write("\u0003"); }
     }
   }, 30_000);
 });

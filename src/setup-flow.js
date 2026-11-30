@@ -1,4 +1,4 @@
-import { loadCatalog } from "./setup/catalog.js";
+import { loadCatalog, platformUnavailableIds } from "./setup/catalog.js";
 import { isExtensionSelection } from "./setup/extension.js";
 import { createPlan } from "./setup/plan.js";
 import { createRebuildPlan } from "./setup/rebuild.js";
@@ -11,6 +11,7 @@ import {
 } from "./setup/rebuild-files.js";
 import { fontPresetLine, fontRecipeLines } from "./setup/font-preset.js";
 import { GHOSTTY_THEME_ACTIVATION } from "./setup/ghostty-activation.js";
+import { macOSPreferenceGuide, SPOTLIGHT_RELOAD } from "./setup/macos-preferences.js";
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
@@ -47,29 +48,30 @@ function taskOutcomes(plan, summary) {
   return plan.rows.map((row) => {
     const result = byId.get(row.id);
     return {
+      row,
       id: row.id,
       title: row.title,
-      action: row.decision.action,
       reason: result?.reason ?? row.decision.reason,
       dependencies: row.dependencies,
       status: result?.status ?? (row.decision.action === "reuse" ? "succeeded" : "unknown"),
       changed: result?.changed === true,
       error: result?.error,
+      backup: result?.backup,
     };
   });
-}
-
-function needsManualZshStartup(plan) {
-  const startup = plan.rows.find((row) => row.id === "zsh-config")?.zshStartup;
-  return startup === "manual";
 }
 
 async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, status, reason, stdout, env }) {
   const outcomes = taskOutcomes(plan, summary);
   const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
   const failed = outcomes.filter((row) => row.status === "failed");
-  const skipped = outcomes.filter((row) => row.status === "skipped" && row.reason !== "manual-install");
-  const manual = plan.rows.filter((row) => row.selected && row.decision.reason === "manual-install");
+  const isDependencySkip = (row) => ["dependency-failed", "dependency-skipped", "dependency-blocked"].includes(row.reason);
+  const manualPreferences = outcomes.filter((row) => row.status === "skipped" &&
+    row.reason !== "cancelled" && !isDependencySkip(row) && macOSPreferenceGuide(row.id));
+  const skipped = outcomes.filter((row) => row.status === "skipped" && row.reason !== "manual-install" &&
+    !manualPreferences.includes(row));
+  const manualChoices = status === "cancelled" ? [] :
+    outcomes.filter(({ row }) => row.selected && row.decision.reason === "manual-install");
 
   const part = (text, tone, keepTogether = false) => ({ text, tone, keepTogether });
   const line = (text, tone, indent = 0) => ({ parts: [part(text, tone)], indent });
@@ -77,7 +79,9 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     parts: [part(label, tone), part(` ${text}`, "focusMuted")],
     hanging: 2,
   });
-  const diagnostic = (message, tone, indent) => line(taskDiagnosticLines(message, 600, 1)[0] ?? "", tone, indent);
+  const bullet = (label, text, tone = "focusMuted") => note(`- ${label}`, text, tone);
+  const redact = (message) => taskDiagnosticLines(message, 600, 1)[0] ?? "";
+  const diagnostic = (message, tone, indent) => line(redact(message), tone, indent);
   const counts = { parts: [
     part("Tasks: "),
     part(`${succeeded} succeeded`, "green", true),
@@ -85,6 +89,9 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     part(`${skipped.length} skipped`, skipped.length ? "yellow" : "focusMuted", true),
     part(", "),
     part(`${failed.length} failed`, failed.length ? "red" : "focusMuted", true),
+    ...(manualPreferences.length ? [
+      part(", "), part(`${manualPreferences.length} need${manualPreferences.length === 1 ? "s" : ""} manual setup`, "yellow", true),
+    ] : []),
     part("."),
   ] };
   const sections = [[counts]];
@@ -102,23 +109,20 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   if (summary?.error) {
     sections.push([line("Setup error:", "red"), diagnostic(summary.error, "focusMuted", 2)]);
   }
-  const blocked = skipped.filter((row) => row.reason === "dependency-failed" || row.reason === "dependency-skipped");
+  const blocked = skipped.filter(isDependencySkip);
   if (blocked.length > 0) {
     sections.push([
       line("Skipped dependencies:", "yellow"),
-      ...blocked.map((row) => diagnostic(`${row.title}: ${taskSkipExplanation(row, outcomes)}`, "focusMuted", 2)),
+      ...blocked.map((row) => bullet(`${row.title}:`, redact(taskSkipExplanation(row, outcomes)))),
     ]);
   }
   const changes = [];
-  const startupPlan = plan.rows.find((row) => row.id === "zsh-config");
-  const zshSucceeded = outcomes.some((row) => row.id === "zsh-config" && row.status === "succeeded");
-  const manualStartup = needsManualZshStartup(plan);
-  if (manualStartup && zshSucceeded) {
-    changes.push(note("Zsh startup:", startupPlan.details[0].lines.join(" "), "yellow"));
-  }
-  const startupBackup = startupPlan?.zshStartupSnapshot?.backup;
+  const zsh = outcomes.find(({ id }) => id === "zsh-config");
+  const zshSucceeded = zsh?.status === "succeeded";
+  const manualStartup = zsh?.row.zshStartup === "manual";
+  const startupBackup = zsh?.row.zshStartupSnapshot?.backup;
   if (startupBackup && zshSucceeded) {
-    changes.push(note(
+    changes.push(bullet(
       "Zsh startup backup:",
       rebuildOutcome?.restored
         ? `${startupBackup}. Your previous ~/.zshrc was restored.`
@@ -127,73 +131,137 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     ));
   }
   if (status !== "cancelled" && !(rebuild && status === "failed")) {
+    if (manualStartup && zshSucceeded) {
+      changes.push(bullet("Zsh startup:", redact(zsh.row.details[0].lines.join(" ")), "yellow"));
+    }
     const zshChanges = outcomes.filter((row) => row.status === "succeeded" && row.changed &&
       ["zsh-config", "aliases", "zinit", "p10k"].includes(row.id));
     if (!manualStartup && zshSucceeded && zshChanges.length > 0) {
-      changes.push(note("Zsh configuration:", "Open a new Zsh tab to load the updated configuration.", "focusMuted"));
+      changes.push(bullet("Zsh configuration:", "Open a new Zsh tab to load the updated configuration."));
     }
-    const p10k = plan.rows.find((row) => row.id === "p10k");
-    if (p10k?.decision.action === "skip" && p10k.preview) changes.push(note("Powerlevel10k:", p10k.preview, "yellow"));
+    const p10k = outcomes.find(({ id }) => id === "p10k");
+    if (p10k?.row.decision.action === "skip" && p10k.row.preview && !isDependencySkip(p10k)) {
+      changes.push(bullet("Powerlevel10k:", redact(p10k.row.preview), "yellow"));
+    }
   }
-  const ghosttyConfig = plan.rows.find((row) => row.id === "ghostty-config");
+  const ghosttyConfig = outcomes.find(({ id }) => id === "ghostty-config");
+  const ghosttyFocus = ghosttyConfig?.status === "succeeded" ? ghosttyConfig.row.focus : undefined;
+  const reportedGhosttyNotes = new Set();
   for (const outcome of outcomes) {
     if (outcome.status !== "succeeded") continue;
-    const row = plan.rows.find((candidate) => candidate.id === outcome.id);
-    if (!row?.selected) continue;
-    if (row.id === "ghostty-config" && Array.isArray(row.focus) && row.focus.length > 0) {
-      changes.push(note("Ghostty configuration:", row.focus.join("; "), "focusMuted"));
+    if (outcome.id === "spotlight-shortcut" && outcome.changed && status !== "cancelled") {
+      changes.push(bullet("Spotlight shortcut:", SPOTLIGHT_RELOAD));
     }
+    const { row } = outcome;
+    if (!row.selected) continue;
     if (row.id === "ghostty-theme") {
-      const enabled = ghosttyConfig?.focus?.includes(GHOSTTY_THEME_ACTIVATION) &&
-        outcomes.some(({ id, status }) => id === ghosttyConfig.id && status === "succeeded");
+      const enabled = ghosttyFocus?.includes(GHOSTTY_THEME_ACTIVATION);
       const palette = row.decision.action === "reuse" ? "Palette kept." : "Palette saved.";
-      const activation = enabled
-        ? "Enabled in the Suitup-managed Ghostty configuration."
-        : "Setup did not enable the theme. Ghostty configuration controls activation and window padding.";
-      changes.push(note("Ghostty theme:", `${palette} ${activation}`, "focusMuted"));
+      let activation;
+      if (enabled) activation = "Enabled in the Suitup-managed Ghostty configuration.";
+      else if (status === "cancelled") activation = "Setup did not enable the theme.";
+      else if (row.focus?.includes("existing theme file preserved")) {
+        activation = "Review `~/.config/ghostty/themes/suitup` and resolve any conflict with the existing palette before adding `theme = suitup` to your active Ghostty config.";
+        reportedGhosttyNotes.add("manual: resolve the existing theme file before adding theme = suitup");
+      } else {
+        activation = "To enable it, add `theme = suitup` to your active Ghostty config.";
+        reportedGhosttyNotes.add("manual: theme = suitup");
+      }
+      changes.push(bullet("Ghostty theme:", `${palette} ${activation}`));
     }
     const recipe = row.decision.action !== "skip" ? fontPresetLine(row) : null;
     if (recipe) {
       const [command] = fontRecipeLines(row);
       const commandStart = recipe.indexOf(command);
+      const active = ghosttyFocus?.includes(`appearance: ${command}`);
+      if (!active) reportedGhosttyNotes.add(`manual: ${command}`);
       changes.push({
         parts: [
-          part(recipe.slice(0, commandStart), "focusMuted"),
+          part(active ? `- Font preset: ${row.title}. Already set in Ghostty: ` : `- ${recipe.slice(0, commandStart)}`, "focusMuted"),
           part(command, "focusMuted", true),
-          part(recipe.slice(commandStart + command.length), "focusMuted"),
+          part(active ? "." : recipe.slice(commandStart + command.length), "focusMuted"),
         ],
         hanging: 2,
       });
     }
   }
+  if (ghosttyConfig?.row.selected && ghosttyFocus?.length) {
+    const detail = redact(ghosttyFocus.filter((text) => !reportedGhosttyNotes.has(text)).join("; "));
+    if (detail) changes.push(bullet("Ghostty configuration:", detail));
+  }
+  for (const row of skipped) {
+    if (row.reason === "cancelled" && row.error && macOSPreferenceGuide(row.id)) {
+      changes.push(bullet(`${row.title}:`, redact(row.error), "yellow"));
+    }
+  }
+  const dock = outcomes.find((row) => row.id === "dock-config");
+  if (dock?.backup) {
+    changes.push(bullet(
+      "Dock preferences backup:",
+      `\`${dock.backup}\`. To restore the full snapshot, run \`/usr/bin/defaults import com.apple.dock "<backup path>"\`, then sign out and back in.`,
+    ));
+  }
   sections.push(changes);
 
   if (rebuild && rebuildOutcome?.restored) {
-    sections.push([note("Clean & Install failed;", `restored the backup from ${rebuildOutcome.directory}.`, "yellow")]);
+    const label = status === "cancelled" ? "Clean & Install was interrupted;" : "Clean & Install failed;";
+    sections.push([bullet(label, `restored the backup from ${rebuildOutcome.directory}.`, "yellow")]);
   } else if (rebuild && rebuildOutcome?.backedUp) {
     if (rebuildOutcome.restoreError) {
       sections.push([
-        note("Clean & Install could not restore the backup.", `The original managed files are still in ${rebuildOutcome.directory}.`, "red"),
+        bullet("Clean & Install could not restore the backup.", `Recover the original managed files from ${rebuildOutcome.directory}.`, "red"),
         diagnostic(rebuildOutcome.restoreError, "focusMuted", 2),
       ]);
     } else {
-      sections.push([note("Clean & Install backup:", `${rebuildOutcome.directory}.`, "focusMuted")]);
+      sections.push([bullet("Clean & Install backup:", `${rebuildOutcome.directory}.`)]);
     }
   }
 
-  if (reason === "install") {
-    sections.push([line("Partial installs from completed tasks remain in place.", "focusMuted")]);
+  if (reason === "install" || (status === "failed" && succeeded > 0)) {
+    sections.push([line(
+      rebuildOutcome?.restored
+        ? "Completed software installs are not rolled back."
+        : "Partial installs from completed tasks remain in place.",
+      "focusMuted",
+    )]);
   }
 
   if (accounts) {
-    const { text, warning } = accountsOutcomeNote(accounts);
-    sections.push([note("Accounts & access:", text, warning ? "yellow" : "focusMuted")]);
+    const cancelled = accounts.status === "cancelled";
+    const items = (Array.isArray(accounts.items) ? accounts.items : []).filter((item) =>
+      item.kind === "extension" || (
+        !cancelled &&
+        (item.kind === "shuttle" || item.status === "skipped" || item.status === "needs-attention")
+      )
+    );
+    if (items.length > 0) {
+      sections.push([
+        line(cancelled ? "Accounts & access: remaining actions skipped." : "Accounts & access:", "focusMuted"),
+        ...items.map((item) => {
+          const complete = item.status === "done";
+          const label = complete ? "script exited 0" : item.scriptFailed ? "script did not complete" :
+            item.status === "skipped" ? "skipped" : item.kind === "shuttle" ? "manual follow-up" : "needs attention";
+          const guide = cancelled ? "" : accountGuide(item);
+          return bullet(`${item.title}:`, `${label}.${guide ? ` ${redact(guide)}` : ""}`, complete ? "focusMuted" : "yellow");
+        }),
+      ]);
+    } else {
+      const text = accounts.status === "unavailable" ? "unavailable; install result unchanged."
+        : accounts.status === "cancelled" ? "skipped." : "complete.";
+      sections.push([note("Accounts & access:", text, text === "complete." ? "focusMuted" : "yellow")]);
+    }
   }
-  if (manual.length > 0 && status !== "cancelled") {
+  if (manualPreferences.length > 0 || manualChoices.length > 0) {
     sections.push([
       line("Manual setup guide:", "focusMuted"),
-      ...manual.map(({ title }) =>
-        note(`${title}:`, "Follow the tool's official installation instructions.", "focusMuted")
+      ...manualPreferences.map((row) => {
+        const detail = redact(row.error || row.reason);
+        const diagnosis = /[.!?…]$/.test(detail) ? detail : `${detail}.`;
+        const guide = status === "cancelled" ? "" : ` ${macOSPreferenceGuide(row.id, row.reason)}`;
+        return bullet(`${row.title}:`, `${diagnosis}${guide}`, "yellow");
+      }),
+      ...manualChoices.map(({ title }) =>
+        bullet(`${title}:`, "Follow the tool's official installation instructions.")
       ),
     ]);
   }
@@ -201,27 +269,24 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   printCompletion(stdout, env, sections, { status });
 }
 
-/** Optional follow-ups never change the installation status or exit code. */
-function accountsOutcomeNote(outcome) {
-  if (outcome.status === "unavailable") {
-    return { text: "unavailable; install result unchanged.", warning: true };
+function accountGuide(item) {
+  if (item.kind === "git") {
+    const commands = [];
+    if (item.git && !item.git.name) commands.push('`git config --global user.name "<your name>"`');
+    if (item.git && !item.git.email) commands.push('`git config --global user.email "<your email>"`');
+    return commands.length > 0
+      ? `Set only the missing field${commands.length > 1 ? "s" : ""}: ${commands.join(" and ")}.`
+      : "Rerun `suitup setup` and use Accounts & access to fill the missing fields.";
   }
-
-  const items = Array.isArray(outcome.items) ? outcome.items : [];
-  const reported = items.filter((item) => item.kind === "extension" || (
-    outcome.status !== "cancelled" &&
-    (item.status === "needs-attention" || item.status === "skipped" || item.kind === "shuttle")
-  ));
-  const notes = reported.map((item) => {
-    if (item.kind === "shuttle") return "Shuttle permissions manual follow-up";
-    if (item.status === "done") return `${item.title} script exited 0`;
-    return `${item.title} ${item.status === "skipped" ? "skipped" : "needs attention"}`;
-  });
-  if (outcome.status === "cancelled" && notes.length === 0) return { text: "skipped.", warning: true };
-  return {
-    text: notes.length ? `${notes.join("; ")}.` : "complete.",
-    warning: outcome.status === "cancelled" || reported.some((item) => item.kind === "shuttle" || item.status !== "done"),
-  };
+  if (item.kind === "gh") return "Run `gh auth login --hostname github.com --web --skip-ssh-key`.";
+  if (item.kind === "shuttle") {
+    return `In System Settings → Privacy & Security, grant Accessibility and Screen Recording to \`${item.shuttle?.app ?? "~/Applications/Loomhand/Shuttle.app"}\`, then run \`shuttle mcp\`.`;
+  }
+  if (item.kind === "extension" && item.status !== "done") {
+    const missing = item.detail?.startsWith("Missing: ") ? `${item.detail} ` : "";
+    return `${missing}Rerun setup with the same \`--extension\` URL and review the script before retrying it in Accounts & access.`;
+  }
+  return "";
 }
 
 /**
@@ -245,14 +310,14 @@ export async function runSetupFlow({
   signal,
 }) {
   const saved = await readState(context);
-  const availableIds = new Set(catalog.entries.map(({ id }) => id));
-  // Unloaded extension choices are dormant. Keep their IDs in state without
-  // letting a normal setup try to resolve them or contact their publisher.
+  const knownIds = new Set(catalog.entries.map(({ id }) => id));
+  const unavailable = platformUnavailableIds(catalog);
+  // Keep off-platform and unloaded extension choices in state, not in this plan.
   const dormant = [];
   const previous = saved && {
     selectedIds: saved.selectedIds.filter((id, index) => {
-      if (id === "oh-my-zsh" && !availableIds.has(id)) return false;
-      if (!isExtensionSelection(id) || availableIds.has(id)) return true;
+      if (id === "oh-my-zsh" && !knownIds.has(id)) return false;
+      if (!unavailable.has(id) && (knownIds.has(id) || !isExtensionSelection(id))) return true;
       dormant.push({ id, index });
       return false;
     }),
@@ -275,7 +340,7 @@ export async function runSetupFlow({
     if (!plan?.canApply) throw new Error("Cannot apply a blocked or unresolved setup plan.");
   };
 
-  const run = async ({ onEvent, signal: runSignal, foreground, onTasksStart } = {}) => {
+  const run = async ({ onEvent, signal: runSignal, foreground } = {}) => {
     assertApplicable();
     const engineOptions = { onEvent, signal: runSignal ?? signal, concurrency: 2 };
     let backup = null;
@@ -299,7 +364,6 @@ export async function runSetupFlow({
 
     const prepare = async () => {
       if (engineOptions.signal?.aborted) return;
-      onTasksStart?.();
       if (rebuild) {
         backup = await backupRebuild({
           files: rebuildFiles,

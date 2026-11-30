@@ -98,7 +98,7 @@ node src/cli.js setup
 
 两个公开命令都需要可读写的控制终端。没有终端时，Suitup 会在写入状态或用户配置前以 `2` 退出。不提供公开的非交互或 JSONL 模式。
 
-退出码：取消选择、取消审阅或确认 dry-run 为 `0`；安装中断为 `130`；下载失败、扩展包无效或安装失败为 `1`；计划被阻止、参数错误或缺少终端为 `2`。
+退出码：取消选择、取消审阅或确认 dry-run 为 `0`；安装中断为 `130`；下载失败、扩展包无效或关键安装任务失败为 `1`；计划被阻止、参数错误或缺少终端为 `2`。
 
 ## Setup
 
@@ -143,22 +143,22 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 把示例 URL 换成团队提供的、可直连的文件地址。扩展选项位于独立分组；对应选项不可用时，已保存的扩展选项不会参与本次运行。正式确认时只保存选项 ID。已存在的扩展目标文件原样保留，Clean & Install 也不会删除它们。
 
-审阅时，将焦点移到扩展选项上，按 `d` 查看来源、拟创建的文件及内容，或账号脚本及其前置条件。正式安装成功后，在 `Accounts & access` 中选中对应操作，按 Enter 才会在前台运行，也可以跳过。请只使用可信发布方：你主动启动的脚本会以当前用户身份运行。Suitup 报告脚本退出状态，不推断登录是否成功。参见[扩展包格式和示例](docs/setup-contract.md#setup-extension-package)。
+审阅时，将焦点移到扩展选项上，即可查看来源、计划处理的文件及内容，或账号脚本及其前置条件。用 `←`/`→` 翻看较长的详情。正式安装成功后，在 `Accounts & access` 中选中对应操作，按 Enter 才会在前台运行，也可以跳过。请只使用可信发布方：你主动启动的脚本会以当前用户身份运行。Suitup 报告脚本退出状态，不推断登录是否成功。参见[扩展包格式和示例](docs/setup-contract.md#setup-extension-package)。
 
 | 界面 | 按键 |
 |------|------|
 | 重新进入菜单 | `↑`/`↓` 移动，`enter` 选择，`ctrl-c` 取消 |
-| 选择列表 | `↑`/`↓` 移动，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
+| 选择列表 | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 翻列表，`←`/`→` 翻详情，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
 | Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
-| `Review configuration` | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 滚动，`d` 展开或折叠焦点行的详情，`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
-| `Installing` | `↑`/`↓` 选择任务并显示其日志，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 切换到运行中任务的日志，`ctrl-c` 取消 |
+| `Review configuration` | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 翻列表，`←`/`→` 翻详情，`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
+| `Installing` | `↑`/`↓` 选择任务，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 在 `Selected` 和 `Running` 日志视图间切换，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选某个选项前，先勾齐列表提示的前置项，即使对应的软件已经装过。要取消某个前置项，先取消仍依赖它的选项。Powerlevel10k 需要 Zinit。下次确认安装时，Suitup 会从已保存的选择中移除已退役的 Oh My Zsh 选项；已有的 Oh My Zsh 文件和启动配置保持原样。
+选择列表保留原有分组，同组的依赖项会以树形显示。选项下方的 `Requires:` 一行列出前置项。勾选选项时，会自动勾上还没选的前置项，包括间接依赖。取消勾选时，只有不再被其他已选项需要的自动勾选项才会一起取消。手动勾选的项和进入列表时已勾选的项会保留；没有其他选项依赖时，可以手动取消。例如 Powerlevel10k 需要 Zinit。下次确认安装时，Suitup 会从已保存的选择中移除已退役的 Oh My Zsh 选项；已有的 Oh My Zsh 文件和启动配置保持原样。
 
-`Review configuration` 默认将自动处理的任务显示为折叠条目。标题显示动作和名称：要新安装的项目标记为绿色 `Install`，有必需依赖的项目还会标记为黄色 `Peer install`。下一行显示简短说明。需要手动设置的选项合并成一条数量提示，操作指引在设置完成后显示。其他跳过的项目集中在列表底部的 `Skip` 分组，每项注明原因。选中带 `+` 的条目后按 `d`，可查看依赖名称、捆绑任务、计划设置、文件或扩展详情；展开后标记变为 `-`。用 `tab`/`shift+tab` 滚动列表时，数量、阻止项和底部提示保持可见。
+`Review configuration` 是只读的，只显示已勾选的选项，保持选择列表的分组和嵌套，名称前不加动作。将焦点移到某项，详情才会显示 Suitup 实际会做什么：安装、配置、复用、跳过或提供可选的账号操作。详情还会列出前置项、捆绑任务、计划设置和文件路径。确认前可在 Zsh 配置的详情里核对启动文件及备份路径（如有）。提示会标出自动勾选的前置项，包括自动加入的 Homebrew。确认 Review 后才会保存选择并开始安装。
 
-`Installing` 顶部始终显示整体进度和正在运行的任务名。「已处理」包括成功、失败和跳过。任务较多时，列表和日志窗格大致平分空间。列表默认跟随运行中的任务，可以手动浏览等待中、已完成和失败的任务。即使安装继续推进，日志窗格也会保留所选任务的输出，以及失败或跳过的原因。
+`Installing` 顶部始终显示整体计数和正在运行的任务名。「已处理」包括成功、失败和跳过。日志窗格有两个固定视图：`Selected` 显示当前选中任务的输出，以及失败或跳过的原因；`Running` 汇总正在运行的任务的近期输出，并标明来源。切换视图不会改变当前选中的任务。
 
 ### 界面截图
 
@@ -178,7 +178,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 ![Installing 阶段：带状态的任务行、每个运行中任务一个标签页，以及所选任务的日志](docs/images/setup-installing.webp)
 
-`Installing`，比其他截图早一轮采集。两个任务已完成，两个安装器同时运行，因此日志窗格各有标签页。安装器是离线替身（`[git-double]`、`[fnm-double]`），日志行来自替身。
+早期版本的 `Installing`，当时还没有固定的 `Selected` 和 `Running` 日志视图。两个任务已完成，两个安装器同时运行。安装器是离线替身（`[git-double]`、`[fnm-double]`），日志行来自替身。
 
 ![Accounts & access 阶段：Git identity 和 GitHub CLI 需要处理，SSH keys 只读，Shuttle permissions 为手动](docs/images/setup-accounts.webp)
 
@@ -188,20 +188,21 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上面的截图不是同一次运行。Suitup 恢复终端，在摘要旁打印品牌像素图——`Suitup: setup complete.` 标题下有一条分隔线把它和任务统计隔开，过长的行自动换行——然后立即退出、不等待按键；终端较窄时像素图在摘要上方。`[CLI exit 0 · 100 columns × 32 rows]` 一行是截图用的测试驱动在 Suitup 进程自动退出后打印的，既不是用户命令，也不是提示符。`Accounts & access:` 一行只报告后续状态。
 
-- 只有首次运行会预选默认项；已保存的选择会原样复用，包括空列表。
-- AltTab 应用这类隐藏的捆绑依赖会出现在 Review 的展开详情中，无需额外勾选，也不会改变保存的选择。
-- 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
-- 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
-- 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
-- 在 macOS 上，Review 找到 Homebrew 的启动器和核心文件后会将其列为复用，无需运行 `brew`。可识别但不完整的安装会标记为 `Install`；现有安装路径无法安全使用时，Review 会说明原因。确认后，Suitup 会在其他任务开始前下载官方脚本，下载限时 30 秒。安装器随后在前台运行，可能请求管理员授权并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
+- Setup 隐藏当前平台不可用的选项，也隐藏依赖它们的选项。只有首次运行会预选默认项；已保存的空选择保持为空。
+- AltTab 应用这类隐藏的捆绑依赖，会出现在相应选项获得焦点时的 Review 详情中，无需额外勾选，也不会改变保存的选择。
+- 计划中仍存在的冲突、循环依赖和缺失依赖会在执行前报告并阻止执行。
+- 确认后的选择默认原子写入 `~/.local/state/suitup/state.json`。确认前取消、计划被阻止或使用 dry-run 都不会改动该文件。普通设置中确认空选择不会写入用户配置。即使本次选择为空，也不会清除为其他平台或当前不可用扩展保存的选项。
+- 在 macOS 上，Review 根据 Homebrew 的启动器和核心文件判断能否复用，无需运行 `brew`。可识别但不完整的安装会标记为 `Install`；现有安装路径无法安全使用时，Review 会说明原因。确认后，新安装可能需要通过系统自己的提示取得管理员授权。Homebrew 官方安装器之后以非交互方式运行，不接管终端，也不会再次要求确认。复用或未选择 Homebrew，或者使用 dry-run 时，不会运行安装器或请求授权。
 - 已安装的软件包会被复用，不会静默升级或卸载。
-- 已选但没有自动安装器的工具会列在最终的 **Manual setup guide** 中。
+- 最终的 **Manual setup guide** 会列出已选但没有自动安装器的工具，以及 Suitup 未能应用的可选 macOS 偏好。关键失败仍按安装错误报告。
 
 **Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。
 
-只有当目标文件不存在或已带有 Suitup 所有权标记时，Suitup 才会写入 Shell 启动文件。支持行级合并的启动文件和共享文件会接收新增的内置行，同时保留用户自己的行。Suitup 不拥有的文件绝不会被覆盖；setup 会报告这些文件并说明如何手动采用内置版本。生成的 Prompt、plugin-manager 和个人 `local/` 文件从不做行级合并。
+Suitup 仅在目标启动文件不存在或已带有 Suitup 所有权标记时写入；下文所述经审阅、备份后替换个人 `~/.zshrc` 是例外。支持行级合并的启动文件和共享文件会接收新增的内置行，同时保留用户自己的行。其他不归 Suitup 管理的文件保持原样；Setup 会报告这些文件并说明如何手动采用内置版本。生成的 Prompt、plugin-manager 和个人 `local/` 文件从不做行级合并。
 
 ### macOS 系统设置
+
+这些偏好只影响当前 macOS 用户，无需管理员授权。如果 Suitup 未能应用某项可选偏好，最终的 **Manual setup guide** 会说明下一步，不会仅因此判定整轮安装失败。Suitup 不会绕过管理策略。
 
 **System** 分组还有三个默认不勾选的选项：**Pointer size** 将指针放大到 2.85 倍，**Trackpad tap to click** 开启轻点来点按，**Trackpad three-finger drag** 开启三指拖移。触控板选项适用于内建和蓝牙触控板。Suitup 保留原有滑动、查询和拖移设置；它们可能与三指拖移冲突。Suitup 会核对已存储的偏好；如果当前会话没有生效，请注销并重新登录。如果 macOS 阻止写入指针大小，请到 **系统设置 → 辅助功能 → 显示 → 指针大小** 手动调整。
 
@@ -223,7 +224,7 @@ Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上�
 
 选择 Alfred 或 Raycast 时，Review 会列出 macOS 的「聚焦搜索」快捷键。如果 macOS 提供可写的快捷键设置，Suitup 会在所选启动器全部安装或复用后关闭它。注销并重新登录后，快捷键变更生效。
 
-如果该设置缺失、无法读取或受管理，Review 会显示 **Skip**。要手动关闭，请前往 **系统设置 → 键盘 → 键盘快捷键 → 聚焦**。聚焦搜索本身和其他快捷键仍然可用；Suitup 不会为启动器指定快捷键。
+如果该设置缺失、无法读取或受管理，启动器的 Review 详情会显示 **Skip**。要手动关闭，请前往 **系统设置 → 键盘 → 键盘快捷键 → 聚焦**。如果这台 Mac 受策略管理，请向管理员咨询。聚焦搜索本身和其他快捷键仍然可用；Suitup 不会为启动器指定快捷键。
 
 ### Clean & Install
 
@@ -239,13 +240,13 @@ Clean & Install 会：
 4. 只删除这些文件，然后执行已确认的计划
 5. 如果重建或安装失败或被中断，在输出摘要前恢复已校验的备份
 
-审阅中，如果已选配置项拥有的文件会被 Clean & Install 删除，该行会标记为 `Configure` 而不是 `Reuse`；未选中其所属行的被删除文件保持删除状态。
+如果已选配置项拥有的文件会被 Clean & Install 删除，Review 会在该选项的详情里显示 `Configure` 而不是 `Reuse`；没有选中对应配置项的文件删除后不会重建。
 
 它绝不会重建 `~/.config/zsh/local/` 个人文件、`~/.p10k.zsh`、密钥或无关配置，也绝不会卸载软件包。
 
 ### Zsh 启动和命令别名
 
-选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中选中 **Zsh configuration**，按 `d` 查看本次备份路径。确认后，Suitup 会在同目录备份普通个人 `~/.zshrc`，验证备份后再用[受管入口模板](setup/dotfiles/zsh/zshrc.template)替换原文件。完成摘要会显示备份位置；把备份复制回 `~/.zshrc` 即可恢复。个人 `~/.zprofile` 和 `~/.zshenv` 保持不变。
+选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中将焦点移到 **Zsh configuration**，即可在详情中查看本次备份路径。确认后，Suitup 会在同目录备份普通个人 `~/.zshrc`，验证备份后再用[受管入口模板](setup/dotfiles/zsh/zshrc.template)替换原文件。完成摘要会显示备份位置；把备份复制回 `~/.zshrc` 即可恢复。个人 `~/.zprofile` 和 `~/.zshenv` 保持不变。
 
 带标记的 Suitup 区块会加载 `~/.config/zsh/` 下的配置模块。个人设置可写在该目录下的 `local/machine.zsh`，别名可写在 `local/aliases.zsh`。若启动文件不可安全替换（例如符号链接、硬链接、文件不可读或已导出自定义 `$ZDOTDIR`），Suitup 会保持原样并给出手动操作指引。新开一个 Zsh 标签页即可加载保留下来的改动。
 
@@ -261,7 +262,7 @@ Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题
 
 ### Accounts & access
 
-正式安装结束后，Suitup 会逐项检查内置后续操作的条件。无关任务失败，不会挡住已安装或复用工具的后续操作。只有有内容可显示时才会打开 `Accounts & access`；dry-run 或安装中断不会打开该页。跳过、取消或账号操作失败都不会改变安装摘要或退出码。扩展账号脚本仍要求整轮安装成功。
+正式安装结束后，Suitup 会逐项检查内置后续操作的条件。无关任务失败，不会挡住已安装或复用工具的后续操作。`Accounts & access` 与安装期间的 macOS 管理员授权是两回事；只有有内容可显示时才会打开，dry-run 或安装中断不会打开该页。Suitup 不会自动登录或授予应用权限。跳过、取消或账号操作失败都不会改变安装摘要或退出码。扩展账号脚本仍要求整轮安装成功。
 
 | 项目 | 出现条件 | Suitup 做什么 |
 |------|----------|---------------|
@@ -334,9 +335,11 @@ Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题
 
 GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中结构完整的应用包会被复用，不会升级。如果只剩损坏的用户副本，Review 可以列出重装计划；Suitup 会先验证新包并核对应用身份，再移动旧副本。共享目录始终只读。参见[应用指南](docs/apps.zh-CN.md)。
 
-要勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq`，请先勾选 **Foundations → Homebrew**。这些选项首次运行都默认不勾选。Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
+勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq` 时，如果还没勾选 **Foundations → Homebrew**，列表会自动勾上。这些选项首次运行都默认不勾选。确认 Review 后，Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
 
-如果 `PATH` 中的 `cz` 和 `git-cz` 指向同一个 Commitizen 命令，且该安装能找到 `cz-conventional-changelog` 适配器，Setup 会复用它。单独的 **git-cz** 选项只在 `~/.czrc` 不存在时创建该文件。
+勾选 `fzf` 时，也会勾上还没选的 `fd`、`bat`、`eza` 和 `eza` 需要的 Homebrew。在 Suitup 的 Zsh 配置中，`Ctrl-T` 用 `fd` 列出路径，用 `bat` 预览文件，用 `eza` 预览目录。旧选择里如果勾了 `fzf` 却缺少前置项，**Previous selections** 会打开选择列表并保留已有勾选。你可以补选缺少的项、取消 `fzf`，也可以取消后重新勾选 `fzf`，一次带齐它的前置项。
+
+Setup 会复用在 `PATH` 或 Suitup 受管 npm 前缀（`~/.local`）中找到的兼容 Commitizen 安装。如果在 `PATH` 上找不到其中任一命令，Setup 会直接检查 `~/.local/bin`。复用要求 `cz` 和 `git-cz` 指向同一个 Commitizen 可执行文件，且该安装能找到 `cz-conventional-changelog` 适配器。单独的 **git-cz** 选项只在 `~/.czrc` 不存在时创建该文件。
 
 受管的 [Ghostty 配置](docs/apps.zh-CN.md#ghostty) 设置 4 点窗口内边距，将 `Cmd+Shift+K` 映射为发送 `Ctrl+L`，选中文本后需要手动复制。可选的 Suitup 主题只写配色；要在 setup 中启用它，请同时选择 **Ghostty configuration** 和 **Ghostty theme**。
 
@@ -357,7 +360,7 @@ npm run test:watch # 监视模式
 
 - Apple Silicon 上的 macOS：主要测试平台
 - Intel 上的 macOS：同一代码路径支持，但未声明已测试
-- Linux：在已安装 Node.js 22+ 和 zsh 的前提下可本地运行 CLI；curl 引导不会安装 zsh 或包管理器，Linux 未声明已测试
+- Linux：在已安装 Node.js 22+ 和 zsh 的前提下可本地运行 CLI。Setup 只显示当前平台可用的选项，这不代表所有安装器都支持 Linux 或已在 Linux 测试。curl 引导不会安装 zsh 或包管理器。
 
 curl 引导支持 `darwin-arm64`、`darwin-x64`、`linux-x64` 和 `linux-arm64`；其他架构会在下载前被拒绝。
 

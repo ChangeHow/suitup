@@ -1,16 +1,20 @@
 "use strict";
 
-// Delay the stdout flush callback after the first restored frame. This keeps
-// the actual CLI in Preparing long enough for the PTY driver to deliver Ctrl-C.
-const write = process.stdout.write.bind(process.stdout);
-let alternateEntries = 0;
-let delayed = false;
-
-process.stdout.write = (chunk, ...args) => {
-  if (typeof chunk === "string" && chunk.includes("\x1b[?1049h")) alternateEntries += 1;
-  if (alternateEntries === 2 && !delayed && chunk === "" && typeof args[0] === "function") {
-    delayed = true;
-    return write(chunk, (...callbackArgs) => setTimeout(() => args[0](...callbackArgs), 2000));
+// Hold the completed installer result long enough to cancel before rebuild.
+// The child is still the offline fixture, and has already written its sandbox.
+const childProcess = require("node:child_process");
+const { syncBuiltinESMExports } = require("node:module");
+const spawn = childProcess.spawn;
+childProcess.spawn = function (command, args, options) {
+  const child = spawn.call(this, command, args, options);
+  if (command === "/bin/bash" && args[0]?.endsWith("/install.sh")) {
+    const on = child.on;
+    child.on = function (event, listener) {
+      return on.call(this, event, event === "close"
+        ? (...values) => setTimeout(() => listener(...values), 2000)
+        : listener);
+    };
   }
-  return write(chunk, ...args);
+  return child;
 };
+syncBuiltinESMExports();

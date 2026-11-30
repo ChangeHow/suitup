@@ -48,8 +48,9 @@ export function applyInstallEvent(state, event) {
         ...task,
         status: event.status,
         percent: percent ?? task.percent,
-        error: event.status === "failed" ? safeTaskText(event.error) : undefined,
+        error: event.error ? safeTaskText(event.error) : undefined,
         reason: event.status === "skipped" ? event.reason : undefined,
+        ...(event.backup && { backup: event.backup }),
       };
     }),
   };
@@ -99,6 +100,9 @@ export function taskDiagnosticLines(message, width, limit = 6) {
 }
 
 export function taskSkipExplanation(task, tasks) {
+  if (task.error) {
+    return task.reason === "cancelled" ? task.error : `Manual setup required. ${task.error}`;
+  }
   if (task.reason === "dependency-failed" || task.reason === "dependency-skipped") {
     const status = task.reason === "dependency-failed" ? "failed" : "skipped";
     const dependency = task.dependencies?.map((id) => tasks.find((item) => item.id === id))
@@ -119,6 +123,8 @@ export function taskLogEntries(task) {
       .replace(/\r\n/g, "\n")
       .replace(/\r/g, "\n")
       .split("\n");
+    // A terminating delimiter closes the preceding line, not another blank row.
+    if (lines.at(-1) === "") lines.pop();
     for (const line of lines) entries.push({ stream: chunk.stream, text: line });
   }
   return entries;
@@ -129,10 +135,11 @@ export function summarizeInstall(state, { cancelled = false } = {}) {
   const tasks = state.tasks.map((task) => ({
     id: task.id,
     title: task.title,
-      status: task.status,
-      percent: task.percent,
-      ...(task.error && { error: task.error }),
-      ...(task.reason && { reason: task.reason }),
+    status: task.status,
+    percent: task.percent,
+    ...(task.error && { error: task.error }),
+    ...(task.reason && { reason: task.reason }),
+    ...(task.backup && { backup: task.backup }),
   }));
   const failed = tasks.filter((task) => task.status === "failed").map((task) => task.id);
   const completed = tasks.filter((task) => task.status === "succeeded").length;

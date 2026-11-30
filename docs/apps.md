@@ -8,7 +8,7 @@ Every choice Suitup can set up, with its default state, platform and manual-inst
 
 ## Choices and defaults
 
-Current catalog groups, in list order:
+Current catalog groups, in list order. Setup hides choices unavailable on your platform, including choices with an unavailable prerequisite.
 
 | Group | Prechecked on a first run | Opt-in | Manual install only |
 |-------|---------------------------|--------|---------------------|
@@ -26,19 +26,24 @@ Newly installed GUI apps go under the current user's `~/Applications`. Suitup re
 
 If no usable copy exists, Review offers to reinstall a damaged bundle at the intended user path. Suitup validates direct downloads in a same-volume staging directory and checks the app produced by a Homebrew cask at the user destination. Only an empty `.app` folder or a recognized bundle can be replaced. If installation fails after the original is backed up, Suitup restores it or reports its recovery path. Unrecognized entries such as unrelated files or damaged symlinks are left untouched. These checks do not verify signatures or launch apps.
 
-Ghostty, the installable Apps and Fonts choices, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
+Ghostty, the Apps, Fonts and System choices, the VS Code command, and developer tools such as bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are not offered outside macOS. Appearance in the Linux picker is not a guarantee that the installer is supported or tested there.
+
+Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its Review details explain why it is skipped. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
 Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
 
 On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
-- **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.
+- **fzf:** Selecting it also checks `fd`, `bat`, `eza`, and Homebrew (required by `eza`) if needed. In Suitup's Zsh configuration, press `Ctrl-T` to find paths with `fd`; the preview shows file contents with `bat` or a directory tree with `eza`. You can select these tools individually without selecting `fzf`.
+- **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH` or in Suitup's managed npm prefix (`~/.local`). For each command, Setup checks `PATH` first and falls back to `~/.local/bin`, even if that directory is absent from the current `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.
 
-For choices marked manual-only, Review counts them in its manual setup guide note. They do not block the rest of the plan.
+For choices marked manual-only, Review shows the manual requirement in their details. They do not block the rest of the plan.
 
 ## Homebrew choices
 
-On macOS, select **Foundations → Homebrew** before selecting Itsycal, Postman, Space Mono, or any of the four formulae: [`eza`](https://formulae.brew.sh/formula/eza), [`htop`](https://formulae.brew.sh/formula/htop), [`tree`](https://formulae.brew.sh/formula/tree), and [`jq`](https://formulae.brew.sh/formula/jq). If Homebrew fails, its dependent installs are skipped. A usable command already on `PATH` (including macOS's `/usr/bin/jq` on macOS 15 and later) or in Homebrew's `bin` is reused. New formula commands stay in Homebrew's `bin` (normally `/opt/homebrew/bin` on Apple Silicon or `/usr/local/bin` on Intel); Setup creates no extra links or PATH entries for them.
+On macOS, selecting Itsycal, Postman, Space Mono, or any of the four formulae also checks **Foundations → Homebrew** if needed: [`eza`](https://formulae.brew.sh/formula/eza), [`htop`](https://formulae.brew.sh/formula/htop), [`tree`](https://formulae.brew.sh/formula/tree), and [`jq`](https://formulae.brew.sh/formula/jq). Review shows whether Suitup will install or reuse Homebrew, and it runs the plan only after you confirm. If Homebrew fails, its dependent installs are skipped. A usable command already on `PATH` (including macOS's `/usr/bin/jq` on macOS 15 and later) or in Homebrew's `bin` is reused. New formula commands stay in Homebrew's `bin` (normally `/opt/homebrew/bin` on Apple Silicon or `/usr/local/bin` on Intel); Setup creates no extra links or PATH entries for them.
+
+A new macOS Homebrew install may need the system's administrator prompt after Review. The Homebrew installer itself is non-interactive and its output stays in the install log. If the install cannot use that authorization, follow the [official Homebrew instructions](https://brew.sh/) in a regular terminal, then rerun Setup.
 
 The [Postman cask](https://formulae.brew.sh/cask/postman) installs `~/Applications/Postman.app` when no usable copy exists. The [Space Mono cask](https://formulae.brew.sh/cask/font-space-mono) installs its four faces into `~/Library/Fonts`. It reuses a complete set and skips installation if the user font directory has an existing face but the set is incomplete, preserving the original files. Setup prints `font-family = "Space Mono"` after success or reuse; applying it in Ghostty is manual.
 
@@ -66,7 +71,7 @@ GitHub CLI (`gh`) is an optional, unchecked Developer tools choice. Suitup insta
 
 AltTab is an optional, unchecked Apps choice: a free Windows-style `Option-Tab` window switcher for macOS 12 or later on Apple Silicon and Intel. Suitup installs AltTab 11.10.2 from the official project's GitHub release ZIP; see the [official AltTab site](https://alt-tab-macos.netlify.app/).
 
-- Selecting AltTab plans both `~/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. Review shows the app under Install and the preference target under Configuration.
+- Selecting AltTab plans both `~/Applications/AltTab.app` and Suitup's supplied preferences at `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`. The AltTab Review details show what happens to the bundled app and the preference file.
 - If the preference file is absent, Suitup writes the bundled plist. If any file already exists, Suitup preserves it byte-for-byte, reports it as reuse, and does not merge or overwrite user keys and values.
 - AltTab uses the same bundle checks and reinstall behavior as other GUI apps. Reinstalling the app preserves existing AltTab preferences.
 - Suitup does not launch the app or grant macOS permissions.

@@ -26,7 +26,7 @@ export function runProcess(command, args = [], { env, cwd, signal, log = () => {
     }
 
     if (foreground) {
-      // Open a separate terminal descriptor for the installer. The curl
+      // Open a separate terminal descriptor for the foreground command. The curl
       // launcher can give Ink its own /dev/tty descriptor on stdin; sharing
       // that descriptor with the child can stall Ink after the handoff.
       const tty = openSync("/dev/tty", "r+");

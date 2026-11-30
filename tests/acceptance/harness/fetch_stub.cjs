@@ -10,6 +10,39 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
+const childProcess = require("node:child_process");
+const { syncBuiltinESMExports } = require("node:module");
+const tty = require("node:tty");
+
+// Absolute system paths bypass PATH doubles. Never launch real authorization or
+// preferences commands from the acceptance PTY, even if a scenario regresses.
+for (const method of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
+  const original = childProcess[method];
+  childProcess[method] = function (command, ...args) {
+    const name = path.basename(command);
+    if (name === "sudo" && method === "spawnSync") {
+      if (JSON.stringify(args[0]) !== JSON.stringify(["-v"])) {
+        throw new Error("Unexpected sudo invocation in acceptance fixture");
+      }
+      const stdio = args[1]?.stdio;
+      if (!Array.isArray(stdio) || stdio.length !== 3 || !stdio.every((fd) => typeof fd === "number" && tty.isatty(fd))) {
+        throw new Error("Authorization fixture expected a foreground PTY");
+      }
+      fs.appendFileSync(process.env.SUITUP_DOUBLES_LOG, "sudo-double -v\n");
+      fs.writeSync(stdio[1], "sudo-fixture: simulated authorization; press Return\n");
+      const input = Buffer.alloc(1);
+      if (fs.readSync(stdio[0], input, 0, 1, null) !== 1 || input[0] !== 10) {
+        throw new Error("Authorization fixture cancelled");
+      }
+      return { pid: 0, output: [null, null, null], stdout: null, stderr: null, status: 0, signal: null };
+    }
+    if (["sudo", "defaults", "osascript"].includes(name)) {
+      throw new Error(`Forbidden real ${name} invocation in acceptance fixture`);
+    }
+    return original.call(this, command, ...args);
+  };
+}
+syncBuiltinESMExports();
 
 const fixtures = process.env.SUITUP_FETCH_FIXTURES;
 const logPath = process.env.SUITUP_FETCH_LOG;

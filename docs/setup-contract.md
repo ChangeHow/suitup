@@ -24,6 +24,7 @@ src/setup/
 └── stages/
     ├── session.js
     ├── session-view.js
+    ├── choice-list.js
     ├── options/
     ├── review/
     ├── install/
@@ -55,7 +56,7 @@ Returns a frozen catalog in declaration order:
       platforms,          // empty means every platform
       available,          // derived from platform
       selectable,         // false for hidden bundle dependencies
-      defaultOnFresh,     // precheck on first run or explicit reselect only
+      defaultOnFresh,     // precheck on a first run
       targets,            // installed paths
       resources,          // [{ source: absolute, target: home path }]
       fontFamily,         // optional exact Ghostty family for a font preset
@@ -67,7 +68,7 @@ Returns a frozen catalog in declaration order:
 }
 ```
 
-`available` is derived, but unavailable entries stay in the list so the plan can report them instead of silently dropping a saved selection. `selectable: false` hides a row from the checkbox list while letting the plan include it when appropriate (for example, a bundle dependency pulled in by `dependsOn`). `defaultOnFresh` is a UI hint only; `createPlan` never adds defaults. A group with `selectable: false` is a visual header, not a dependency. `source` is a short provenance label (`official`, `homebrew`, `git`, `npm`, `dotfile`, `built-in`); `installer` is an opaque key, never a command string.
+`available` marks an entry's own platform support. The catalog still contains unavailable entries; interactive Setup hides those entries and all choices with a required dependency on one, including through hidden entries. Optional `after` edges do not hide a choice. Direct `createPlan` callers still get blockers for unsupported choices. `selectable: false` hides a row from the checkbox list while letting the plan include it when appropriate (for example, a bundle dependency pulled in by `dependsOn`). `defaultOnFresh` is a UI hint only; `createPlan` never adds defaults. A group with `selectable: false` is a visual header, not a dependency. `source` is a short provenance label (`official`, `homebrew`, `git`, `npm`, `dotfile`, `built-in`); `installer` is an opaque key, never a command string.
 
 ## `createPlan(catalog, selectedIds, { inspect, review, rebuild, applicationsDir })`
 
@@ -82,7 +83,7 @@ Returns a frozen catalog in declaration order:
       title,
       group,
       displayParentId,    // first visible required parent in the same group, or null
-      description,        // short catalog description for collapsed Review
+      description,        // short catalog description for Review details
       requiredDependencies,
       dependencies,       // required dependencies and applicable `after` edges
       selected,           // explicitly selected
@@ -92,10 +93,10 @@ Returns a frozen catalog in declaration order:
       fontFamily,         // copied from the catalog entry
       fontFamilies,       // copied from the catalog entry
       preview,            // optional short settings/change summary
-      focus,              // optional concise expanded settings lines
-      details,            // optional [{ title, lines }] expanded sections
-        zshStartup,         // resolved Zsh startup operation, for zsh-config only
-        extension,          // optional provenance, account action, and file operations
+      focus,              // optional concise settings lines for Review
+      details,            // optional [{ title, lines, targets? }] detail sections for Review
+      zshStartup,         // resolved Zsh startup operation, for zsh-config only
+      extension,          // optional provenance, account action, and file operations
       decision: {
         action,           // "install" | "configure" | "reuse" | "skip" | "account"
         reason,
@@ -122,9 +123,9 @@ Rows are ordered so dependencies come before dependents whenever the graph is ac
 
 Managed GUI adapters check the bundle's `Info.plist` and executable before reusing it. Package-specific adapters stage the official app on the destination volume; the shared installer validates it, checks the identity of an existing damaged bundle, and publishes it in the user Applications directory. If publication fails after a damaged bundle was moved aside, the installer restores it or reports the preserved path. Shared `/Applications` is read-only; `SUITUP_APPLICATIONS_DIR` is an explicit override, never an automatic shared fallback.
 
-The opt-in macOS System settings run through the same `inspect` → reviewed plan → `apply` contract. Their read-only inspection never creates backups, writes preferences, or reloads services. Dock configuration changes only `persistent-apps`, `persistent-others`, `autohide`, and `show-recents` in the current user's `com.apple.dock` domain. It verifies a private domain snapshot before changing those keys, checks the new values, and reloads only the current user's running Dock. Its backups remain outside the Clean & Install file list. The pointer and trackpad adapters verify their specified preferences without restarting the session. Both trackpad rows are serialized because they write to the same preference domains.
+The macOS System preferences run through the same `inspect` → reviewed plan → `apply` contract, only for the current user and without administrator authorization. Read-only inspection never creates backups, writes preferences, or reloads services. Dock configuration changes only `persistent-apps`, `persistent-others`, `autohide`, and `show-recents` in the current user's `com.apple.dock` domain. It verifies a private domain snapshot before changing those keys, checks the new values, and reloads only the current user's running Dock. Its backups remain outside the Clean & Install file list and recovery paths are reported. The pointer and trackpad adapters verify their specified preferences without restarting the session. Both trackpad rows are serialized because they write to the same preference domains. Spotlight changes only the Spotlight Search shortcut after the selected launchers succeed; managed settings are not overridden.
 
-`fontFamily` and `fontFamilies` are optional font-preset metadata. A plan row copies them, Review shows the exact `font-family = "..."` lines in the expanded row, and the completion summary prints the same recipe for a selected preset that succeeded or was reused. Font adapters install only into the current user's `~/Library/Fonts`, detect complete known files read-only (including `/Library/Fonts`), and never overwrite. A font preset by itself only installs font files and never changes `font-size`. When `ghostty-config` is also selected, its managed appearance adds the selected family to its 16 pt baseline. The config adapter never edits an existing unowned configuration. `font-space-mono` remains manual.
+`fontFamily` and `fontFamilies` are optional font-preset metadata. A plan row copies them, Review shows the exact `font-family = "..."` lines in the focused row's details, and the completion summary prints the same recipe for a selected preset that succeeded or was reused. Font adapters install only into the current user's `~/Library/Fonts`, detect complete known files read-only (including `/Library/Fonts`), and never overwrite. A font preset by itself only installs font files and never changes `font-size`. When `ghostty-config` is also selected, its managed appearance adds the selected family to its 16 pt baseline. The config adapter never edits an existing unowned configuration. `font-space-mono` remains manual.
 
 Stable actions:
 
@@ -158,7 +159,7 @@ The engine consumes plan row order and emits immutable records:
 
 `status` is one of `pending`, `running`, `succeeded`, `failed`, `skipped`. `stream` is `stdout` or `stderr`. Use `createStatusEvent` and `createLogEvent` so the record is frozen.
 
-A failed task blocks only its dependents. Shared-directory writes are serialized; unrelated tasks may run in parallel (the scheduler itself belongs to the engine wave).
+A failed task blocks only its dependents. Shared-directory writes are serialized; unrelated tasks may run in parallel. Dock, pointer size, tap to click, three-finger drag, and the Spotlight shortcut are best-effort preferences. If a preference cannot be applied, it is skipped and the final **Manual setup guide** reports the reason and next step. Dependency skips are still reported as such, and any Dock backup path is retained. A preference needing manual work does not fail the run on its own. Critical failures remain failed task results and appear under **Installation errors**.
 
 ## Terminal requirement
 
@@ -168,19 +169,21 @@ The interactive setup session uses one alternate-screen Ink viewport. Its header
 
 `suitup setup --dry-run` resolves that same plan, including a proposed Clean & Install rebuild when owned files exist. Confirming review exits successfully without persisting the selection or entering install, Accounts & access, or the Powerlevel10k follow-up. `install.sh --dry-run` (also `install.sh setup --dry-run`) checks for a usable terminal before preparing a disposable runtime from the requested ref. It runs the same CLI against the user's actual environment and removes the runtime on exit without publishing an app or launcher.
 
-The picker requires every visible prerequisite in the `dependsOn` chain to be checked before adding a dependent, and prevents unchecking a prerequisite while a checked choice depends on it. It names the options involved and also rejects changes that introduce a conflict. Entries stay in their catalog categories; dependencies within a category nest under the first visible parent. Older saved lists with missing prerequisites open in the picker with their existing checks intact, even when the user picks Previous selections. The user can check the required options or remove dependents; Review is available once the visible prerequisites are satisfied, and cancellation leaves the saved file untouched.
+After real Review confirmation, a macOS Homebrew installation can briefly suspend Ink for the system's administrator authorization (`sudo -v`). The official installer runs with `NONINTERACTIVE=1` and captured output; the installer itself does not take over the terminal or run as root. This does not elevate other tasks or authorize app permissions. Reuse, omission, cancellation before confirmation, and dry-run do not request authorization. If authorization fails or cannot be reused by the installer, report the failure and manual Homebrew recovery path, rather than falling back to an interactive installer.
 
-Review counts explicit `manual-install` choices in a fixed note for after-setup guides. These choices remain in the resolved plan. Other rows follow plan order within the main list and the bottom `Skip` section, which appears only when there are visible non-manual skips. Rows start collapsed: the title shows the resolved action, `Peer install` for `requiredDependencies`, and the label. An optional second line shows a short description or skip reason. The left column shows `+` for collapsed extra details, `-` for expanded details, and a blank if there is nothing to expand. `d` toggles the focused row's dependencies, ordering constraints, implied bundle actions, planned settings and paths, or extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, counts and scroll position, blockers, rebuild cues, and footer stay fixed. Displayed settings come from the templates and resources the adapters write.
+Checking a choice adds all its unchecked visible `dependsOn` prerequisites, including indirect ones. The picker rejects an addition that introduces a conflict and prevents unchecking a prerequisite still needed by a checked choice. Removing a dependent prunes only prerequisites automatically checked during this visit that no remaining choice requires. Manually checked, default and previously accepted choices start as retained checks. The picker names required choices below the checkbox, keeps entries in their categories, and nests dependencies under the first visible same-group parent. Older saved lists with missing prerequisites still open unmodified in the picker, even from Previous selections. The user can add the missing prerequisites, remove the dependent, or uncheck and recheck it to add the missing prerequisites together. Review is available once the visible prerequisites are satisfied. Only the accepted IDs are saved; the picker passes temporary automatic-check information to Review for display.
 
-Install keeps the processed, running and waiting counts, the running task names, and the footer visible while the task list scrolls. When the task list fills its pane, it shares the available height roughly evenly with the log pane. The list follows the first running task until the user moves focus. `↑`/`↓` and `PgUp`/`PgDn` can reach any task; `tab`/`shift+tab` navigate running tasks. The log pane shows the focused task's output and any failure or skip explanation. The final summary reports recorded errors on the primary terminal, including errors recorded before interruption. The brand figure accompanies completed runs with or without failures.
+Selection and Review share the grouped list layout and navigation: `↑`/`↓` move focus, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, and `←`/`→` page longer focused details below it. Review lists only selected choice nodes, keeping group order and nesting and omitting action prefixes. The focused details show the resolved action, required dependencies, ordering constraints, bundled or implied actions, skip reasons, and planned settings and paths. Zsh details identify startup targets and show the reviewed backup and restore paths where applicable. Automatic checks are identified in a note, naming Homebrew when the picker added it. The viewport groups rows for display only: Review never modifies a selection or the resolved plan. Displayed settings come from the templates and resources the adapters write.
 
-Cancelling selection or an applicable review before apply exits `0` and writes no new configuration. A blocked plan reports its blockers and exits `2`. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with failed rows exits `1`.
+Install keeps the overall processed, running and waiting counts and the running task names visible while the task list scrolls. `↑`/`↓` and `PgUp`/`PgDn` navigate tasks. `tab`/`shift+tab` toggles the fixed log views without moving task focus: `Selected` shows the focused task's output and any failure or skip explanation; `Running` shows recent labelled output from active tasks. The final summary reports recorded critical errors on the primary terminal, including errors recorded before interruption. The brand figure accompanies completed runs with or without failures.
+
+Cancelling selection or an applicable review before apply exits `0` and writes neither choices nor configuration. A blocked plan reports its blockers and exits `2` without saving. A confirmed real run atomically saves accepted IDs along with dormant IDs for off-platform choices and unloaded extensions. Dormant IDs are not reintroduced into the reviewed plan or execution, and remain saved even when no current choices are accepted. Defaults do not replace an empty saved selection. Interrupting the install exits `130`; tasks that finished remain installed, and a Clean & Install backup is restored when the rebuild or install fails or is interrupted. The summary is printed only after the setup viewport has closed and the run has settled, including that restore, so nothing from the run is left above the summary. A run with critical failed rows exits `1`.
 
 ## Accounts & access
 
 After an uninterrupted real install, `Accounts & access` checks the completed task results. The built-in follow-ups are independent of unrelated task failures. Git identity requires at least one explicit `commitizen`, `git-cz`, or `gh` selection with a `succeeded` task (including reuse), a working Git executable, and a missing global `user.name` or `user.email`. An unavailable Git executable or a configuration read error does not count as a missing field. The GitHub CLI and SSH entries require a successful explicit `gh` task; Shuttle guidance requires a successful explicit `shuttle` task. Extension account scripts still require overall installation success. The stage never creates SSH keys, grants macOS permissions, launches Shuttle, or writes configuration merely by being opened.
 
-Filling missing Git identity fields and starting `gh auth login --hostname github.com --web --skip-ssh-key` are explicit per-entry actions. Ink suspends the terminal before the official foreground `gh` command, and auth is reported complete only after a fresh `gh auth status` succeeds. Skipping or cancelling the stage leaves the installation result and exit code unchanged; a failure in this optional stage never turns a successful install into a failed run.
+Filling missing Git identity fields and starting `gh auth login --hostname github.com --web --skip-ssh-key` are explicit per-entry actions, separate from macOS administrator authorization during installation. Ink suspends the terminal before the official foreground `gh` command, and auth is reported complete only after a fresh `gh auth status` succeeds. Skipping or cancelling the stage leaves the installation result and exit code unchanged; a failure in this optional stage never turns a successful install into a failed run.
 
 ## Clean & Install
 

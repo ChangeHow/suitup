@@ -1,7 +1,9 @@
 import { lstat, mkdir, mkdtemp, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { runProcess } from "../steps/software/process.js";
-import { macOSPreferenceOptions, readPreference, writePreference } from "./macos-preferences.js";
+import {
+  DOCK_RELOAD_FAILED, macOSPreferenceGuide, macOSPreferenceOptions, readPreference, writePreference,
+} from "./macos-preferences.js";
 import { backupRoot } from "./state.js";
 
 const DOMAIN = "com.apple.dock";
@@ -97,7 +99,16 @@ async function reloadDock(options) {
 
 export const dockAdapter = {
   async inspect(_entry, context) {
-    const changes = await inspectPreferences(macOSPreferenceOptions(context), context.home);
+    let changes;
+    try {
+      changes = await inspectPreferences(macOSPreferenceOptions(context), context.home);
+    } catch (error) {
+      return {
+        blocked: true,
+        blockReason: error.message.replace(/\.$/, ""),
+        details: [{ title: "Dock preferences", lines: [macOSPreferenceGuide("dock-config")] }],
+      };
+    }
     const configured = changes.length === 0;
     return {
       configured,
@@ -142,13 +153,14 @@ export const dockAdapter = {
         throw new Error(`Dock preference "${remaining[0].key}" did not retain its new value.`);
       }
     } catch (error) {
-      throw new Error(`${error.message} Changes may be partial. Retry in Suitup or restore the Dock backup at ${backup}.`);
+      throw Object.assign(new Error(`${error.message} Changes may be partial.`), { backup });
     }
 
     try {
       await reloadDock(options);
     } catch {
-      throw new Error(`Dock preferences were saved, but the Dock did not reload. Sign out and back in to refresh it. Backup: ${backup}.`);
+      throw Object.assign(new Error(`${DOCK_RELOAD_FAILED}.`), { preferenceReason: DOCK_RELOAD_FAILED, backup });
     }
+    return { backup };
   },
 };

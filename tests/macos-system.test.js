@@ -5,12 +5,12 @@ import { afterEach, expect, test, vi } from "vitest";
 import { runSetupFlow } from "../src/setup-flow.js";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { createPlan } from "../src/setup/plan.js";
+import { macOSPreferenceGuide } from "../src/setup/macos-preferences.js";
 import { createSetupRuntime } from "../src/setup/runtime.js";
 import { backupRoot, readState, writeState } from "../src/setup/state.js";
 import {
   resolveInitialSelection,
   selectionTree,
-  visibleSelection,
 } from "../src/setup/stages/options/selection.js";
 import { runProcess } from "../src/steps/software/process.js";
 import { createSandbox, visibleScreen } from "./helpers.js";
@@ -147,11 +147,8 @@ test("System settings are opt-in and a non-macOS plan cannot run them", async ()
   }
   const tree = selectionTree(mac);
   const dock = tree.entries.find(({ entry }) => entry.id === "dock-config");
-  const { items } = visibleSelection(mac, dock.index, 16, 80, tree);
-  expect(items).toContainEqual(expect.objectContaining({ type: "group", label: "System" }));
-  const copy = items.find(({ entry }) => entry?.id === "dock-config").description;
-  expect(copy.length).toBeLessThanOrEqual(2);
-  expect(copy.join(" ")).toContain("suggested and recent apps");
+  expect(dock.entry.description).toContain("suggested and recent apps");
+  expect(mac.groups).toContainEqual(expect.objectContaining({ id: "system", label: "System" }));
   const unsupported = await plan(["dock-config", ...INPUT_IDS]);
   expect(unsupported.canApply).toBe(false);
   expect(unsupported.rows.every(({ decision }) => decision.reason === "unsupported-platform")).toBe(true);
@@ -176,14 +173,16 @@ test.each([[80, true], [100, false]])(
       await vi.waitFor(() => expect(frame()).toContain("space toggle"));
       stdin.write("\r");
       await vi.waitFor(() => expect(frame()).toContain(dryRun ? "enter confirm" : "enter apply"));
-      expect(frame()).toContain("Configure · Dock configuration");
+      expect(frame()).toContain("Dock configuration");
+      expect(frame()).toContain("Action: Configure");
       expect(frame()).toContain("Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.");
-      expect(frame()).not.toContain("Clear pins · enable auto-hide");
-      stdin.write("d");
-      await vi.waitFor(() => expect(frame()).toContain("No pinned apps, folders, or documents."));
+      expect(frame()).toContain("No pinned apps, folders, or documents.");
       expect(frame()).toContain("Clear pins · enable auto-hide");
       expect(frame()).toContain("Other Dock settings, apps, and files stay as they are.");
-      expect(frame()).toContain("back up your Dock preferences");
+      if (columns === 80) {
+        stdin.write("\u001b[C");
+        await vi.waitFor(() => expect(frame()).toContain("back up your Dock preferences"));
+      } else expect(frame()).toContain("back up your Dock preferences");
       expect(output).not.toContain("fake-private");
       expect(f.sideEffects()).toEqual([]);
       stdin.write("\r");
@@ -228,7 +227,7 @@ test("Dock backup failure prevents writes; a partial failure retains recovery ac
   const plan = await f.plan(["dock-config"]);
   f.failures.set(PLUTIL, new Error("Fixture backup validation failed"));
   let row = (await f.engine.run(plan)).rows[0];
-  expect(row).toMatchObject({ status: "failed", error: expect.stringContaining("No Dock preferences were changed.") });
+  expect(row).toMatchObject({ status: "skipped", reason: "Manual setup required", error: expect.stringContaining("No Dock preferences were changed.") });
   expect(f.writes()).toEqual([]);
   expect(await readdir(backupRoot(f.context))).toEqual([]);
 
@@ -237,7 +236,7 @@ test("Dock backup failure prevents writes; a partial failure retains recovery ac
   row = (await f.engine.run(plan)).rows[0];
   const [first] = await readdir(backupRoot(f.context));
   const original = join(backupRoot(f.context), first, `${DOCK}.plist`);
-  expect(row).toMatchObject({ status: "failed", error: expect.stringContaining(original) });
+  expect(row).toMatchObject({ status: "skipped", reason: "Manual setup required", backup: original, error: expect.stringContaining("Changes may be partial") });
   expect(f.calls.some(([cmd]) => cmd === PKILL)).toBe(false);
 
   f.failures.clear();
@@ -259,9 +258,16 @@ test("Dock materializes clean-profile defaults and handles a non-running Dock", 
 
 test("Dock distinguishes missing keys from read errors and unexpected existing types", async () => {
   const f = fixture({ [`${DOCK} autohide`]: ["integer", "1", "<integer>1</integer>"] });
-  await expect(f.plan(["dock-config"])).rejects.toThrow(/autohide.*unexpected type/);
+  let plan = await f.plan(["dock-config"]);
+  expect(plan.rows[0]).toMatchObject({ decision: { action: "skip", reason: expect.stringMatching(/autohide.*unexpected type/) } });
   f.failures.set("read-type", Object.assign(new Error("Unreadable"), { exitCode: 1, stderr: "Permission denied" }));
-  await expect(f.plan(["dock-config"])).rejects.toThrow(/Could not read preference "persistent-apps"/);
+  plan = await f.plan(["dock-config", "cursor-size"]);
+  for (const row of plan.rows) {
+    expect(row.decision.action).toBe("skip");
+    expect(row.details.flatMap(({ lines }) => lines).join(" ")).toContain("System Settings");
+  }
+  expect(plan.rows[0].decision.reason).toContain("Could not read preference");
+  await f.engine.run(plan);
   expect(f.sideEffects()).toEqual([]);
 });
 
@@ -307,9 +313,11 @@ test("a denied pointer write leaves the preset unmet and gives the exact Setting
   const plan = await f.plan(["cursor-size"]);
   const [row] = (await f.engine.run(plan)).rows;
   expect(row).toMatchObject({
-    status: "failed",
-    error: expect.stringContaining("System Settings → Accessibility → Display → Pointer size"),
+    status: "skipped",
+    reason: "Manual setup required",
+    error: expect.stringContaining("Could not apply and verify pointer size"),
   });
+  expect(macOSPreferenceGuide(row.id, row.reason)).toContain("System Settings → Accessibility → Display → Pointer size");
   expect(f.state.get(POINTER.join(" "))[1]).toBe("1");
   expect(f.sideEffects()).toEqual([[DEFAULTS, "write", ...POINTER, "-float", "2.85"]]);
 });

@@ -525,6 +525,7 @@ function defaultFetchJson(url, { fetchImpl = globalThis.fetch, signal } = {}) {
 function homebrewAdapter(deps) {
   const installerUrl = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh";
   const downloadTimeoutSeconds = 30;
+  const manualRetry = "Install Homebrew manually from https://brew.sh in a normal terminal, then rerun suitup setup.";
 
   function inspectBrew(context) {
     const prefix = context.env.HOMEBREW_PREFIX ||
@@ -609,7 +610,7 @@ function homebrewAdapter(deps) {
         };
       }
       if (blockReason) return { blocked: true, blockReason };
-      const prompt = "May ask for macOS administrator authorization and its own confirmation after you apply";
+      const prompt = "May ask for macOS administrator authorization after you apply. Homebrew then installs without its own confirmation.";
       const preview = incomplete ? `Incomplete Homebrew at ${incomplete}. ${prompt}` : prompt;
       return context.platform === "darwin" ? { installed: false, preview } : { installed: false };
     },
@@ -628,10 +629,11 @@ function homebrewAdapter(deps) {
         HOMEBREW_NO_ANALYTICS: "1",
         HOMEBREW_NO_ENV_HINTS: "1",
       };
-      if (suspendTerminal) {
-        // The official installer suppresses its sudo prompt in noninteractive mode.
-        delete env.NONINTERACTIVE;
-        delete env.CI;
+      delete env.INTERACTIVE;
+      if (context.platform === "darwin") {
+        // The installer uses sudo -A for privileged commands when askpass is
+        // set. Use cached credentials if available, but never prompt via askpass.
+        env.SUDO_ASKPASS = "/usr/bin/false";
       }
       const installDirectory = mkdtempSync(join(tmpdir(), "suitup-homebrew-"));
       const script = join(installDirectory, "install.sh");
@@ -649,22 +651,39 @@ function homebrewAdapter(deps) {
           }
           throw error;
         }
-        const install = () => deps.runProcess("/bin/bash", [script], {
-          env,
-          signal: context.signal,
-          log: context.log,
-          ...(suspendTerminal && { foreground: true }),
-        });
         // A separate setup session could have installed it during the download.
         if (reuseExisting()) return { reused: true };
-        if (suspendTerminal) await suspendTerminal(install);
-        else await install();
+        if (suspendTerminal) {
+          try {
+            await suspendTerminal(() => deps.runProcess("/usr/bin/sudo", ["-v"], {
+              env: context.env,
+              signal: context.signal,
+              foreground: true,
+            }));
+          } catch (error) {
+            if (context.signal?.aborted || error?.signal === "SIGINT" || error?.exitCode === 130) throw error;
+            throw new Error(`Homebrew authorization failed. ${manualRetry}`, { cause: error });
+          }
+          context.signal?.throwIfAborted();
+          if (reuseExisting()) return { reused: true };
+        }
+        try {
+          await deps.runProcess("/bin/bash", [script], { env, signal: context.signal, log: context.log });
+        } catch (error) {
+          if (context.signal?.aborted || error?.signal === "SIGINT" || error?.exitCode === 130) throw error;
+          const failure = new Error(
+            `Homebrew installation failed. ${manualRetry} The installer output may explain why it failed, including whether sudo authorization was reusable.`,
+            { cause: error }
+          );
+          failure.exitCode = error?.exitCode;
+          throw failure;
+        }
       } finally {
         rmSync(installDirectory, { recursive: true, force: true });
       }
 
       if (!reuseExisting()) {
-        throw new Error("Homebrew installation finished without creating its launcher and core files");
+        throw new Error(`Homebrew installation finished without creating its launcher and core files. ${manualRetry}`);
       }
     },
   };

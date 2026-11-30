@@ -1,8 +1,5 @@
-import { macOSPreferenceOptions, readTypedPreference, writePreference } from "./macos-preferences.js";
+import { macOSPreferenceGuide, macOSPreferenceOptions, readTypedPreference, writePreference } from "./macos-preferences.js";
 
-const POINTER_SETTINGS = "System Settings → Accessibility → Display → Pointer size";
-const TRACKPAD_SETTINGS = "System Settings → Trackpad → Point & Click";
-const DRAG_SETTINGS = "System Settings → Accessibility → Pointer Control → Trackpad Options";
 const TRACKPAD_SCOPES = [
   ["com.apple.AppleMultitouchTrackpad"],
   ["com.apple.driver.AppleBluetoothMultitouch.trackpad"],
@@ -25,17 +22,20 @@ async function pendingPreferences(preferences, options) {
   return pending;
 }
 
-function inputAdapter({ preferences, preview, settings, notes = [], lane }) {
+function inputAdapter({ preferences, preview, notes = [], lane }) {
   return {
     lane,
-    async inspect(_entry, context) {
-      const options = macOSPreferenceOptions(context);
-      let configured = false;
-      let readNote = "";
+    async inspect(entry, context) {
+      let configured;
       try {
+        const options = macOSPreferenceOptions(context);
         configured = (await pendingPreferences(preferences, options)).length === 0;
       } catch (error) {
-        readNote = `${error.message} If it remains unavailable, adjust it in ${settings}.`;
+        return {
+          blocked: true,
+          blockReason: error.message.replace(/\.$/, ""),
+          details: [{ title: "Current-user preferences", lines: [macOSPreferenceGuide(entry.id)] }],
+        };
       }
       return {
         configured,
@@ -45,7 +45,6 @@ function inputAdapter({ preferences, preview, settings, notes = [], lane }) {
           lines: [
             ...notes,
             "Sign out and back in if the change isn't reflected. Suitup checks the stored preferences.",
-            ...(readNote ? [readNote] : []),
           ],
         }],
       };
@@ -66,10 +65,11 @@ function inputAdapter({ preferences, preview, settings, notes = [], lane }) {
           if (remaining.length) throw new Error(`Preference "${remaining[0].key}" was not saved.`);
         }
       } catch (error) {
-        const partial = written && preferences.length > 1 ? " Some trackpad settings may have changed." : "";
-        throw new Error(`Could not apply and verify ${preview.toLowerCase()}.${partial} Adjust it in ${settings}.`, {
+        const partial = written > 0;
+        const diagnostic = partial ? " Some preferences may have changed." : "";
+        throw Object.assign(new Error(`Could not apply and verify ${preview.toLowerCase()}. ${error.message}${diagnostic}`, {
           cause: error,
-        });
+        }), { partial });
       }
     },
   };
@@ -81,7 +81,6 @@ export const cursorSizeAdapter = inputAdapter({
       (current) => current !== null && Math.abs(Number(current) - 2.85) < 0.01),
   ],
   preview: "Pointer size: 2.85×",
-  settings: POINTER_SETTINGS,
 });
 
 // macOS versions and existing setups use both types for tap-to-click.
@@ -96,7 +95,6 @@ export const tapToClickAdapter = inputAdapter({
     preference(CURRENT_HOST_GLOBAL, "com.apple.mouse.tapBehavior", TAP_TO_CLICK, isEnabled),
   ],
   preview: "Tap to click: on",
-  settings: TRACKPAD_SETTINGS,
   lane: "macos-trackpad",
 });
 
@@ -106,7 +104,6 @@ export const threeFingerDragAdapter = inputAdapter({
     preference(CURRENT_HOST_GLOBAL, "com.apple.trackpad.threeFingerDragGesture", THREE_FINGER_DRAG, isEnabled),
   ],
   preview: "Three-finger drag: on",
-  settings: DRAG_SETTINGS,
   notes: [
     "Existing three-finger gestures and dragging settings are kept; they can conflict with dragging.",
   ],

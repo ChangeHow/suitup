@@ -62,10 +62,9 @@ export function inspectStartup(home, env, removed = [], template) {
 
 export function startupReview(startup) {
   if (startup.kind === "replace") return {
-    summary: `Back up and replace ~/.zshrc; backup: ~/${basename(startup.backup)}`,
+    summary: "Replace personal Zsh startup after a verified backup",
     lines: [
       "Save a verified copy of your current ~/.zshrc before replacing it with the managed entry point.",
-      `Backup and restore source: ${startup.backup}`,
       "To restore, copy that backup over ~/.zshrc.",
     ],
   };
@@ -76,10 +75,6 @@ export function startupReview(startup) {
       "If you want that file to load Suitup, add the following before any early return:",
       LOAD,
     ],
-  };
-  if (startup.fingerprint && !startup.current) return {
-    summary: "Replace the outdated Suitup-managed ~/.zshrc",
-    lines: ["Replace the whole managed entry point with the shipped template. Personal local files stay in place."],
   };
   return null;
 }
@@ -107,8 +102,15 @@ export function dispatcherContent(template) {
   ].join("\n");
 }
 
-export function dispatcherState(home, expected) {
+export function dispatcherState(home, expected, removed = []) {
   const target = join(home, DISPATCHER);
+  let existing = dirname(target);
+  while (!lstatSync(existing, { throwIfNoEntry: false })) existing = dirname(existing);
+  const relativeParent = relative(realpathSync(home), realpathSync(existing));
+  if (relativeParent === ".." || relativeParent.startsWith(`..${sep}`)) {
+    throw new Error(`Zsh dispatcher resolves outside the home directory: ${target}`);
+  }
+  if (removed.includes(target)) return "missing";
   const info = lstatSync(target, { throwIfNoEntry: false });
   if (!info) return "missing";
   if (!info.isFile() || info.nlink !== 1) return "conflict";
@@ -121,12 +123,6 @@ export function dispatcherState(home, expected) {
 export function writeDispatcher(home, expected) {
   const target = join(home, DISPATCHER);
   const parent = dirname(target);
-  let existing = parent;
-  while (!lstatSync(existing, { throwIfNoEntry: false })) existing = dirname(existing);
-  const relativeParent = relative(realpathSync(home), realpathSync(existing));
-  if (relativeParent === ".." || relativeParent.startsWith(`..${sep}`)) {
-    throw new Error(`Zsh dispatcher resolves outside the home directory: ${target}`);
-  }
   const state = dispatcherState(home, expected);
   if (state === "conflict") throw new Error(`Zsh dispatcher exists and was left untouched: ${target}`);
   if (state === "current") return { target, changed: false };

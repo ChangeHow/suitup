@@ -16,6 +16,7 @@ import { runSetupFlow } from "../src/setup-flow.js";
 import { exitCodeForResult } from "../src/cli.js";
 import { brandArtLines } from "../src/setup/shared/brand-art.js";
 import * as realUi from "../src/setup/stages/session.js";
+import { resolveInitialSelection } from "../src/setup/stages/options/selection.js";
 import { createSoftwareAdapters } from "../src/steps/software/index.js";
 import { makeAppBundle, readFixturePlist, visibleScreen } from "./helpers.js";
 
@@ -139,6 +140,61 @@ afterEach(async () => {
 });
 
 describe("setup flow", () => {
+  test("Linux fresh defaults from the shipped catalog produce an applicable plan", async () => {
+    const f = await fixture();
+    f.context.platform = "linux";
+    f.catalog = loadCatalog({ platform: "linux", arch: f.context.arch });
+    let selection;
+    const ui = makeUi();
+    ui.runSetupSession = vi.fn(async (options) => {
+      selection = resolveInitialSelection(options);
+      const resolved = await options.resolvePlan(selection);
+      return { status: resolved.plan.canApply ? "previewed" : "blocked", ...resolved };
+    });
+
+    const result = await run(f, { ui, dryRun: true });
+    const selected = new Set(selection.selectedIds);
+    expect(f.catalog.entries.filter((entry) => selected.has(entry.id)).every((entry) => entry.available)).toBe(true);
+    expect(result.status).toBe("previewed");
+    expect(result.plan.blockers).toEqual([]);
+    expect(f.engine.run).not.toHaveBeenCalled();
+    expect(existsSync(statePath(f.context))).toBe(false);
+  });
+
+  test("cross-platform saved choices remain dormant on Linux and return on macOS without adding prerequisites", async () => {
+    const f = await fixture();
+    const saved = ["ghostty-theme", "zsh-config"];
+    await writeState(saved, f.context);
+    f.context.platform = "linux";
+    f.catalog = loadCatalog({ platform: "linux", arch: f.context.arch });
+    const originalState = await readFile(statePath(f.context), "utf8");
+    const cancelled = makeUi({ selection: { selectedIds: ["zsh-config"], clean: false }, action: "cancel" });
+    expect((await run(f, { ui: cancelled })).status).toBe("cancelled");
+    expect(await readFile(statePath(f.context), "utf8")).toBe(originalState);
+    expect(f.engine.run).not.toHaveBeenCalled();
+
+    let previous;
+    const ui = makeUi({ selection: { selectedIds: ["zsh-config"], clean: false } });
+    const session = ui.runSetupSession;
+    ui.runSetupSession = vi.fn(async (options) => {
+      previous = options.previous;
+      return session(options);
+    });
+
+    expect((await run(f, { ui })).status).toBe("applied");
+    expect(previous.selectedIds).toEqual(["zsh-config"]);
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual(saved);
+    expect(ui.lastResolved.plan.selectedIds).toEqual(["zsh-config"]);
+
+    f.context.platform = "darwin";
+    f.catalog = loadCatalog({ platform: "darwin", arch: f.context.arch });
+    await run(f);
+    expect(f.ui.runSetupSession.mock.calls[0][0].previous.selectedIds).toEqual(saved);
+    const initial = resolveInitialSelection({ catalog: f.catalog, previous: { selectedIds: saved } });
+    expect(initial.selectedIds).toEqual(saved);
+    expect(initial.selectedIds).not.toContain("ghostty-app");
+  });
+
   test("cancelling selection writes nothing", async () => {
     const f = await fixture();
     const result = await run(f);
@@ -426,7 +482,7 @@ describe("Clean & Install with the real engine", () => {
     });
     const engine = createEngine({ context, adapters: {
       ...zshAdapters,
-      "cursor-size": { inspect: () => ({}), apply() { throw new Error("fixture pointer failure"); } },
+      "homebrew": { inspect: () => ({}), apply() { throw new Error("fixture Homebrew failure"); } },
     } });
     const runEngine = vi.spyOn(engine, "run");
     const selection = { selectedIds: ["zsh-config", "aliases", "zinit", "p10k"] };
@@ -438,8 +494,7 @@ describe("Clean & Install with the real engine", () => {
     expect(ui.runSetupSession.mock.calls[0][0].accounts).toBeUndefined();
     const reviewed = ui.lastResolved.plan.rows.find((row) => row.id === "zsh-config");
     expect(reviewed).toMatchObject({ decision: { action: "configure" } });
-    expect(reviewed.details[0].lines.join("\n")).toContain(reviewed.zshStartupSnapshot.backup);
-    expect(reviewed.decision.targets).toEqual(expect.arrayContaining(["~/.zshrc", expect.stringContaining(".zshrc.suitup-backup-")]));
+    expect(reviewed.decision.targets).toEqual(expect.arrayContaining(["~/.zshrc", expect.stringContaining(basename(reviewed.zshStartupSnapshot.backup))]));
     expect((await run({ ...input, ui: makeUi({ selection, action: "cancel" }) })).status).toBe("cancelled");
     expect(runEngine).not.toHaveBeenCalled();
     expect((await readdir(home)).filter((name) => name.startsWith(".zshrc.suitup-backup-"))).toEqual([]);
@@ -471,13 +526,13 @@ describe("Clean & Install with the real engine", () => {
       expect(output.match(/MOCK_THEME_LOADED/g)).toHaveLength(1);
     }
 
-    const repeatUi = makeUi({ selection: { selectedIds: [...selection.selectedIds, "cursor-size"] } });
+    const repeatUi = makeUi({ selection: { selectedIds: [...selection.selectedIds, "homebrew"] } });
     stdout.text = "";
     const repeat = await run({ ...input, ui: repeatUi });
     expect(repeat.status).toBe("failed");
     expect(repeat.plan.rows.filter(({ id }) => selection.selectedIds.includes(id)).map(({ decision }) => decision.action))
       .toEqual(["reuse", "reuse", "reuse", "reuse"]);
-    expect(stdout.text).toContain("fixture pointer failure");
+    expect(stdout.text).toContain("fixture Homebrew failure");
     expect(stdout.text).not.toContain("Open a new Zsh tab");
     expect(await readFile(files.zshrc, "utf8")).toBe(shippedZshrc);
     expect(await readFile(join(home, ".zprofile"), "utf8")).toBe("# personal login settings\n");
@@ -512,7 +567,7 @@ describe("Clean & Install with the real engine", () => {
     const { context, files } = await ownedHome();
     const personal = "# Personal startup\nalias mine='print kept'\n";
     await writeFile(files.zshrc, personal);
-    const ids = ["zsh-config", "aliases", "cursor-size"];
+    const ids = ["zsh-config", "aliases", "homebrew"];
     const choices = {
       ...catalog,
       entries: catalog.entries.filter((entry) => ids.includes(entry.id))
@@ -520,7 +575,7 @@ describe("Clean & Install with the real engine", () => {
     };
     const engine = createEngine({ context, adapters: {
       ...zshAdapters,
-      "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+      "homebrew": { inspect: () => ({}), apply() { throw new Error("Fixture Homebrew failure."); } },
     } });
     const { stdin, stdout, text } = ttyCapture();
     stdout.columns = 152;
@@ -543,7 +598,7 @@ describe("Clean & Install with the real engine", () => {
     const cue = "Open a new Zsh tab to load the updated configuration.";
     const summary = stripVTControlCharacters(text().split("\u001b[?1049l").at(-1));
     expect(exitCodeForResult(result)).toBe(1);
-    expect(summary).toContain("Fixture Pointer failure.");
+    expect(summary).toContain("Fixture Homebrew failure.");
     expect(summary).toContain(cue);
     expect(await readFile(files.zshrc, "utf8")).toBe(shippedZshrc);
 
@@ -566,10 +621,10 @@ describe("Clean & Install with the real engine", () => {
     await writeFile(files.zshrc, personal);
     const engine = createEngine({ context, adapters: {
       ...zshAdapters,
-      "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+      "homebrew": { inspect: () => ({}), apply() { throw new Error("Fixture Homebrew failure."); } },
     } });
     const stdout = { text: "", write(chunk) { this.text += chunk; } };
-    const ui = selecting(["zsh-config", "aliases", "cursor-size"]);
+    const ui = selecting(["zsh-config", "aliases", "homebrew"]);
 
     const result = await run({ context, catalog, engine, ui, managedZshFiles, stdout });
 
@@ -637,6 +692,27 @@ describe("Clean & Install with the real engine", () => {
       originalZshrc
     );
     expect(stdout.text).toContain("Clean & Install backup: ");
+  });
+
+  test("an optional macOS preference failure gives manual guidance without rolling back a successful rebuild", async () => {
+    const { context, files } = await ownedHome();
+    const engine = createEngine({ context, adapters: {
+      ...zshAdapters,
+      "cursor-size": {
+        inspect: () => ({}),
+        apply() { throw new Error("Fixture pointer preference denied"); },
+      },
+    } });
+    const stdout = { text: "", write(chunk) { this.text += chunk; } };
+    const result = await run({ context, catalog, engine, ui: selecting(["zsh-config", "aliases", "cursor-size"]), managedZshFiles, stdout });
+
+    expect(result.status).toBe("applied");
+    expect(exitCodeForResult(result)).toBe(0);
+    expect(result.restored).not.toBe(true);
+    expect(bytes(files.zshrc)).toEqual({ body: shippedZshrc, mode: 0o644 });
+    expect(stdout.text).toContain("Pointer size");
+    expect(stdout.text).toContain("System Settings");
+    expect(stdout.text).not.toContain("restored the backup");
   });
 
   // Failure path: a row fails, which already counted as an unsuccessful run.
@@ -746,7 +822,7 @@ describe("Clean & Install with the real engine", () => {
     expect(bytes(files.zshrc)).toEqual({ body: originalZshrc, mode: 0o640 });
     expect(await readFile(files.aliases, "utf8")).toBe(`${shippedAliases}# personal alias line\n`);
     expect(text()).toContain("Suitup: interrupted.");
-    expect(text()).toContain("Clean & Install failed; restored the backup from");
+    expect(text()).toContain("Clean & Install was interrupted; restored the backup from");
   }, 10_000);
 
   test("reports a backup that could not be restored instead of claiming a restore", async () => {
@@ -889,34 +965,26 @@ describe("final outcome summary", () => {
       if (scenario !== "saved preview") {
         await printed("□ Homebrew");
         if (scenario === "install") {
-          for (const label of labels) {
-            await press("\u001b[B");
-            await printed("Select Homebrew first.");
-            await press(" ");
-            expect(frame()).toContain(`□ ${label}`);
-          }
-          for (const _ of labels) await press("\u001b[A");
-        } else {
-          for (const label of labels) expect(frame()).toContain(`■ ${label}`);
-        }
-        await press(" ");
-        await printed("■ Homebrew");
-        if (scenario === "install") {
-          for (const label of labels) {
+          await press("\u001b[B");
+          await press(" ");
+          await printed("■ Homebrew");
+          await printed(`■ ${labels[0]}`);
+          for (const label of labels.slice(1)) {
             await press("\u001b[B");
             await press(" ");
             await printed(`■ ${label}`);
           }
-          for (const _ of labels) await press("\u001b[A");
-          await printed("Required by Itsycal");
+        } else {
+          for (const label of labels) expect(frame()).toContain(`■ ${label}`);
           await press(" ");
-          expect(frame()).toContain("■ Homebrew");
+          await printed("■ Homebrew");
         }
         await printed(`${allIds.length} selected`);
         await press("\r");
       }
-      await printed("Install · Peer install · Postman");
-      for (const label of labels) expect(frame()).toContain(`Peer install · ${label}`);
+      await printed("enter ");
+      expect(frame()).toContain("Postman");
+      expect(frame()).not.toContain("Peer install");
       expect(frame()).not.toContain("Manual setup guides");
       expect(runProcess).not.toHaveBeenCalled();
       expect(download).not.toHaveBeenCalled();
@@ -963,7 +1031,7 @@ describe("final outcome summary", () => {
     }
   }, 12_000);
 
-  test("offers Git identity after a reused tool and an unrelated Pointer failure, then preserves the failure", async () => {
+  test("offers Git identity after a reused tool and an unrelated Homebrew failure, then preserves the failure", async () => {
     const f = await fixture();
     const bin = join(f.home, "bin");
     const config = join(f.home, ".gitconfig");
@@ -978,7 +1046,7 @@ case "$*" in
 esac
 `, { mode: 0o755 });
     f.context.env.PATH = bin;
-    const ids = ["commitizen", "cursor-size"];
+    const ids = ["commitizen", "homebrew"];
     const catalog = {
       ...f.catalog,
       entries: f.catalog.entries.filter(({ id }) => ids.includes(id))
@@ -988,7 +1056,7 @@ esac
       context: f.context,
       adapters: {
         commitizen: { inspect: () => ({ installed: true }) },
-        "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+        "homebrew": { inspect: () => ({}), apply() { throw new Error("Fixture Homebrew failure."); } },
       },
     });
     const stdout = new PassThrough();
@@ -1022,11 +1090,11 @@ esac
     }
     expect(result.plan.rows.find(({ id }) => id === "commitizen").decision.action).toBe("reuse");
     expect(result.accounts.items).toMatchObject([{ id: "git-identity", status: "skipped" }]);
-    expect(result.summary.failed).toEqual(["cursor-size"]);
+    expect(result.summary.failed).toEqual(["homebrew"]);
     expect(exitCodeForResult(result)).toBe(1);
     expect(stripVTControlCharacters(output)).toContain("Suitup: setup finished with failures.");
-    expect(stripVTControlCharacters(output)).toContain("Accounts & access: Git identity skipped.");
-    expect(stripVTControlCharacters(output)).toContain("Fixture Pointer failure.");
+    expect(stripVTControlCharacters(output)).toContain("Git identity: skipped.");
+    expect(stripVTControlCharacters(output)).toContain("Fixture Homebrew failure.");
     expect(await readFile(config, "utf8")).toBe(original);
   });
 
@@ -1098,7 +1166,7 @@ esac
         await setup;
       }
       expect(exitCodeForResult(result)).toBe(interrupted ? 130 : 1);
-      expect(result.summary.failed).toEqual(expect.arrayContaining(["ghostty-app", "cursor-size"]));
+      expect(result.summary.failed).toEqual(["ghostty-app"]);
       const leave = "\x1b[?1049l";
       expect(output.indexOf("Fixture bootstrap output")).toBeLessThan(output.indexOf("\x1b[?1049h"));
       const after = output.slice(output.lastIndexOf(leave) + leave.length);
@@ -1107,8 +1175,8 @@ esac
       expect(text).toContain(interrupted ? "Suitup: interrupted." : "Suitup: setup finished with failures.");
       expect(text).not.toContain("Suitup: setup complete.");
       expect(compact).toContain("Installation errors: failed: Ghostty App Fixture download failed (503).");
-      expect(compact).toContain("failed: Pointer size Could not apply and verify pointer size: 2.85×. " +
-        "Adjust it in System Settings → Accessibility → Display → Pointer size.");
+      expect(compact).toContain("Pointer size:");
+      expect(compact).toContain("Could not apply and verify pointer size: 2.85×.");
       expect(compact).toContain("Ghostty theme: Skipped because Ghostty App failed.");
       expect(compact).not.toContain("failed: Ghostty theme");
       expect(after).not.toMatch(/\x1b_G|\x1b\[31m|\[31m|private-fixture|query-fixture|credential-fixture|at fixture stack/);
@@ -1126,14 +1194,14 @@ esac
         expect(after).toContain("\x1b[38;2;243;139;168mSuitup: setup finished with failures.\x1b[39m");
         expect(after).toContain("\x1b[38;2;166;227;161m1 succeeded\x1b[39m");
         expect(after).toContain("\x1b[38;2;249;226;175m1 skipped\x1b[39m");
-        expect(after).toContain("\x1b[38;2;243;139;168m2 failed\x1b[39m");
-        expect(after).toContain("\x1b[38;2;243;139;168mfailed: Pointer size\x1b[39m");
-        expect(after).toContain("\x1b[38;2;166;173;200mCould not apply");
+        expect(after).toContain("\x1b[38;2;243;139;168m1 failed\x1b[39m");
+        expect(text).toContain("Pointer size:");
         expect(text.split("\n").find((line) => line.includes("Suitup:")).indexOf("Suitup:")).toBe(39);
         const report = text.split("\n").slice(2).map((line) => line.slice(39));
-        expect(report.findIndex((line) => line === "Installation errors:")).toBe(3);
-        expect(report[4]).toBe("  failed: Ghostty App");
-        expect(report[5]).toMatch(/^ {4}Fixture download failed/);
+        const errorsIndex = report.findIndex((line) => line === "Installation errors:");
+        expect(errorsIndex).toBeGreaterThan(0);
+        expect(report[errorsIndex + 1]).toBe("  failed: Ghostty App");
+        expect(report[errorsIndex + 2]).toMatch(/^ {4}Fixture download failed/);
         expect(report.every((line) => line === line.trimEnd())).toBe(true);
       }
     },
@@ -1160,7 +1228,7 @@ esac
     expect(result.status).toBe("failed");
     expect(f.stdout.text).toContain("Suitup: setup finished with failures.");
     expect(f.stdout.text).toContain("Tasks: 0 succeeded, 0 skipped, 1 failed.");
-    expect(f.stdout.text).toMatch(/Installation errors:[\s\S]+failed: fnm and Node\.js[\s\S]+Manual setup guide:\nManual fixture: Follow the tool's official installation instructions\./);
+    expect(f.stdout.text).toMatch(/Installation errors:[\s\S]+failed: fnm and Node\.js[\s\S]+Manual setup guide:\n- Manual fixture: Follow the tool's official installation instructions\./);
     expect(f.stdout.text).toContain(firstArtLine);
   });
 
@@ -1204,7 +1272,7 @@ esac
     expect(result.status).toBe("applied");
     expect(result.summary).toMatchObject({ ok: true });
     expect(result.accounts).toMatchObject({ status: "completed" });
-    expect(f.stdout.text).toContain("Accounts & access: Git identity needs attention.");
+    expect(f.stdout.text).toContain("Git identity: needs attention.");
   });
 
   test("reports an interrupted install and keeps completed task outcomes", async () => {

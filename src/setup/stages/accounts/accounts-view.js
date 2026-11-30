@@ -248,12 +248,14 @@ export function AccountsApp({
       await accounts.runExtensionAction(focused.id, { suspendTerminal });
       updateItem(focused.id, {
         status: "done",
+        scriptFailed: false,
         detail: "Script exited with status 0. Suitup did not check sign-in.",
       });
       setMessage("Extension script exited with status 0.");
     } catch (error) {
       updateItem(focused.id, {
         status: "needs-attention",
+        scriptFailed: true,
         detail: "Script did not complete. You can try again or skip.",
       });
       setMessage(error.message);

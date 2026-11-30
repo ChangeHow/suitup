@@ -1201,7 +1201,8 @@ esac
   test("installs Homebrew non-interactively without installing unselected packages", async () => {
     const calls = [];
     const runProcess = vi.fn(async (command, args, options) => {
-      calls.push({ command, args, env: options.env });
+      calls.push({ command, args, options });
+      if (command === "/usr/bin/sudo") return { code: 0, stdout: "", stderr: "" };
       const prefix = options.env.HOMEBREW_PREFIX;
       makeExecutable(join(prefix, "bin", "brew"), "#!/bin/bash\n# Homebrew/brew.sh\n");
       const library = join(prefix, "Library", "Homebrew");
@@ -1216,8 +1217,10 @@ esac
     });
     const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
     const homebrewPrefix = join(sandbox, "homebrew");
+    const suspendTerminal = vi.fn(async (callback) => callback());
     const context = makeContext(sandbox, {
-      env: { ...makeContext(sandbox).env, HOMEBREW_PREFIX: homebrewPrefix },
+      env: { ...makeContext(sandbox).env, HOMEBREW_PREFIX: homebrewPrefix, INTERACTIVE: "1" },
+      suspendTerminal,
     });
 
     await adapters.homebrew.apply({ id: "homebrew" }, { ...context, log: () => {} });
@@ -1227,10 +1230,60 @@ esac
       expect.any(String),
       expect.any(Object)
     );
-    expect(calls[0].command).toBe("/bin/bash");
-    expect(calls[0].args[0]).toMatch(/install\.sh$/);
-    expect(calls[0].env.NONINTERACTIVE).toBe("1");
+    expect(calls[0]).toMatchObject({ command: "/usr/bin/sudo", args: ["-v"], options: { foreground: true } });
+    expect(suspendTerminal).toHaveBeenCalledTimes(1);
+    expect(calls[1].command).toBe("/bin/bash");
+    expect(calls[1].args[0]).toMatch(/install\.sh$/);
+    expect(calls[1].options.env).toMatchObject({ NONINTERACTIVE: "1", SUDO_ASKPASS: "/usr/bin/false" });
+    expect(calls[1].options.env.INTERACTIVE).toBeUndefined();
+    expect(calls[1].options.foreground).not.toBe(true);
     expect(calls.some((call) => call.command === "brew")).toBe(false);
+  });
+
+  test.each(["failed", "cancelled"])("Homebrew authorization %s never launches the installer", async (outcome) => {
+    const controller = new AbortController();
+    const download = vi.fn(async (_url, destination) => writeFileSync(destination, "fixture"));
+    const runProcess = vi.fn(async (command) => {
+      expect(command).toBe("/usr/bin/sudo");
+      if (outcome === "cancelled") controller.abort();
+      throw new Error("fake authorization denied");
+    });
+    const suspendTerminal = vi.fn((callback) => callback());
+    const context = makeContext(sandbox, {
+      env: { ...makeContext(sandbox).env, HOMEBREW_PREFIX: join(sandbox, "homebrew") },
+      signal: controller.signal,
+      suspendTerminal,
+    });
+    const { homebrew } = createSoftwareAdapters({ runProcess, download });
+    await expect(homebrew.apply({}, context)).rejects.toThrow(
+      outcome === "failed" ? /authorization failed.*manually/i : /fake authorization denied/i,
+    );
+    expect(runProcess).toHaveBeenCalledTimes(1);
+    expect(suspendTerminal).toHaveBeenCalledTimes(1);
+    expect(existsSync(download.mock.calls[0][1])).toBe(false);
+  });
+
+  test.each(["download", "authorization"])("rechecks Homebrew after %s and reuses a concurrent install", async (point) => {
+    const prefix = join(sandbox, "homebrew");
+    const download = vi.fn(async (_url, destination) => {
+      writeFileSync(destination, "fixture");
+      if (point === "download") makeHomebrewFixture(prefix);
+    });
+    const runProcess = vi.fn(async (command) => {
+      expect(command).toBe("/usr/bin/sudo");
+      makeHomebrewFixture(prefix);
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const suspendTerminal = vi.fn((callback) => callback());
+    const context = makeContext(sandbox, {
+      env: { ...makeContext(sandbox).env, HOMEBREW_PREFIX: prefix },
+      suspendTerminal,
+    });
+    const { homebrew } = createSoftwareAdapters({ runProcess, download });
+    await expect(homebrew.apply({}, context)).resolves.toEqual({ reused: true });
+    expect(runProcess).toHaveBeenCalledTimes(point === "download" ? 0 : 1);
+    expect(suspendTerminal).toHaveBeenCalledTimes(point === "download" ? 0 : 1);
+    expect(existsSync(download.mock.calls[0][1])).toBe(false);
   });
 
   test("a stalled Homebrew download fails without starting its terminal prompt", async () => {

@@ -1,6 +1,7 @@
 import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { runProcess } from "../steps/software/process.js";
+import { macOSPreferenceGuide, MANAGED_PREFERENCE, OTHER_USER_PREFERENCE, SPOTLIGHT_RELOAD } from "./macos-preferences.js";
 
 // Read the current user's live preferences again immediately before applying.
 // Keep the property-list objects native so copies preserve their types and keys.
@@ -53,15 +54,17 @@ function run(argv) {
 `;
 
 const PROBLEMS = {
-  "other-user": "Only available for the current macOS user",
-  managed: "Managed by macOS policy",
+  "other-user": OTHER_USER_PREFERENCE,
+  managed: MANAGED_PREFERENCE,
   missing: "No saved Spotlight shortcut found",
   unrecognized: "Unexpected Spotlight preference format",
   inaccessible: "Could not read Spotlight preferences",
 };
 
-const MANUAL = "To change it manually, open System Settings → Keyboard → Keyboard Shortcuts → Spotlight.";
-const RELOAD = "Sign out and back in for macOS to reload the shortcut.";
+function preferenceError(status) {
+  const preferenceReason = PROBLEMS[status] ?? PROBLEMS.inaccessible;
+  return Object.assign(new Error(`${preferenceReason}.`), { preferenceReason });
+}
 
 export function createSpotlightShortcutAdapter({ run = runProcess, currentUser = userInfo } = {}) {
   function isCurrentUser({ platform, home }) {
@@ -85,10 +88,11 @@ export function createSpotlightShortcutAdapter({ run = runProcess, currentUser =
       }
       if (status === "disabled") return { configured: true, preview: "Already disabled" };
       if (status !== "enabled") {
+        const blockReason = PROBLEMS[status] ?? PROBLEMS.inaccessible;
         return {
           blocked: true,
-          blockReason: PROBLEMS[status] ?? PROBLEMS.inaccessible,
-          details: [{ title: "Spotlight Search", lines: [MANUAL] }],
+          blockReason,
+          details: [{ title: "Spotlight Search", lines: [macOSPreferenceGuide("spotlight-shortcut", blockReason)] }],
         };
       }
       return {
@@ -98,26 +102,26 @@ export function createSpotlightShortcutAdapter({ run = runProcess, currentUser =
           lines: [
             "Applies after all selected launchers are installed or reused.",
             "Spotlight Search and other shortcuts stay available. No launcher shortcut is assigned.",
-            RELOAD,
+            SPOTLIGHT_RELOAD,
           ],
         }],
       };
     },
 
     async apply(_row, context) {
-      if (!isCurrentUser(context)) throw new Error(`${PROBLEMS["other-user"]}.`);
+      if (!isCurrentUser(context)) throw preferenceError("other-user");
       context.signal?.throwIfAborted();
       // Finish the read/write/verification once started, even if setup is interrupted.
       let status;
       try {
         status = await preference("disable");
       } catch {
-        throw new Error("Could not update the Spotlight Search shortcut. Check System Settings for its current value.");
+        throw new Error("Could not update the Spotlight Search shortcut.");
       }
       if (status === "disabled") return;
       if (status !== "saved") {
-        if (PROBLEMS[status]) throw new Error(`${PROBLEMS[status]}. ${MANUAL}`);
-        throw new Error("Could not save the Spotlight Search shortcut. Check System Settings for its current value.");
+        if (Object.hasOwn(PROBLEMS, status)) throw preferenceError(status);
+        throw new Error("Could not save the Spotlight Search shortcut.");
       }
       let verified;
       try {
@@ -126,10 +130,10 @@ export function createSpotlightShortcutAdapter({ run = runProcess, currentUser =
       } catch {
         // Report a verification failure rather than claiming the setting was saved.
       }
-      if (verified !== "disabled") {
-        throw new Error("Could not verify the saved Spotlight Search shortcut. Check System Settings for its current value.");
-      }
-      context.log?.("stdout", `Spotlight Search shortcut disabled. ${RELOAD}\n`);
+      if (verified === "managed") throw preferenceError(verified);
+      if (verified !== "disabled") throw new Error("Could not verify the saved Spotlight Search shortcut.");
+      context.log?.("stdout", `Spotlight Search shortcut disabled. ${SPOTLIGHT_RELOAD}\n`);
+      return { changed: true };
     },
   };
 }

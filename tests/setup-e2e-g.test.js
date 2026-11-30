@@ -151,8 +151,27 @@ describe("public setup flow integration", () => {
       await vi.waitFor(() => expect(frame()).toContain("space toggle"));
       stdin.write("\r");
       await vi.waitFor(() => expect(frame()).toContain("enter confirm"));
-      expect(frame()).toMatch(/Install · Ghostty App\n[^\n]+\n  \+ Configure · Peer install · Ghostty theme/);
-      if (useExtension) expect(frame()).toContain("Workspace preferences");
+      expect(frame()).toMatch(/Ghostty App[\s\S]*Ghostty theme/);
+      expect(frame()).not.toMatch(/(?:Install|Configure|Reuse) · Ghostty/);
+      expect(frame()).toContain("Action: Install");
+      stdin.write("\u001b[B");
+      await vi.waitFor(() => expect(frame()).toContain("Requires: Ghostty App"));
+      expect(frame()).toContain("Action: Configure");
+      if (useExtension) {
+        expect(frame()).toContain("Workspace preferences");
+        stdin.write("\u001b[B");
+        await vi.waitFor(() => expect(frame()).toContain("Extension: example from fixture.invalid"));
+        let details = frame();
+        for (let page = 0; page < 6; page += 1) {
+          stdin.write("\u001b[C");
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          details += `\n${frame()}`;
+        }
+        expect(details).toContain("SHA-256:");
+        expect(details).toContain("Create:");
+        expect(details).toContain("settings.json");
+        expect(details).toContain("{}");
+      }
       stdin.write("\r");
       const result = await pending;
 

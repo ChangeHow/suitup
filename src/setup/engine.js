@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { createSoftwareAdapters } from "../steps/software/index.js";
 import { createLogEvent, createStatusEvent } from "./events.js";
 import { deepFreeze } from "./immutable.js";
+import { macOSPreferenceGuide } from "./macos-preferences.js";
 
 const ACTIONS = new Set(["install", "configure", "reuse", "skip", "account"]);
 
@@ -59,6 +60,9 @@ function sanitizeInspection(inspection) {
         lines: section.lines
           .filter((line) => typeof line === "string")
           .map((line) => sanitizeText(line)),
+        ...(Array.isArray(section.targets) && {
+          targets: section.targets.filter((target) => typeof target === "string"),
+        }),
       }));
   }
   if (Array.isArray(result.targets)) {
@@ -248,14 +252,13 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
 
     const finish = () => deepFreeze({ rows: rows.map((row) => results.get(row.id)) });
 
-    const markSkipped = (id, reason) => {
+    const markSkipped = (id, reason, details = {}) => {
       if (statusById.get(id) !== "pending") return;
       const result = results.get(id);
       pending.delete(id);
       statusById.set(id, "skipped");
-      result.status = "skipped";
-      result.reason = reason;
-      emitStatus(id, "skipped", { reason });
+      Object.assign(result, details, { status: "skipped", reason });
+      emitStatus(id, "skipped", { ...details, reason });
     };
 
     const markSucceeded = (id, details = {}) => {
@@ -295,11 +298,21 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
         markSucceeded(row.id, {
           ...(adapter === software.homebrew && result?.reused && { reused: true }),
           ...(result?.changed === true && { changed: true }),
+          ...(row.id === "dock-config" && result?.backup && { backup: sanitizeText(result.backup) }),
         });
       } catch (error) {
         if (terminal && (error?.signal === "SIGINT" || error?.exitCode === 130)) terminal.requestCancel();
-        if (signal?.aborted) markSkipped(row.id, "cancelled");
-        else markFailed(row.id, error);
+        const backup = row.id === "dock-config" && error?.backup;
+        const manualPreference = macOSPreferenceGuide(row.id);
+        if (signal?.aborted && !(manualPreference && (backup || error?.partial))) {
+          markSkipped(row.id, "cancelled");
+        } else if (manualPreference) {
+          const reason = signal?.aborted ? "cancelled" : error?.preferenceReason ?? "Manual setup required";
+          markSkipped(row.id, reason, {
+            error: sanitizeText(error?.message ?? error ?? "Unknown error").slice(0, 2000),
+            ...(backup && { backup: sanitizeText(backup) }),
+          });
+        } else markFailed(row.id, error);
       }
     };
 
