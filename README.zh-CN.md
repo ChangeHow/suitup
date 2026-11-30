@@ -336,6 +336,8 @@ GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中
 
 要勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq`，请先勾选 **Foundations → Homebrew**。这些选项首次运行都默认不勾选。Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
 
+如果 `PATH` 中的 `cz` 和 `git-cz` 指向同一个 Commitizen 命令，且该安装能找到 `cz-conventional-changelog` 适配器，Setup 会复用它。单独的 **git-cz** 选项只在 `~/.czrc` 不存在时创建该文件。
+
 受管的 [Ghostty 配置](docs/apps.zh-CN.md#ghostty) 设置 4 点窗口内边距，将 `Cmd+Shift+K` 映射为发送 `Ctrl+L`，选中文本后需要手动复制。可选的 Suitup 主题只写配色；要在 setup 中启用它，请同时选择 **Ghostty configuration** 和 **Ghostty theme**。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。

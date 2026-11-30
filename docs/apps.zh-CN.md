@@ -32,6 +32,8 @@ Powerlevel10k 和两个 Zsh 插件都需要 Zinit。Zinit 和 aliases 需要 Zsh
 
 全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
+- **Commitizen：** 如果 `PATH` 上已有兼容安装，Review 会显示 **Reuse**。Setup 检查 npm 包声明的入口，确认 `cz` 和 `git-cz` 都指向 Commitizen 的可执行文件，且能找到 `cz-conventional-changelog` 适配器；检查时不运行这两个命令。只有独立版 `git-cz` 不满足条件。**git-cz** 配置选项会保留已有的 `~/.czrc`。
+
 对于标为仅手动安装的选项，Review 会在手动操作指引中计数，它们不会阻止计划中的其余部分。
 
 ## Homebrew 选项

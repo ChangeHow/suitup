@@ -32,6 +32,8 @@ Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases req
 
 On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
+- **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.
+
 For choices marked manual-only, Review counts them in its manual setup guide note. They do not block the rest of the plan.
 
 ## Homebrew choices

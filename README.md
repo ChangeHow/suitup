@@ -336,6 +336,8 @@ GUI apps install under `~/Applications`. Suitup reuses structurally valid bundle
 
 To select Itsycal, Postman, Space Mono, `eza`, `htop`, `tree`, or `jq`, first check **Foundations → Homebrew**. All are unchecked on a first run. Setup installs or reuses Homebrew first, then installs missing choices. The apps go into `~/Applications`, Space Mono goes into `~/Library/Fonts`, and formula commands go into Homebrew's `bin` directory. See [Homebrew choices](docs/apps.md#homebrew-choices).
 
+For Commitizen, Setup reuses a compatible installation on `PATH` when `cz` and `git-cz` point to the same Commitizen command and its `cz-conventional-changelog` adapter is available. The separate **git-cz** choice supplies `~/.czrc` only when absent.
+
 The managed [Ghostty configuration](docs/apps.md#ghostty) sets 4-point window padding, maps `Cmd+Shift+K` to send `Ctrl+L`, and requires an explicit copy action after selecting text. The optional Suitup theme writes only the palette. To enable it through setup, select both **Ghostty configuration** and **Ghostty theme**.
 
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
