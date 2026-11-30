@@ -410,6 +410,7 @@ describe("setup session", () => {
     const { stdin, stdout, text } = ttyStreams(80, 24);
     const frame = () => screen(text, 80, 24);
     let settled = false;
+    const accounts = { plan: vi.fn() };
     const session = runSetupSession({
       catalog: fixtureCatalog(),
       persistSelection: async () => {},
@@ -421,6 +422,7 @@ describe("setup session", () => {
         settled = true;
         return {};
       },
+      accounts,
       stdin,
       stdout,
     });
@@ -438,6 +440,7 @@ describe("setup session", () => {
       summary: { status: "cancelled", cancelled: true },
     });
     expect(settled).toBe(true);
+    expect(accounts.plan).not.toHaveBeenCalled();
   });
 
   test("skips the accounts stage when no follow-ups are relevant", async () => {
@@ -465,7 +468,7 @@ describe("setup session", () => {
     expect(accounts.plan).toHaveBeenCalledTimes(1);
   });
 
-  test("does not open accounts or login when the install fails", async () => {
+  test("does not open accounts when a failed install has no eligible follow-up", async () => {
     const { stdin, stdout, text } = ttyStreams(80, 24);
     const frame = () => screen(text, 80, 24);
     const accounts = {
@@ -492,7 +495,10 @@ describe("setup session", () => {
 
     const result = await session;
     expect(result.summary.status).toBe("failed");
-    expect(accounts.plan).not.toHaveBeenCalled();
+    expect(accounts.plan).toHaveBeenCalledWith(expect.objectContaining({
+      summary: expect.objectContaining({ status: "failed" }),
+    }));
+    expect(result.accounts).toBeUndefined();
     expect(accounts.loginGh).not.toHaveBeenCalled();
   });
 

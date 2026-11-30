@@ -24,7 +24,7 @@
 - Ghostty 配置和主题可以分别选择；选任一项时，setup 会安装或复用 Ghostty 应用。Suitup 不会覆盖已有 Ghostty 配置，也不会启动 GUI
 - 可选的 macOS 系统设置：Dock、指针大小和触控板
 - Powerlevel10k 安装成功后询问 Now/Later，不打断安装流程
-- 成功安装后的可选 `Accounts & access` 阶段：补全缺失的全局 Git 身份字段、发起官方 GitHub CLI 登录、只读统计已有的 SSH 公钥文件，并显示 Shuttle 权限的手动步骤；它不检测 macOS 权限是否已开启，没有你的明确操作也不会登录或授权
+- 可选的 `Accounts & access` 阶段：即使无关安装任务失败，也会为已就绪的工具提供后续操作，包括补全 Git 身份、GitHub CLI 登录、只读统计 SSH 公钥和 Shuttle 权限手动说明
 - curl 引导使用已有的 Node.js 22+，或校验过 SHA-256 的固定版本私有 Node.js；引导过程不需要 Homebrew、fnm、Nix 或 sudo
 - 幂等执行，可安全重复运行
 
@@ -256,11 +256,11 @@ Clean & Install 会：
 
 ### Accounts & access
 
-安装或复用成功后，Suitup 会检查所选项目是否有相关的后续事项。只有存在适用项时才会打开第四个阶段 `Accounts & access`，否则直接以摘要结束。该阶段是可选的：跳过、取消或失败都不会改变安装结果和退出码。
+正式安装结束后，Suitup 会逐项检查内置后续操作的条件。无关任务失败，不会挡住已安装或复用工具的后续操作。只有有内容可显示时才会打开 `Accounts & access`；dry-run 或安装中断不会打开该页。跳过、取消或账号操作失败都不会改变安装摘要或退出码。扩展账号脚本仍要求整轮安装成功。
 
 | 项目 | 出现条件 | Suitup 做什么 |
 |------|----------|---------------|
-| Git identity | 选择了 Commitizen、git-cz 或 GitHub CLI，且全局 `user.name` 或 `user.email` 缺失 | `enter edit` 只为缺失字段打开编辑器。已有值不会显示也不会被覆盖，保存之前不写入任何内容 |
+| Git identity | 显式选择的 Commitizen、git-cz 和 GitHub CLI 中至少一项成功安装或复用，Git 能读取全局配置，且 `user.name` 或 `user.email` 缺失 | `enter edit` 只为缺失字段打开编辑器。已有值不会显示也不会被覆盖，保存之前不写入任何内容 |
 | GitHub CLI | 选择了 GitHub CLI 且已安装或复用 | 报告 `gh` 是否已登录。`enter sign in` 在前台运行官方 `gh auth login --hostname github.com --web --skip-ssh-key`，之后检查 `gh auth status` |
 | SSH keys | 与 GitHub CLI 项目一起出现 | 只读统计 `~/.ssh` 中的 `*.pub` 文件数量，从不读取、创建或上传密钥 |
 | Shuttle permissions | 选择了 Shuttle 且已安装或复用 | 显示提醒：为 Shuttle 授予辅助功能（Accessibility）和屏幕录制（Screen Recording）权限，并自行运行 `shuttle mcp`。Suitup 不授予权限、不启动任何程序，也不检测这些权限是否已开启。在这里按 `enter` 只会重复提醒，不会打开系统设置或浏览器 |
@@ -285,7 +285,7 @@ Clean & Install 会：
 ~/.zprofile                            # 登录 Shell 环境
 ~/.zshenv                              # 非交互式 shell 的最小环境入口
 ~/.p10k.zsh                            # Powerlevel10k 主题；由 `p10k configure` 创建，Suitup 从不写入
-~/.gitconfig                           # 全局 Git 身份；只在你保存时补全缺失的 user.name / user.email
+~/.gitconfig                           # Git 常用的全局配置文件；Suitup 通过 Git 保存缺失的身份字段
 ~/.czrc                                # git-cz 配置（选择时）
 ~/.config/zsh/
   core/

@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { render, renderToString } from "ink";
@@ -21,10 +21,14 @@ afterEach(() => {
 function context() {
   return {
     home: sandbox,
-    env: { HOME: sandbox, PATH: "" },
+    env: { HOME: sandbox, PATH: sandbox },
     platform: "darwin",
     arch: "arm64",
   };
+}
+
+function fakeGitExecutable() {
+  writeFileSync(join(sandbox, "git"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
 }
 
 function ttyStreams() {
@@ -42,17 +46,19 @@ function summary(...ids) {
   return { tasks: ids.map((id) => ({ id, status: "succeeded" })) };
 }
 
-function gitRunProcess({ name = null, email = null, ghAuth = false } = {}) {
+function gitRunProcess({ name = null, email = null, ghAuth = false, configError = null } = {}) {
+  fakeGitExecutable();
   const config = new Map();
   if (name) config.set("user.name", name);
   if (email) config.set("user.email", email);
   const calls = [];
   const runProcess = vi.fn(async (command, args) => {
     calls.push([command, ...args]);
-    if (command === "git") {
+    if (command === join(sandbox, "git")) {
       if (args[0] === "config" && args[1] === "--global") {
-        if (args[2] === "--get") {
-          const value = config.get(args[3]);
+        if (args[2] === "--includes" && args[3] === "--get") {
+          if (configError && args[4] === "user.email") throw configError;
+          const value = config.get(args[4]);
           if (!value) {
             const error = new Error("exit 1");
             error.exitCode = 1;
@@ -76,11 +82,11 @@ function gitRunProcess({ name = null, email = null, ghAuth = false } = {}) {
 }
 
 describe("accounts service", () => {
-  test("all-empty selections and complete identities add no items and run nothing", async () => {
+  test("unselected tools and complete identities add no Git identity item", async () => {
     const runProcess = vi.fn();
     const accounts = createAccountsService({ context: context(), runProcess });
 
-    expect(await accounts.plan({ selectedIds: [], summary: null })).toEqual({ items: [] });
+    expect(await accounts.plan({ selectedIds: ["shuttle"], summary: summary("git-cz") })).toEqual({ items: [] });
     expect(runProcess).not.toHaveBeenCalled();
 
     const complete = gitRunProcess({ name: "Ada", email: "ada@example.test" });
@@ -94,6 +100,100 @@ describe("accounts service", () => {
         summary: summary("commitizen"),
       })
     ).toEqual({ items: [] });
+  });
+
+  test("uses identity fields from both global Git config locations", async () => {
+    const xdg = join(sandbox, "xdg");
+    const xdgConfig = join(xdg, "git", "config");
+    mkdirSync(join(xdg, "git"), { recursive: true });
+    writeFileSync(xdgConfig, "[user]\n\tname = Ada\n");
+    writeFileSync(join(sandbox, ".gitconfig"), "[user]\n\temail = ada@example.test\n");
+    fakeGitExecutable();
+    const runProcess = vi.fn(async (_command, args, { env }) => {
+      const contents = readFileSync(env.GIT_CONFIG_GLOBAL ?? join(sandbox, ".gitconfig"), "utf8");
+      const key = args.at(-1).split(".")[1];
+      const field = contents.split("\n").find((line) => line.trimStart().startsWith(`${key} = `));
+      if (!field) throw Object.assign(new Error("missing"), { exitCode: 1, stderr: "" });
+      return { stdout: field.split(" = ")[1] };
+    });
+    const ctx = context();
+    ctx.env.XDG_CONFIG_HOME = xdg;
+    const accounts = createAccountsService({ context: ctx, runProcess });
+    expect(await accounts.plan({
+      selectedIds: ["commitizen"],
+      summary: summary("commitizen"),
+    })).toEqual({ items: [] });
+  });
+
+  test("failed or skipped related tools do not trigger Git identity or a Git probe", async () => {
+    const fake = gitRunProcess();
+    const accounts = createAccountsService({ context: context(), runProcess: fake.runProcess });
+    expect(await accounts.plan({
+      selectedIds: ["commitizen", "gh"],
+      summary: { tasks: [{ id: "commitizen", status: "failed" }, { id: "gh", status: "skipped" }] },
+    })).toEqual({ items: [] });
+    expect(fake.runProcess).not.toHaveBeenCalled();
+  });
+
+  test("GitHub CLI and Shuttle remain eligible after a partial failure without Git", async () => {
+    const runProcess = vi.fn(async (command, args) => {
+      expect([command, ...args]).toEqual(["gh", "auth", "status", "--hostname", "github.com"]);
+      return { stdout: "" };
+    });
+    const accounts = createAccountsService({ context: context(), runProcess });
+    const result = await accounts.plan({
+      selectedIds: ["gh", "shuttle"],
+      summary: { ...summary("gh", "shuttle"), status: "failed", failed: ["cursor-size"] },
+    });
+    expect(result.items.map(({ id, status }) => [id, status])).toEqual([
+      ["github", "done"], ["ssh", "info"], ["shuttle-permissions", "info"],
+    ]);
+    expect(runProcess).toHaveBeenCalledTimes(1);
+  });
+
+  test("a config read failure is not treated as a missing field", async () => {
+    const configError = Object.assign(new Error("git config failed"), {
+      exitCode: 1,
+      stderr: "error: unable to read global Git config",
+    });
+    const fake = gitRunProcess({ name: "Ada", configError });
+    const accounts = createAccountsService({ context: context(), runProcess: fake.runProcess });
+    expect(await accounts.plan({
+      selectedIds: ["git-cz"],
+      summary: summary("git-cz"),
+    })).toEqual({ items: [] });
+    expect(fake.runProcess).toHaveBeenCalledTimes(2);
+  });
+
+  test.skipIf(!existsSync("/usr/bin/git") || realpathSync("/usr/bin/git") !== "/usr/bin/git")(
+    "does not execute Apple's Git launcher when Command Line Tools are unavailable",
+    async () => {
+      const runProcess = vi.fn(async () => { throw new Error("no active developer directory"); });
+      const accounts = createAccountsService({
+        context: { ...context(), env: { HOME: sandbox, PATH: "/usr/bin" } },
+        runProcess,
+      });
+      expect(await accounts.plan({
+        selectedIds: ["commitizen"],
+        summary: summary("commitizen"),
+      })).toEqual({ items: [] });
+      expect(runProcess.mock.calls.map(([command, args]) => [command, args])).toEqual([
+        ["/usr/bin/xcode-select", ["--print-path"]],
+      ]);
+    }
+  );
+
+  test("reviewed extension actions still require a successful overall run", async () => {
+    const accounts = createAccountsService({ context: context() });
+    const setupPlan = { rows: [{
+      id: "extension-account",
+      title: "Extension account",
+      selected: true,
+      decision: { action: "account" },
+      extension: { account: { requires: [], script: "exit 0" }, source: { namespace: "test", host: "example.test" } },
+    }] };
+    expect(await accounts.plan({ setupPlan, summary: { status: "failed" } })).toEqual({ items: [] });
+    expect((await accounts.plan({ setupPlan, summary: { status: "succeeded" } })).items[0].id).toBe("extension-account");
   });
 
   test("reports partial Git identity and writes only the missing field", async () => {
@@ -117,9 +217,9 @@ describe("accounts service", () => {
     await accounts.saveGitIdentity({ email: "ada@example.test" });
 
     const writes = fake.calls.filter(
-      ([command, ...args]) => command === "git" && args[0] === "config" && args[1] === "--global" && args[2] !== "--get"
+      ([command, ...args]) => command === join(sandbox, "git") && args[0] === "config" && args[2] !== "--includes"
     );
-    expect(writes).toEqual([["git", "config", "--global", "user.email", "ada@example.test"]]);
+    expect(writes).toEqual([[join(sandbox, "git"), "config", "--global", "user.email", "ada@example.test"]]);
     expect(fake.config.get("user.name")).toBe("Ada");
     expect(fake.config.get("user.email")).toBe("ada@example.test");
   });

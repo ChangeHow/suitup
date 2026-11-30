@@ -382,7 +382,9 @@ esac
     const ui = makeUi({ selection });
     const dispatcher = join(home, ".config", "zsh", "shared", "startup.zsh");
 
-    await run({ ...input, ui }, { dryRun: true });
+    const accounts = { plan: vi.fn() };
+    await run({ ...input, ui }, { dryRun: true, accountsOverride: accounts });
+    expect(ui.runSetupSession.mock.calls[0][0].accounts).toBeUndefined();
     const reviewed = ui.lastResolved.plan.rows.find((row) => row.id === "zsh-config");
     expect(reviewed).toMatchObject({ decision: { action: "configure" } });
     expect(reviewed.details[0].lines.join("\n")).toContain('\\builtin source "$HOME/.config/zsh/shared/startup.zsh"');
@@ -647,6 +649,73 @@ esac
 });
 
 describe("final outcome summary", () => {
+  test("offers Git identity after a reused tool and an unrelated Pointer failure, then preserves the failure", async () => {
+    const f = await fixture();
+    const bin = join(f.home, "bin");
+    const config = join(f.home, ".gitconfig");
+    const original = "[user]\n\tname = Ada\n";
+    await mkdir(bin);
+    await writeFile(config, original);
+    await writeFile(join(bin, "git"), `#!/bin/sh
+case "$*" in
+  "config --global --get user.name"|"config --global --includes --get user.name") printf 'Ada\\n' ;;
+  "config --global --get user.email"|"config --global --includes --get user.email") exit 1 ;;
+  *) printf 'unexpected write\\n' >> "$HOME/.gitconfig"; exit 2 ;;
+esac
+`, { mode: 0o755 });
+    f.context.env.PATH = bin;
+    const ids = ["commitizen", "cursor-size"];
+    const catalog = {
+      ...f.catalog,
+      entries: f.catalog.entries.filter(({ id }) => ids.includes(id))
+        .map((entry) => ({ ...entry, dependsOn: [], defaultOnFresh: true })),
+    };
+    const engine = createEngine({
+      context: f.context,
+      adapters: {
+        commitizen: { inspect: () => ({ installed: true }) },
+        "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+      },
+    });
+    const stdout = new PassThrough();
+    stdout.isTTY = true;
+    stdout.columns = 100;
+    stdout.rows = 32;
+    let output = "";
+    stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.setRawMode = () => {};
+    const controller = new AbortController();
+    const setup = run(f, { engine, catalog, ui: realUi, stdin, stdout, signal: controller.signal });
+    const printed = (text) => vi.waitFor(() => expect(stripVTControlCharacters(output)).toContain(text));
+    let result;
+    try {
+      await printed("Select the components");
+      stdin.write("\r");
+      await printed("enter apply");
+      stdin.write("\r");
+      await Promise.race([printed("Global user.email missing."), setup]);
+      expect(stripVTControlCharacters(output)).toContain("Global user.email missing.");
+      expect(stripVTControlCharacters(output)).not.toContain("Global user.name missing.");
+      stdin.write("s");
+      await printed("Git identity: skipped.");
+      stdin.write("f");
+      result = await setup;
+    } finally {
+      controller.abort();
+      await setup;
+    }
+    expect(result.plan.rows.find(({ id }) => id === "commitizen").decision.action).toBe("reuse");
+    expect(result.accounts.items).toMatchObject([{ id: "git-identity", status: "skipped" }]);
+    expect(result.summary.failed).toEqual(["cursor-size"]);
+    expect(exitCodeForResult(result)).toBe(1);
+    expect(stripVTControlCharacters(output)).toContain("Suitup: setup finished with failures.");
+    expect(stripVTControlCharacters(output)).toContain("Accounts & access: Git identity skipped.");
+    expect(stripVTControlCharacters(output)).toContain("Fixture Pointer failure.");
+    expect(await readFile(config, "utf8")).toBe(original);
+  });
+
   test.each([[false, 80, 24], [true, 100, 32], [false, 152, 40]])(
     "prints failures after restoring the terminal (interrupted=%s, %i×%i)",
     async (interrupted, columns, rows) => {

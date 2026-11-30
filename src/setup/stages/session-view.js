@@ -250,7 +250,7 @@ export function SetupSessionApp({
       if (!active) return;
       const cancelled =
         summary?.cancelled === true || summary?.status === "cancelled";
-      if (!cancelled && summary?.status === "succeeded" && accounts) {
+      if (!cancelled && accounts) {
         setInstallSummary(summary);
         setPhase("accounts-loading");
         try {

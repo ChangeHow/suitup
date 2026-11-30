@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { runProcess as runProcessDefault } from "../../../steps/software/process.js";
 
 function accountEnv(context) {
@@ -10,7 +10,6 @@ function accountEnv(context) {
     ...context.env,
     HOME: context.home,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: join(context.home, ".gitconfig"),
   };
 }
 
@@ -26,27 +25,82 @@ function shuttleAppPath(context) {
   return join(shuttleAppDir(context), "Shuttle.app");
 }
 
-async function readGitValue(runProcess, context, key) {
+function executablePath(path) {
   try {
-    const result = await runProcess("git", ["config", "--global", "--get", key], {
-      env: accountEnv(context),
-    });
-    const value = String(result?.stdout ?? "").trim();
-    return { value: value || null, available: true };
-  } catch (error) {
-    const missingBinary = error?.code === "ENOENT" || /ENOENT/.test(error?.message ?? "");
-    return { value: null, available: !missingBinary };
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile() ? realpathSync(path) : null;
+  } catch {
+    return null;
   }
 }
 
+async function gitExecutable(runProcess, context, env) {
+  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    const candidate = resolve(context.home, directory, "git");
+    const executable = executablePath(candidate);
+    if (!executable) continue;
+    if (context.platform !== "darwin" || executable !== "/usr/bin/git") return candidate;
+
+    // Apple's launcher can open the Command Line Tools installer. Query the
+    // selected developer directory without running the launcher (or xcrun).
+    try {
+      const { stdout } = await runProcess("/usr/bin/xcode-select", ["--print-path"], { env });
+      const developer = stdout.trim();
+      if (isAbsolute(developer)) {
+        const git = join(developer, "usr", "bin", "git");
+        const resolved = executablePath(git);
+        if (resolved && resolved !== "/usr/bin/git") return git;
+      }
+    } catch {
+      // No usable developer directory; a later PATH entry may contain Git.
+    }
+  }
+  return null;
+}
+
+async function readGitValue(runProcess, command, options, key) {
+  try {
+    const result = await runProcess(command, ["config", "--global", "--includes", "--get", key], options);
+    if (result.stderr?.trim()) throw new Error("Could not read global Git config");
+    return result.stdout.trim();
+  } catch (error) {
+    // A normal missing key returns 1 without diagnostics. Invalid, unreadable,
+    // or otherwise failed configuration reads must never become missing keys.
+    if (error?.exitCode === 1 && !error.stderr?.trim()) return null;
+    throw error;
+  }
+}
+
+function gitReadOptions(options) {
+  const { env } = options;
+  if (env.GIT_CONFIG_GLOBAL !== undefined) return [options];
+  const xdgConfig = join(env.XDG_CONFIG_HOME || join(env.HOME, ".config"), "git", "config");
+  if (!lstatSync(xdgConfig, { throwIfNoEntry: false })) return [options];
+
+  // `git config --global` picks one file for editing, but Git reads both
+  // global files for commits, with ~/.gitconfig taking precedence.
+  return [xdgConfig, join(env.HOME, ".gitconfig")].map((file) => ({
+    ...options,
+    env: { ...env, GIT_CONFIG_GLOBAL: file },
+  }));
+}
+
 async function inspectGitIdentity(runProcess, context) {
-  const name = await readGitValue(runProcess, context, "user.name");
-  const email = await readGitValue(runProcess, context, "user.email");
-  return {
-    available: name.available || email.available,
-    name: name.value,
-    email: email.value,
-  };
+  const env = { ...accountEnv(context), GIT_TERMINAL_PROMPT: "0" };
+  const command = await gitExecutable(runProcess, context, env);
+  if (!command) return null;
+  const options = { env, cwd: context.home };
+  try {
+    let name = null;
+    let email = null;
+    for (const source of gitReadOptions(options)) {
+      name = (await readGitValue(runProcess, command, source, "user.name")) ?? name;
+      email = (await readGitValue(runProcess, command, source, "user.email")) ?? email;
+    }
+    return { command, options, name: name || null, email: email || null };
+  } catch {
+    return null;
+  }
 }
 
 async function inspectGh(runProcess, context) {
@@ -119,20 +173,11 @@ export function createAccountsService({
 
   async function plan({ selectedIds = [], summary = null, setupPlan = null } = {}) {
     const items = [];
-    const gitRelevant = selectedIds.some((id) => ["commitizen", "git-cz", "gh"].includes(id));
+    const ready = (id) => selectedIds.includes(id) && taskStatus(summary, id) === "succeeded";
 
-    if (gitRelevant) {
+    if (["commitizen", "git-cz", "gh"].some(ready)) {
       const identity = await inspectGitIdentity(runProcess, context);
-      if (!identity.available) {
-        items.push({
-          id: "git-identity",
-          kind: "git",
-          title: "Git identity",
-          status: "needs-attention",
-          detail: "git is not available in this environment.",
-          git: identity,
-        });
-      } else if (!identity.name || !identity.email) {
+      if (identity && (!identity.name || !identity.email)) {
         const missing = [!identity.name && "name", !identity.email && "email"].filter(Boolean);
         items.push({
           id: "git-identity",
@@ -140,13 +185,12 @@ export function createAccountsService({
           title: "Git identity",
           status: "needs-attention",
           detail: `Global ${missing.map((field) => `user.${field}`).join(" / ")} missing. Enter fills only the missing fields.`,
-          git: identity,
+          git: { name: identity.name, email: identity.email },
         });
       }
     }
 
-    const ghAvailable = selectedIds.includes("gh") && taskStatus(summary, "gh") === "succeeded";
-    if (ghAvailable) {
+    if (ready("gh")) {
       const gh = await inspectGh(runProcess, context);
       items.push({
         id: "github",
@@ -172,7 +216,7 @@ export function createAccountsService({
       });
     }
 
-    if (selectedIds.includes("shuttle") && taskStatus(summary, "shuttle") === "succeeded") {
+    if (ready("shuttle")) {
       const app = shuttleAppPath(context);
       items.push({
         id: "shuttle-permissions",
@@ -185,6 +229,8 @@ export function createAccountsService({
     }
 
     extensionActions.clear();
+    // Reviewed extension scripts still require a successful installation.
+    if (summary?.status !== "succeeded") return { items };
     for (const row of setupPlan?.rows ?? []) {
       const action = row.extension?.account;
       if (!action || !row.selected || row.decision.action === "skip") continue;
@@ -209,7 +255,7 @@ export function createAccountsService({
 
   async function saveGitIdentity({ name, email } = {}) {
     const current = await inspectGitIdentity(runProcess, context);
-    if (!current.available) throw new Error("git is not available");
+    if (!current) throw new Error("Could not read global Git identity");
     const writes = [];
     if (!current.name && typeof name === "string" && name.trim()) {
       writes.push(["user.name", name.trim()]);
@@ -218,11 +264,11 @@ export function createAccountsService({
       writes.push(["user.email", email.trim()]);
     }
     for (const [key, value] of writes) {
-      await runProcess("git", ["config", "--global", key, value], {
-        env: accountEnv(context),
-      });
+      await runProcess(current.command, ["config", "--global", key, value], current.options);
     }
-    return inspectGitIdentity(runProcess, context);
+    const saved = await inspectGitIdentity(runProcess, context);
+    if (!saved?.name || !saved.email) throw new Error("Global Git identity is incomplete");
+    return { name: saved.name, email: saved.email };
   }
 
   async function loginGh({ suspendTerminal } = {}) {

@@ -24,7 +24,7 @@ Named after Barney's catchphrase from [How I Met Your Mother](https://www.themov
 - Optional Ghostty configuration and theme; setup installs or reuses the app when either is selected. Suitup never overwrites an existing Ghostty config or launches the GUI
 - Optional macOS System settings for the Dock, pointer size, and trackpad
 - Powerlevel10k setup offers Now/Later after install instead of interrupting the flow
-- An optional `Accounts & access` stage after a successful install fills in missing Git identity fields, starts the official GitHub CLI sign-in, counts existing SSH public key files read-only, and shows the manual steps for Shuttle permissions; it does not check whether macOS permissions are granted, and nothing is signed in or granted without an explicit action
+- An optional `Accounts & access` stage offers follow-ups for tools that are ready, even if an unrelated install task failed: Git identity, GitHub CLI sign-in, read-only SSH key counts, and manual Shuttle permissions
 - Curl bootstrap uses an existing Node.js 22+ or a pinned, checksum-verified private Node.js runtime; no Homebrew, fnm, Nix, or sudo required for bootstrap
 - Idempotent — safe to run multiple times
 
@@ -256,11 +256,11 @@ If Powerlevel10k succeeded or was reused but the wizard did not open, finish any
 
 ### Accounts & access
 
-After a successful install or reuse, Suitup checks whether a selected choice has a relevant follow-up. Only then does a fourth stage, `Accounts & access`, open; otherwise the run ends with the summary. The stage is optional: skipping, cancelling, or failing it never changes the install result or the exit code.
+After a real install finishes, Suitup checks each built-in follow-up against its own requirements. An unrelated task failure does not hide a follow-up for a tool that was installed or reused. The `Accounts & access` page only opens if there is something to show; a dry-run or interrupted install does not open it. Skipping, cancelling, or failing an account action never changes the install summary or exit code. Extension account scripts still require an overall successful install.
 
 | Item | Appears when | What Suitup does |
 |------|--------------|------------------|
-| Git identity | Commitizen, git-cz, or GitHub CLI is selected and the global `user.name` or `user.email` is missing | `enter edit` opens an editor for the missing fields only. Existing values are never shown or overwritten, and nothing is written until you save |
+| Git identity | At least one explicitly selected Commitizen, git-cz, or GitHub CLI task succeeded or was reused, Git can read its global config, and `user.name` or `user.email` is missing | `enter edit` opens an editor for the missing fields only. Existing values are never shown or overwritten, and nothing is written until you save |
 | GitHub CLI | GitHub CLI was selected and installed or reused | Reports whether `gh` is signed in. `enter sign in` runs the official `gh auth login --hostname github.com --web --skip-ssh-key` in the foreground and checks `gh auth status` afterwards |
 | SSH keys | With the GitHub CLI item | Counts the `*.pub` files in `~/.ssh`, read-only. It never reads, creates, or uploads keys |
 | Shuttle permissions | Shuttle was selected and installed or reused | Shows a reminder to grant Accessibility and Screen Recording to Shuttle and to run `shuttle mcp` yourself. Suitup grants nothing, launches nothing, and does not check whether those permissions are already granted. Pressing `enter` here only repeats the reminder; it never opens System Settings or a browser |
@@ -285,7 +285,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 ~/.zprofile                            # Login-shell environment
 ~/.zshenv                              # Minimal env for non-interactive shells
 ~/.p10k.zsh                            # Powerlevel10k theme; created by `p10k configure`, never by Suitup
-~/.gitconfig                           # Global Git identity; Suitup fills only missing user.name / user.email when you save them
+~/.gitconfig                           # Git's usual global config; Suitup saves missing identity fields through Git
 ~/.czrc                                # git-cz configuration (when selected)
 ~/.config/zsh/
   core/
