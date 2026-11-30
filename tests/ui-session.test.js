@@ -371,6 +371,74 @@ describe("setup session", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  test("review navigation does not change the plan that is confirmed and installed", async () => {
+    const { stdin, stdout, text } = ttyStreams(80, 24);
+    const frame = () => screen(text, 80, 24);
+    const reviewedPlan = plan(["Alpha", "Beta"]);
+    const resolvePlan = vi.fn(async () => ({ plan: reviewedPlan, rebuild: null }));
+    const persistSelection = vi.fn(async () => {});
+    const run = vi.fn(async () => ({ ok: true }));
+    const session = runSetupSession({
+      catalog: fixtureCatalog(),
+      persistSelection,
+      resolvePlan,
+      run,
+      stdin,
+      stdout,
+    });
+
+    await vi.waitFor(() => expect(frame()).toContain("Select the components to set up"));
+    await press(stdin, "\r");
+    await vi.waitFor(() => expect(frame()).toContain("enter apply"));
+    await press(stdin, "\u001b[B");
+    await press(stdin, " ");
+    await press(stdin, "\t");
+    await press(stdin, "\r");
+
+    await expect(session).resolves.toMatchObject({ status: "install" });
+    expect(resolvePlan).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(persistSelection.mock.calls[0][0].plan).toBe(reviewedPlan);
+    expect(reviewedPlan.selectedIds).toEqual(["Alpha", "Beta"]);
+  });
+
+  test("the unified session navigates Selection and Review in a 40x12 terminal", async () => {
+    const { stdin, stdout, text } = ttyStreams(40, 12);
+    const frame = () => screen(text, 40, 12);
+    const reviewedPlan = plan(["Alpha", "Beta"]);
+    reviewedPlan.rows[0].decision.targets = ["~/alpha-detail"];
+    reviewedPlan.rows[1].decision.targets = ["~/beta-detail"];
+    const persistSelection = vi.fn(async () => {});
+    const run = vi.fn(async () => ({ ok: true }));
+    const session = runSetupSession({
+      catalog: fixtureCatalog(),
+      persistSelection,
+      resolvePlan: async () => ({ plan: reviewedPlan, rebuild: null }),
+      run,
+      stdin,
+      stdout,
+    });
+
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("Alpha"));
+      await press(stdin, "\u001b[B");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(frame()).toContain("Beta"));
+      await press(stdin, "\r");
+      await vi.waitFor(() => expect(frame()).toContain("~/alpha-detail"));
+      await press(stdin, "\u001b[B");
+      await vi.waitFor(() => expect(frame()).toContain("~/beta-detail"));
+      expect(frame()).not.toContain("~/alpha-detail");
+      expect(frame().split("\n").length).toBeLessThanOrEqual(12);
+      await press(stdin, "\u001b");
+      await expect(session).resolves.toEqual({ status: "cancelled", reason: "review" });
+      expect(persistSelection).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
+
   test("a blocked plan exits explicitly instead of returning to the picker", async () => {
     const { stdin, stdout, text } = ttyStreams(80, 24);
     const frame = () => screen(text, 80, 24);

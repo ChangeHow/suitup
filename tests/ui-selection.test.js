@@ -1,9 +1,9 @@
 import { PassThrough } from "node:stream";
-import { renderToString } from "ink";
-import { createElement } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { requiredChoices } from "../src/setup/dependencies.js";
 import { createPlan } from "../src/setup/plan.js";
+import { createEngine } from "../src/setup/engine.js";
 import { fetchExtension } from "../src/setup/extension.js";
 import { chooseSetup } from "../src/setup/stages/session.js";
 import {
@@ -13,22 +13,8 @@ import {
   resolveInitialSelection,
   selectionTree,
   toggleSelection,
-  visibleSelection,
 } from "../src/setup/stages/options/selection.js";
-import { SelectionView } from "../src/setup/stages/options/selection-view.js";
-import { theme } from "../src/setup/shared/theme.js";
 import { visibleScreen } from "./helpers.js";
-
-function findElement(node, predicate) {
-  if (!node || typeof node !== "object") return null;
-  if (predicate(node)) return node;
-  const children = node.props?.children;
-  for (const child of Array.isArray(children) ? children : [children]) {
-    const found = findElement(child, predicate);
-    if (found) return found;
-  }
-  return null;
-}
 
 function fixtureCatalog() {
   const entry = (id, extra = {}) => ({
@@ -119,18 +105,17 @@ describe("selection state", () => {
     expect(plan.rows.every(({ implied }) => !implied)).toBe(true);
   });
 
-  test("names every transitive prerequisite and locks an indirect prerequisite", () => {
+  test("automatically selects and reclaims transitive prerequisites, preserving shared and manual checks", () => {
     const tree = selectionTree(loadCatalog({ platform: "darwin" }));
-    expect(toggleSelection(tree, [], "git-cz")).toEqual({
-      selectedIds: [],
-      notice: "Select Commitizen, fnm and Node.js first.",
-    });
-    const selectedIds = ["fnm-node", "commitizen", "git-cz"];
-    expect(toggleSelection(tree, selectedIds, "fnm-node")).toMatchObject({ selectedIds });
-    expect(toggleSelection(tree, ["fnm-node", "git-cz"], "fnm-node").notice)
-      .toBe("Required by git-cz. Uncheck it first.");
-    expect(toggleSelection(tree, ["git-cz"], "git-cz").selectedIds).toEqual([]);
-    expect(toggleSelection(tree, [], "alttab").selectedIds).toEqual(["alttab"]);
+    const selected = toggleSelection(tree, ["bat"], "fzf");
+    expect(new Set(selected.selectedIds)).toEqual(new Set(["fzf", "fd", "bat", "eza", "homebrew"]));
+    expect(new Set(selected.autoSelectedIds)).toEqual(new Set(["fd", "eza", "homebrew"]));
+    const shared = toggleSelection(tree, selected.selectedIds, "jq", selected.autoSelectedIds);
+    const removed = toggleSelection(tree, shared.selectedIds, "fzf", shared.autoSelectedIds);
+    expect(new Set(removed.selectedIds)).toEqual(new Set(["bat", "jq", "homebrew"]));
+    const final = toggleSelection(tree, removed.selectedIds, "jq", removed.autoSelectedIds);
+    expect(final.selectedIds).toEqual(["bat"]);
+    expect(final.autoSelectedIds).toBeUndefined();
   });
 
   test("reentry choices appear only with managed files, and Previous only with history", () => {
@@ -158,43 +143,11 @@ describe("selection state", () => {
     expect(hasManagedFiles({ files: ["~/.zshrc"] })).toBe(true);
   });
 
-  test("hidden bundle dependencies never appear as checkboxes or fresh defaults", () => {
-    const catalog = fixtureCatalog();
-    catalog.entries.push({
-      ...catalog.entries[0],
-      id: "alttab-app",
-      label: "alttab-app",
-      selectable: false,
-      defaultOnFresh: true,
-    });
-
-    const { items } = visibleSelection(catalog, 0, 20);
-    const choices = items
-      .filter((item) => item.type === "entry")
-      .map((item) => item.entry.id);
-
-    expect(choices).not.toContain("alttab-app");
-    expect(resolveInitialSelection({ catalog }).selectedIds).not.toContain("alttab-app");
-  });
-
-  test("the Ghostty heading is not focusable and setup options nest under its app", () => {
-    const catalog = fixtureCatalog();
-    const focus = catalog.entries.findIndex((entry) => entry.id === "ghostty-app");
-    const { items } = visibleSelection(catalog, focus, 20);
-
-    expect(items[0]).toMatchObject({ type: "group", label: "Ghostty" });
-    expect(items.slice(1).map((item) => [item.type, item.entry.id, item.depth])).toEqual([
-      ["entry", "ghostty-app", 0],
-      ["entry", "ghostty-config", 1],
-      ["entry", "ghostty-theme", 1],
-    ]);
-  });
-
-  test("P10k requires Zinit and locks it while selected", () => {
+  test("P10k automatically selects Zinit and locks it while selected", () => {
     const tree = selectionTree(loadCatalog({ platform: "darwin" }));
-    expect(toggleSelection(tree, ["zsh-config"], "p10k")).toEqual({
-      selectedIds: ["zsh-config"],
-      notice: "Select Zinit first.",
+    expect(toggleSelection(tree, ["zsh-config"], "p10k")).toMatchObject({
+      selectedIds: ["zsh-config", "p10k", "zinit"],
+      autoSelectedIds: ["zinit"],
     });
     expect(toggleSelection(tree, ["zsh-config", "zinit", "p10k"], "zinit")).toEqual({
       selectedIds: ["zsh-config", "zinit", "p10k"],
@@ -225,109 +178,66 @@ describe("selection state", () => {
 });
 
 describe("selection screen", () => {
-  test("renders no focus arrow, one-column child indent, and always-visible descriptions", () => {
-    const catalog = fixtureCatalog();
-    const focusIndex = catalog.entries.findIndex((entry) => entry.id === "ghostty-app");
-    const output = renderToString(
-      createElement(SelectionView, {
-        catalog,
-        selectedIds: ["ghostty-app"],
-        focusIndex,
-        columns: 80,
-        rows: 24,
-      }),
-      { columns: 80 }
-    );
-    const lines = output.split("\n");
-
-    expect(output).not.toContain("\u276f");
-    expect(lines).toContain("  Ghostty");
-    expect(lines).toContain("   \u25a0 Ghostty App");
-    expect(lines).toContain("     \u25a1 Ghostty configuration");
-    expect(lines).toContain("     ghostty-app description");
-    expect(output).toContain("1 selected");
-  });
-
-  test("focused row uses the stronger whole-row background and readable text", () => {
-    const tree = SelectionView({
-      catalog: fixtureCatalog(),
-      selectedIds: ["ghostty-app"],
-      focusIndex: 0,
-      columns: 80,
-      rows: 24,
-    });
-    const row = findElement(tree, (element) => element.key === "ghostty-app");
-    const [primary, secondary] = row.props.children;
-
-    expect(row.props.backgroundColor).toBe(theme.focus);
-    expect(primary.props.color).toBe(theme.focusText);
-    expect(secondary.props.color).toBe(theme.focusMuted);
-  });
-
-  test.each([[80, 24], [100, 32]])("shows every stock description in full at %ix%i", (columns, rows) => {
+  test.each(["fresh", "Previous selections"])("%s shows every visible prerequisite before its dependent", async (route) => {
     const catalog = loadCatalog({ platform: "darwin" });
-    const tree = selectionTree(catalog);
-    for (const { entry, index, depth } of tree.entries) {
-      const lines = renderToString(createElement(SelectionView, {
-        catalog, tree, selectedIds: [], focusIndex: index, columns, rows: rows - 2,
-      }), { columns }).split("\n");
-      const at = lines.findIndex((line) => line.trim() === `□ ${entry.label}`);
-      const indent = " ".repeat(5 + 2 * depth);
-      const description = [];
-      for (const line of lines.slice(at + 1, at + 4)) {
-        if (!line.startsWith(indent) || /^\s*[■□] /.test(line)) break;
-        description.push(line.trim());
+    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+    const visible = catalog.entries.filter((entry) => entry.selectable);
+    const { stdin, stdout } = ttyStreams(100, 200);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 100, 200);
+    const saved = route === "Previous selections";
+    const pending = chooseSetup({
+      catalog, stdin, stdout, previous: saved ? { selectedIds: ["fzf"] } : null, hasManagedFiles: saved,
+    });
+    try {
+      if (saved) {
+        await vi.waitFor(() => expect(screen().join("\n")).toContain("Previous selections"));
+        await press(stdin, "\r");
       }
-
-      expect(at, entry.id).toBeGreaterThan(0);
-      expect(description.length, entry.id).toBeLessThanOrEqual(2);
-      expect(description.join(" "), entry.id).toBe(entry.description);
-      expect(entry.description).not.toContain("…");
-      expect([...entry.description].length).toBeLessThanOrEqual(200);
-      expect(lines.length).toBeLessThanOrEqual(rows - 2);
-      expect(lines.findLast((line) => line.trim())).toContain("space toggle");
+      await vi.waitFor(() => expect(screen().join("\n")).toContain(`${saved ? "■" : "□"} fzf`));
+      const labels = screen().flatMap((line) => line.trim().match(/^[□■] (.+)$/)?.slice(1) ?? []);
+      expect([...labels].sort()).toEqual(visible.map((entry) => entry.label).sort());
+      for (const entry of visible) {
+        for (const id of requiredChoices(byId, entry.id)) {
+          const prerequisite = byId.get(id).label;
+          expect(labels.indexOf(prerequisite), `${prerequisite} before ${entry.label}`)
+            .toBeLessThan(labels.indexOf(entry.label));
+        }
+      }
+    } finally {
+      stdin.write("\u0003");
+      await pending;
     }
   });
 
-  test("a supported long CJK extension description uses two complete terminal rows without an ellipsis", async () => {
+  test.each([80, 100])("shows a long CJK extension description at %i columns", async (columns) => {
     const description = "這是企業延伸設定說明".repeat(16);
     const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
-      version: 1,
-      id: "example",
-      label: "Example",
-      entries: [{
-        id: "prefs",
-        label: "Workspace preferences",
-        description,
-        files: [{ path: "settings.json", content: "{}\n" }],
-      }],
+      version: 1, id: "example", label: "Example", entries: [{ id: "prefs", label: "Workspace preferences",
+        description, files: [{ path: "settings.json", content: "{}\n" }] }],
     })));
     let extension;
+    try { extension = await fetchExtension(new URL("https://fixture.invalid/extension.json")); }
+    finally { request.mockRestore(); }
+    const shipped = loadCatalog({ platform: "darwin", extension });
+    const catalog = { ...shipped, entries: shipped.entries.filter((entry) => entry.label === "Workspace preferences") };
+    const { stdin, stdout } = ttyStreams(columns, 24);
+    let text = ""; stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, columns, 24).join("\n");
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
     try {
-      extension = await fetchExtension(new URL("https://fixture.invalid/extension.json"));
-    } finally {
-      request.mockRestore();
-    }
-    const catalog = loadCatalog({ platform: "darwin", extension });
-    const tree = selectionTree(catalog);
-    for (const columns of [80, 100]) {
-      const lines = renderToString(createElement(SelectionView, {
-        catalog, tree, selectedIds: [], focusIndex: tree.entries.length - 1, columns, rows: 22,
-      }), { columns }).split("\n");
-      const start = lines.findIndex((line) => line.includes("□ Workspace preferences")) + 1;
-      const visible = lines.slice(start, start + 2).map((line) => line.trim());
-      expect(lines).toContain("  Extension: Example");
-      const charsPerLine = Math.floor((columns - 7) / 2);
-      expect(visible).toEqual([
-        description.slice(0, charsPerLine),
-        description.slice(charsPerLine, charsPerLine * 2),
-      ]);
-      expect(lines[start + 2]).toBe("");
-      expect(lines.findLast((line) => line.trim())).toContain("space toggle");
-    }
+      await vi.waitFor(() => expect(frame()).toContain("Workspace preferences"));
+      const detail = frame().split("\n").filter((line) => line.includes("│"))
+        .map((line) => line.replace(/^[^│]*│|│[^│]*$/g, "").trim()).join("");
+      expect(detail).toContain(description);
+      expect(frame()).not.toContain("…");
+      stdin.write("\r");
+      await pending;
+    } finally { stdin.write("\u0003"); }
   });
 
-  test("keys require an explicitly checked Ghostty App before adding its configuration", async () => {
+  test("keys automatically select and reclaim a Ghostty prerequisite", async () => {
     const catalog = fixtureCatalog();
     const { stdin, stdout } = ttyStreams();
     let text = "";
@@ -338,33 +248,23 @@ describe("selection screen", () => {
       await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
       await press(stdin, "\u001b[B");
       await press(stdin, " ");
-      expect(screen()).toContain("Select Ghostty App first.");
-      expect(screen()).toContain("   □ Ghostty App\n");
-      expect(screen()).toContain("     □ Ghostty configuration\n");
-      await press(stdin, "\u001b[A");
-      await press(stdin, " ");
-      await press(stdin, "\u001b[B");
-      await press(stdin, " ");
       await vi.waitFor(() => expect(screen()).toContain("2 selected"));
-      expect(screen()).toContain("   ■ Ghostty App\n");
+      expect(screen()).toContain("   ■ Ghostty App · auto\n");
       expect(screen()).toContain("     ■ Ghostty configuration\n");
       expect(screen()).toContain("     □ Ghostty theme\n");
 
       await press(stdin, "\u001b[A");
-      await vi.waitFor(() => expect(screen()).toContain("Required by Ghostty configuration"));
+      await vi.waitFor(() => expect(screen()).toContain("Auto-selected for: Ghostty configuration"));
       await press(stdin, " ");
+      expect(screen()).toContain("Required by Ghostty configuration");
       expect(screen()).toContain("2 selected");
 
       await press(stdin, "\u001b[B");
       await vi.waitFor(() => expect(screen()).not.toContain("Required by Ghostty configuration"));
       stdin.write(" ");
-      await vi.waitFor(() => expect(screen()).toContain("1 selected"));
-      expect(screen()).toContain("   ■ Ghostty App\n");
-
-      stdin.write(" ");
-      await vi.waitFor(() => expect(screen()).toContain("2 selected"));
+      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
       stdin.write("\r");
-      await expect(pending).resolves.toEqual({ selectedIds: ["ghostty-app", "ghostty-config"], clean: false });
+      await expect(pending).resolves.toEqual({ selectedIds: [], clean: false });
     } finally {
       stdin.write("\u0003");
     }
@@ -394,6 +294,60 @@ describe("selection screen", () => {
       expect(screen()).toContain("□ zsh-autosuggestions");
       stdin.write("\r");
       await expect(pending).resolves.toEqual({ selectedIds: ["zsh-config", "p10k", "zinit"], clean: false });
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
+
+  test("repairs a saved fzf-only selection without silently adding Homebrew or its tools", async () => {
+    const shipped = loadCatalog({ platform: "darwin" });
+    const ids = ["homebrew", "bat", "eza", "fd", "fzf"];
+    const catalog = { ...shipped, entries: shipped.entries.filter(({ id }) => ids.includes(id)) };
+    const previous = { selectedIds: ["fzf"] };
+    const blocked = await createPlan(catalog, previous.selectedIds);
+    expect(blocked.canApply).toBe(false);
+    expect(blocked.rows.map(({ id }) => id)).toEqual(["fzf"]);
+
+    const { stdin, stdout } = ttyStreams(100, 32);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 100, 32).join("\n");
+    const pending = chooseSetup({ catalog, previous, hasManagedFiles: true, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(screen()).toContain("Previous selections"));
+      await press(stdin, "\r");
+      await vi.waitFor(() => expect(screen()).toContain("■ fzf"));
+      for (const label of ["Homebrew", "bat", "eza", "fd"]) expect(screen()).toContain(`□ ${label}`);
+      await press(stdin, "\r");
+      expect(screen()).toContain("fzf: select fd, bat, eza, Homebrew first");
+      const tree = selectionTree(catalog);
+      for (const { entry } of tree.entries) {
+        if (entry.id !== "fzf") await press(stdin, " ");
+        if (entry.id !== tree.entries.at(-1).entry.id) await press(stdin, "\u001b[B");
+      }
+      expect(screen()).toContain("5 selected");
+      stdin.write("\r");
+      const { selectedIds } = await pending;
+      for (const id of ids.filter((id) => id !== "fzf")) {
+        expect(toggleSelection(tree, selectedIds, id).selectedIds).toEqual(selectedIds);
+      }
+      const applied = [];
+      const adapters = Object.fromEntries(ids.map((id) => [id, {
+        inspect: () => ({ installed: id === "bat" }),
+        apply: () => { applied.push(id); },
+      }]));
+      const engine = createEngine({ adapters });
+      const plan = await createPlan(catalog, selectedIds, { inspect: engine.inspect });
+      expect(plan.canApply).toBe(true);
+      expect(plan.rows.every(({ implied }) => !implied)).toBe(true);
+      expect(plan.rows.at(-1)).toMatchObject({ id: "fzf", requiredDependencies: ["fd", "bat", "eza"] });
+      expect(plan.rows.find(({ id }) => id === "bat").decision.action).toBe("reuse");
+      const result = await engine.run(plan);
+      expect(result.rows.every(({ status }) => status === "succeeded")).toBe(true);
+      expect(applied).toHaveLength(4);
+      expect(applied.indexOf("homebrew")).toBeLessThan(applied.indexOf("eza"));
+      expect(applied.at(-1)).toBe("fzf");
+      expect(applied).not.toContain("bat");
     } finally {
       stdin.write("\u0003");
     }

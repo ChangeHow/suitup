@@ -1,23 +1,27 @@
-import { createElement as h, useEffect, useMemo, useState } from "react";
-import { Box, Text, useInput, useWindowSize } from "ink";
+import { createElement as h, useMemo, useState } from "react";
+import { useWindowSize } from "ink";
 import { isSpotlightLauncher, SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
-import { wrapLine } from "../../shared/text.js";
 import { theme } from "../../shared/theme.js";
 import {
-  LABEL_OFFSET,
-  padSelectionLine,
+  InteractiveChoiceListPage,
+  automaticChoiceSummary,
+  choiceContentWidth,
+  choiceItem,
+  choiceLines,
+} from "../choice-list.js";
+import {
+  choiceLabels,
   pickerStatus,
   selectionRequirementNotice,
   selectionTree,
   toggleSelection,
-  visibleSelection,
 } from "./selection.js";
 
-export function SelectionView({
+function selectionPage({
   catalog,
-  tree = selectionTree(catalog),
+  tree,
   selectedIds,
-  focusIndex,
+  autoSelectedIds = [],
   notice = "",
   clean = false,
   dryRun = false,
@@ -25,154 +29,112 @@ export function SelectionView({
   columns = 80,
   rows = 24,
 }) {
-  const width = Math.max(24, columns);
-  const status = notice || pickerStatus(tree, selectedIds, tree.entries[focusIndex]?.entry);
-  const guidance = status ? wrapLine(status, width - 4) : [];
-  const launchers = selectedIds.filter(isSpotlightLauncher)
-    .map((id) => tree.entryById.get(id)?.label).filter(Boolean);
-  const shortcutWarning = launchers.length > 0 && tree.entryById.get(SPOTLIGHT_SHORTCUT_ID)?.available
-    ? wrapLine(`${launchers.join(" + ")}: plan to disable the Spotlight Search shortcut.`, width - 4)
-    : [];
-  // Reserve title, subtitle, footer, padding and any guidance.
-  const visibleLines = rows - 8 - guidance.length - shortcutWarning.length;
-  const { items } = visibleSelection(catalog, focusIndex, visibleLines, width, tree);
+  const width = choiceContentWidth(columns);
   const explicit = new Set(selectedIds);
-  const count = tree.entries.filter(({ entry }) => explicit.has(entry.id)).length;
+  const automatic = new Set(autoSelectedIds);
+  const labels = new Map(catalog.entries.map(({ id, label }) => [id, label]));
+  const entries = tree.entries.map((item) => {
+    const { id, label } = item.entry;
+    const required = choiceLabels(tree.entryById, tree.requirements.get(id));
+    const requirement = required.length ? `Requires: ${required.join(", ")}` : "";
+    return choiceItem(item, width, [
+      { text: `${explicit.has(id) ? "\u25a0" : "\u25a1"} ${label}` },
+      ...(automatic.has(id) ? [{ text: " \u00b7 auto", color: theme.yellow }] : []),
+    ], requirement);
+  });
+  const status = notice || pickerStatus(tree.entryById, selectedIds);
+  const launchers = choiceLabels(tree.entryById, selectedIds.filter(isSpotlightLauncher));
+  const count = entries.filter(({ entry }) => explicit.has(entry.id)).length;
+  const automaticSummary = automaticChoiceSummary(autoSelectedIds, labels, width);
+  const warning = (text) => ({ text, color: theme.yellow });
+  const header = [
+    { text: clean ? "Suitup \u00b7 Clean & Install" : "Suitup", bold: true, color: theme.accent },
+    ...(rows >= 12 ? [{ color: theme.muted, text: dryRun && noManagedFiles
+      ? "No Suitup-managed files to rebuild. Select components to preview."
+      : clean ? "Select what Suitup should install after the rebuild" : "Select the components to set up" }] : []),
+  ];
+  const fixedNotes = [
+    ...(launchers.length && tree.entryById.get(SPOTLIGHT_SHORTCUT_ID)?.available
+      ? choiceLines(width < 38 ? "Disable Spotlight shortcut." :
+        `${launchers.join(" + ")}: plan to disable the Spotlight Search shortcut.`, width).map(warning)
+      : []),
+    ...(automaticSummary ? [warning(automaticSummary)] : []),
+    {
+      text: count === 0 ? "Nothing selected \u00b7 enter continues with an empty setup" : `${count} selected`,
+      color: count === 0 ? theme.yellow : theme.green,
+    },
+  ];
+  const statusRoom = Math.max(0, rows - header.length - fixedNotes.length - 2);
+  const notes = [
+    ...choiceLines(status, width).slice(0, Math.min(statusRoom, rows >= 18 ? 3 : 2)).map(warning),
+    ...fixedNotes,
+  ];
 
-  return h(
-    Box,
-    { flexDirection: "column", paddingX: 2, paddingY: 1, width },
-    h(Text, { bold: true, color: theme.accent }, clean ? "Suitup \u00b7 Clean & Install" : "Suitup"),
-    h(
-      Text,
-      { color: theme.muted },
-      dryRun && noManagedFiles
-        ? "No Suitup-managed files to rebuild. Select components to preview."
-        : clean ? "Select what Suitup should install after the rebuild" : "Select the components to set up"
-    ),
-    h(
-      Box,
-      { flexDirection: "column", marginTop: 1 },
-      ...items.map((item) => {
-        if (item.type === "group") {
-          return h(Text, { key: `group:${item.id}`, bold: true, color: theme.accent2 }, item.label);
-        }
-
-        const entry = item.entry;
-        const focused = item.index === focusIndex;
-        const checked = explicit.has(entry.id);
-        const rowWidth = item.width;
-        const first = `${checked ? "\u25a0" : "\u25a1"} ${entry.label}`;
-        const pad = (line) => focused ? padSelectionLine(line, rowWidth) : line;
-
-        return h(
-          Box,
-          {
-            key: entry.id,
-            flexDirection: "column",
-            marginLeft: item.indent,
-            width: rowWidth,
-            backgroundColor: focused ? theme.focus : undefined,
-          },
-          h(
-            Text,
-            { color: focused ? theme.focusText : theme.text, wrap: "truncate" },
-            pad(first)
-          ),
-          ...item.description.map((line, index) =>
-            h(Text, { key: index, color: focused ? theme.focusMuted : theme.muted },
-              pad(`${" ".repeat(LABEL_OFFSET)}${line}`)
-            )
-          )
-        );
-      })
-    ),
-    h(
-      Box,
-      { marginTop: 1, flexDirection: "column" },
-      ...guidance.map((line, index) =>
-        h(Text, { key: `selection-guidance:${index}`, color: theme.yellow }, line)
-      ),
-      ...shortcutWarning.map((line, index) =>
-        h(Text, { key: `spotlight-warning:${index}`, color: theme.yellow }, line)
-      ),
-      h(
-        Text,
-        { color: count === 0 ? theme.yellow : theme.green },
-        count === 0
-          ? "Nothing selected \u00b7 enter continues with an empty setup"
-          : `${count} selected`
-      ),
-      h(
-        Text,
-        { color: theme.faint },
-        "\u2191/\u2193 move  \u00b7  space toggle  \u00b7  enter continue  \u00b7  ctrl-c cancel"
-      )
-    )
-  );
+  return {
+    columns, rows, entries, groups: catalog.groups, header, notes,
+    empty: "No components available.",
+    detailFor(item, detailWidth, listHeight) {
+      if (!item) return [];
+      const id = item.entry.id;
+      const dependents = selectedIds.filter((other) => tree.requirements.get(other)?.includes(id));
+      const selectionDetails = [
+        ...(item.requirement && (item.longRequirement || listHeight < 3)
+          ? [warning(item.requirement)] : []),
+        ...(automatic.has(id)
+          ? [warning(`Auto-selected for: ${choiceLabels(tree.entryById, dependents).join(", ")}`)] : []),
+        ...(explicit.has(id) && dependents.length > 0 && !automatic.has(id)
+          ? [warning(`Required by ${choiceLabels(tree.entryById, dependents).join(", ")}. Uncheck dependents first.`)] : []),
+        ...(item.longDescription ? [{ text: item.longDescription, color: theme.muted }] : []),
+      ];
+      return selectionDetails.flatMap(({ text, color }) =>
+        choiceLines(text, detailWidth).map((part) => ({ text: part, color }))
+      );
+    },
+    footer({ pages, width: footerWidth }) {
+      const details = pages > 1;
+      if (footerWidth < 38) return `↑↓ Tab${details ? " ←→" : ""} Space ↵ ^C`;
+      if (footerWidth < 72) return `↑↓ Tab${details ? " ←→" : ""} · space · enter · ctrl-c`;
+      return `↑/↓ move · tab page${details ? " · ←/→" : ""} · space toggle · enter continue · ctrl-c cancel`;
+    },
+  };
 }
 
 export function SelectionApp({
-  catalog,
   initialSelectedIds,
-  clean = false,
-  dryRun = false,
-  noManagedFiles = false,
   onDone,
   columns: columnsOverride,
   rows: rowsOverride,
+  ...props
 }) {
   const size = useWindowSize();
   const columns = columnsOverride ?? size.columns;
   const rows = rowsOverride ?? size.rows;
   const [selection, setSelection] = useState({ selectedIds: initialSelectedIds, notice: "" });
-  const [focusIndex, setFocusIndex] = useState(0);
-  const tree = useMemo(() => selectionTree(catalog), [catalog]);
-  const { selectedIds, notice } = selection;
+  const tree = useMemo(() => selectionTree(props.catalog), [props.catalog]);
+  const { selectedIds, autoSelectedIds = [] } = selection;
 
-  useEffect(() => {
-    setSelection({ selectedIds: initialSelectedIds, notice: "" });
-  }, [initialSelectedIds]);
-
-  useInput((input, key) => {
-    if (key.ctrl && input === "c") {
-      onDone(null);
-      return;
-    }
-
-    if (key.upArrow || key.downArrow) {
-      const movement = key.upArrow ? -1 : 1;
-      setFocusIndex((index) => Math.max(0, Math.min(tree.entries.length - 1, index + movement)));
+  return h(InteractiveChoiceListPage, {
+    ...selectionPage({ ...props, ...selection, tree, columns, rows }),
+    onFocusChange() {
       setSelection((current) => current.notice ? { ...current, notice: "" } : current);
-      return;
-    }
-
-    if (input === " ") {
-      const item = tree.entries[focusIndex];
-      if (item) setSelection((current) => toggleSelection(tree, current.selectedIds, item.entry.id));
-      return;
-    }
-
-    if (key.return) {
-      const reason = selectionRequirementNotice(tree.entryById, selectedIds);
-      if (reason) {
-        setSelection({ selectedIds, notice: reason });
-        return;
+    },
+    onInput(input, key, entry) {
+      if (key.ctrl && input === "c") {
+        onDone(null);
+      } else if (input === " " && entry) {
+        setSelection((current) => toggleSelection(tree, current.selectedIds, entry.id, current.autoSelectedIds));
+      } else if (key.return) {
+        const reason = selectionRequirementNotice(tree.entryById, selectedIds);
+        if (reason) {
+          setSelection((current) => ({ ...current, notice: reason }));
+          return;
+        }
+        onDone({
+          selectedIds: [...selectedIds],
+          ...(autoSelectedIds.length > 0 && { autoSelectedIds: [...autoSelectedIds] }),
+          clean: props.clean ?? false,
+        });
       }
-      onDone({ selectedIds: [...selectedIds], clean });
-    }
-  });
-
-  return h(SelectionView, {
-    catalog,
-    tree,
-    selectedIds,
-    focusIndex,
-    notice,
-    clean,
-    dryRun,
-    noManagedFiles,
-    columns,
-    rows,
+    },
   });
 }

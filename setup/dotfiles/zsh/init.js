@@ -16,6 +16,7 @@ const V3_P10K_PROMPT = "4f2a0f54b0cc9ea27ae303191c620118b42933b5f3ffbf9daea0d3ca
 const LEGACY_ZINIT_PLUGINS = "950a43818a77a942ca8774e57337a30a68d66817b486830acf1a22b0be80d83b";
 const LEGACY_MANAGER_TEMPLATE = "5eaeea408403d742c8e10a7b311d11c5f7773d58c0609477ac088012cbcfee20";
 const LEGACY_ZINIT_MARKER = "62bd8a0ddf016c24d9f6a03cd8194d122563045310507dfd83e32e0972793fa4";
+const ANCILLARY_STARTUP = [".zprofile", ".zshenv"];
 
 const DEFAULT_ZSH_CONFIG_FILES = [
   ["zshrc.template", ".zshrc"],
@@ -127,16 +128,10 @@ function zshConfigResources(entry, context) {
         }))
       : defaultZshConfigResources(context);
   const resources = new Map();
-  const home = contextHome(context);
-  const ancillaryStartup = [join(home, ".zprofile"), join(home, ".zshenv")];
 
   for (const resource of [...declared, ...extraZshConfigResources(context)]) {
     if (resource.source && resource.target && !resources.has(resource.target)) {
       if (context.selectedIds?.includes("p10k") && resource.target === p10kPromptTarget(context)) continue;
-      if (ancillaryStartup.includes(resource.target) && !context.removedTargets?.includes(resource.target)) {
-        const info = lstatSync(resource.target, { throwIfNoEntry: false });
-        if (info && (!info.isFile() || info.nlink !== 1 || !isSuitupManagedConfig(readIfExists(resource.target)))) continue;
-      }
       resources.set(resource.target, resource);
     }
   }
@@ -172,62 +167,60 @@ function targetMode(target) {
   return "merge";
 }
 
-function applyManagedFile({ source, target, mode, label, log }) {
-  if (!existsSync(source)) {
-    emit(log, "stderr", `Skipped ${label}: shipped source is missing (${source})`);
-    return { changed: false, reason: "missing-source" };
-  }
-
-  const shipped = readIfExists(source);
-  const info = lstatSync(target, { throwIfNoEntry: false });
-  if (info && (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid())) {
-    emit(log, "stderr", `Skipped ${label}: target is not a singly linked file owned by this user.`);
-    return { changed: false, reason: "preserved" };
-  }
-
-  if (!info) {
-    writeFileWithDirs(target, shipped);
-    emit(log, "stdout", `${label} written`);
-    return { changed: true, reason: "created" };
-  }
-
+function inspectManagedTarget(target, removed = []) {
+  const info = removed.includes(target) ? undefined : lstatSync(target, { throwIfNoEntry: false });
+  if (!info) return { state: "missing" };
+  if (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid()) return { state: "unsafe" };
   const existing = readIfExists(target);
+  return { state: isSuitupManagedConfig(existing) ? "managed" : "personal", existing };
+}
 
-  if (existing === shipped) {
-    emit(log, "stdout", `${label} is already up to date`);
-    return { changed: false, reason: "unchanged" };
-  }
-
-  if (mode === "create") {
-    emit(log, "stdout", `${label} left unchanged (user-owned file exists)`);
-    return { changed: false, reason: "preserved" };
-  }
-
-  if (!isSuitupManagedConfig(existing)) {
-    emit(
-      log,
-      "stderr",
-      `${label} exists without a Suitup marker; left unchanged. Back it up and rerun setup, ` +
-        "or merge the Suitup file manually to adopt it."
-    );
-    return { changed: false, reason: "unmanaged" };
-  }
-
-  if (mode === "replace") {
-    writeFileWithDirs(target, shipped);
-    emit(log, "stdout", `${label} updated`);
-    return { changed: true, reason: "updated" };
-  }
-
+function inspectManagedFile({ source, target, mode, ancillary }, removed = []) {
+  if (!existsSync(source)) return { reason: "missing-source" };
+  const shipped = readIfExists(source);
+  const { state, existing } = inspectManagedTarget(target, removed);
+  if (state === "unsafe") return { reason: "unsafe" };
+  if (state === "missing") return { reason: "created", content: shipped };
+  if (ancillary && state === "personal") return { reason: "unmanaged" };
+  if (existing === shipped) return { reason: "unchanged" };
+  if (mode === "create") return { reason: "preserved" };
+  if (state === "personal") return { reason: "unmanaged" };
+  if (mode === "replace") return { reason: "replaced", content: shipped };
   const merged = mergeLineAdditions(existing, shipped);
-  if (merged === existing) {
-    emit(log, "stdout", `${label} has no safe line additions`);
-    return { changed: false, reason: "no-safe-additions" };
-  }
+  return merged === existing ? { reason: "no-safe-additions" } : { reason: "merged", content: merged };
+}
 
-  writeFileWithDirs(target, merged);
-  emit(log, "stdout", `${label} updated`);
-  return { changed: true, reason: "updated" };
+function applyManagedFile({ source, target, mode, ancillary, label, log }) {
+  const { reason, content } = inspectManagedFile({ source, target, mode, ancillary });
+  if (content !== undefined) {
+    writeFileWithDirs(target, content);
+    emit(log, "stdout", `${label} ${reason === "created" ? "written" : "updated"}`);
+    return { changed: true, reason: reason === "created" ? reason : "updated" };
+  }
+  if (ancillary && (reason === "unsafe" || reason === "unmanaged")) return { changed: false, reason: "preserved" };
+
+  switch (reason) {
+    case "missing-source":
+      emit(log, "stderr", `Skipped ${label}: shipped source is missing (${source})`);
+      break;
+    case "unsafe":
+      emit(log, "stderr", `Skipped ${label}: target is not a singly linked file owned by this user.`);
+      break;
+    case "unmanaged":
+      emit(log, "stderr", `${label} exists without a Suitup marker; left unchanged. Back it up and rerun setup, ` +
+        "or merge the Suitup file manually to adopt it.");
+      break;
+    case "preserved":
+      emit(log, "stdout", `${label} left unchanged (user-owned file exists)`);
+      break;
+    case "unchanged":
+      emit(log, "stdout", `${label} is already up to date`);
+      break;
+    case "no-safe-additions":
+      emit(log, "stdout", `${label} has no safe line additions`);
+      break;
+  }
+  return { changed: false, reason: reason === "unsafe" ? "preserved" : reason };
 }
 
 function shippedText(relativePath) {
@@ -261,13 +254,14 @@ function parseAliases(text) {
   return values;
 }
 
-function zshConfigSummary() {
+function zshConfigSummary(createdSources) {
+  const createdText = (file) => createdSources.has(shippedSource(file)) ? shippedText(file) : "";
   const env = [
-    ...parseExports(shippedText("core/env.zsh")),
-    ...parseExports(shippedText("core/options.zsh")),
+    ...parseExports(createdText("core/env.zsh")),
+    ...parseExports(createdText("core/options.zsh")),
   ];
-  const pathExports = parseExports(shippedText("core/paths.zsh"));
-  const setopts = parseSetopts(shippedText("core/options.zsh"));
+  const pathExports = parseExports(createdText("core/paths.zsh"));
+  const setopts = parseSetopts(createdText("core/options.zsh"));
   const history = env.filter(
     (entry) => entry.key.startsWith("HIST") || entry.key === "SAVEHIST"
   );
@@ -345,28 +339,31 @@ function zshConfigSummary() {
   return { summary, focus, details };
 }
 
-function zshConfigReview(resources, home, startup, configured, manager, rebuilding = false) {
-  const review = zshConfigSummary();
-  const integration = startupReview(startup);
-  const targets = resources
-    .map(({ target }) => target)
-    .filter((target) => startup.kind !== "manual" || target !== join(home, ".zshrc"));
-  if (startup.kind === "manual") targets.unshift(join(home, DISPATCHER));
-  if (startup.backup) targets.push(startup.backup);
-  const prefix = rebuilding ? "rebuild" : configured ? "already present" : "adds/defaults; preserved";
-  const details = integration ? [{ title: "Zsh startup", lines: integration.lines }, ...review.details] : review.details;
-  if (manager.state === "outdated") details.push({
-    title: "Plugin manager",
-    lines: ["Replace the outdated Suitup-managed shared/plugin-manager.zsh."],
-  });
+function homePath(target, home) {
+  return target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target;
+}
+
+function fileReview(files, home) {
+  const labels = {
+    created: "Create",
+    merged: "Merge additions into",
+    replaced: "Replace",
+    backup: "Back up to",
+    unchanged: "Keep unchanged",
+    preserved: "Keep existing",
+    unsafe: "Keep (unsafe to modify)",
+    unmanaged: "Keep (not Suitup-managed)",
+    "no-safe-additions": "Keep (no safe additions)",
+    "missing-source": "Skip (missing shipped file)",
+  };
+  const targets = files.map(({ target }) => homePath(target, home));
   return {
-    zshStartup: startup.kind,
-    zshStartupSnapshot: startup,
-    preview: integration ? integration.summary : `${prefix}: ${review.summary}`,
-    focus: integration ? [integration.summary, ...review.focus] : review.focus,
-    details,
-    zshActivationSnapshots: activationSnapshots([manager]),
-    targets: targets.map((target) => target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target),
+    details: [{
+      title: "Zsh files",
+      targets,
+      lines: files.map(({ target, reason }, index) => `${labels[reason]}: ${reason === "backup" ? target : targets[index]}`),
+    }],
+    targets,
   };
 }
 
@@ -394,44 +391,19 @@ function aliasesSummary() {
   };
 }
 
-function aliasesReview(configured) {
-  const review = aliasesSummary();
+function inspectAliases(entry, context = {}) {
+  const resource = aliasesTarget(entry, context);
+  const { reason, content } = inspectManagedFile({ ...resource, mode: "merge" }, context.removedTargets);
+  const review = fileReview([{ target: resource.target, reason }], contextHome(context));
+  const created = reason === "created" ? aliasesSummary() : null;
   return {
-    preview: `${configured ? "already present" : "adds; existing file preserved"}: ${review.summary}`,
-    focus: review.focus,
-    details: review.details,
+    ...review,
+    configured: content === undefined && reason !== "missing-source",
+    preview: created ? `${context.removedTargets ? "rebuild" : "create"}: ${created.summary}` :
+      reason === "unchanged" ? "Shared aliases already present" : null,
+    focus: created?.focus,
+    details: [...(created?.details ?? []), ...review.details],
   };
-}
-
-function aliasesRebuildReview() {
-  const review = aliasesSummary();
-  return {
-    preview: `rebuild: ${review.summary}`,
-    focus: review.focus,
-    details: review.details,
-  };
-}
-
-function inspectManagedResources(resources) {
-  let configured = true;
-
-  for (const { source, target } of resources) {
-    if (!existsSync(target)) {
-      configured = false;
-      continue;
-    }
-
-    if (targetMode(target) === "create") {
-      continue;
-    }
-
-    const existing = readIfExists(target);
-    if (existing !== readIfExists(source) && !isSuitupManagedConfig(existing)) {
-      configured = false;
-    }
-  }
-
-  return { configured };
 }
 
 function zinitPaths(context) {
@@ -501,7 +473,9 @@ function legacyOmzSelected(context) {
 }
 
 function pluginManagerSelection(context) {
-  const marker = readIfExists(markerTarget(context));
+  const target = markerTarget(context);
+  if (context.removedTargets?.includes(target)) return undefined;
+  const marker = readIfExists(target);
   return marker.match(/^[ \t]*SUITUP_PLUGIN_MANAGER="(zinit|oh-my-zsh)"[ \t]*(?:#.*)?$/m)?.[1];
 }
 
@@ -627,9 +601,23 @@ function reportLegacyStandaloneClone(name, context, log) {
 
 function pluginInspect(name, entry, context) {
   const spec = pluginSpec(name);
-  const clone = existsSync(join(zinitPaths(context).plugins, spec.zinitDir, `${name}.zsh`));
-  const configured = zinitPluginLoaderEnabled(name, pluginLoaderTarget(entry, context, name).target);
-  return { installed: clone && configured, configured };
+  const checkout = join(zinitPaths(context).plugins, spec.zinitDir);
+  const clone = existsSync(join(checkout, `${name}.zsh`));
+  const occupied = existsSync(checkout);
+  const loader = pluginLoaderTarget(entry, context, name);
+  const removed = context.removedTargets;
+  const configured = !removed?.includes(loader.target) && zinitPluginLoaderEnabled(name, loader.target);
+  const installed = clone && configured;
+  const files = [{ target: checkout, reason: occupied ? "preserved" : "created" }];
+  if (installed) {
+    files.push({ target: loader.target, reason: "unchanged" });
+  } else if (clone || !occupied) {
+    const { reason } = inspectManagedFile({ ...loader, mode: "replace" }, removed);
+    files.push({ target: loader.target, reason });
+  } else if (!removed?.includes(loader.target) && lstatSync(loader.target, { throwIfNoEntry: false })) {
+    files.push({ target: loader.target, reason: "preserved" });
+  }
+  return { installed, configured, ...fileReview(files, contextHome(context)) };
 }
 
 async function pluginApply(name, entry, context) {
@@ -695,6 +683,10 @@ function needsActivationWrite(file) {
   return file.state === "missing" || file.state === "outdated";
 }
 
+function activationReason(state) {
+  return { missing: "created", current: "unchanged", outdated: "replaced", preserved: "preserved" }[state];
+}
+
 function activationSnapshots(files) {
   return Object.fromEntries(files.filter(needsActivationWrite).map(({ target, fingerprint }) => [target, fingerprint]));
 }
@@ -753,7 +745,16 @@ function inspectP10k(context) {
   const writes = files.filter(needsActivationWrite);
   const blocked = prompt.state === "preserved" || manager.state === "preserved";
   const preserve = prompt.state === "preserved" ? "shared/prompt.zsh" : "shared/plugin-manager.zsh";
+  const occupied = Boolean(lstatSync(checkout, { throwIfNoEntry: false }));
+  const canWrite = !blocked && (installed || !occupied);
+  const operations = [
+    ...(occupied || canWrite ? [{ target: checkout, reason: occupied ? "preserved" : "created" }] : []),
+    ...files.filter(({ state }) => canWrite || state !== "missing").map(({ target, state }) => ({
+      target, reason: canWrite ? activationReason(state) : "preserved",
+    })),
+  ];
   return {
+    ...fileReview(operations, home),
     installed,
     configured: !blocked && writes.length === 0,
     configureInstalled: installed && writes.length > 0,
@@ -762,10 +763,9 @@ function inspectP10k(context) {
       blockReason: `Personal or unsafe ${preserve}; activate P10k manually`,
     }),
     preview: blocked ? `Suitup kept ${preserve}. To use Powerlevel10k, configure it in your own Zsh startup after Zinit.` :
+      !canWrite ? "The existing theme checkout is not usable and will not be replaced." :
       installed && writes.length > 0 ? "Reuse the theme checkout; update its managed startup files." : null,
     zshActivationSnapshots: activationSnapshots(files),
-    targets: [checkout, ...files.map(({ target }) => target)]
-      .map((target) => target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target),
   };
 }
 
@@ -775,26 +775,77 @@ function isZshDefaultShell(env) {
 
 const ZSH_LANE = "zsh-shared";
 
+function inspectZshConfig(entry, context = {}) {
+  const home = contextHome(context);
+  const removed = context.removedTargets;
+  const template = shippedText("zshrc.template");
+  const startup = inspectStartup(home, contextEnv(context), removed, template);
+  const integration = startupReview(startup);
+  const startupPath = join(home, ".zshrc");
+  const ancillaryPaths = ANCILLARY_STARTUP.map((name) => join(home, name));
+  const manager = managerFile(context);
+  const files = [];
+  let dispatcherBlocked = false;
+  if (startup.kind === "manual") {
+    const target = join(home, DISPATCHER);
+    let state;
+    try {
+      state = dispatcherState(home, dispatcherContent(template), removed);
+    } catch {
+      state = "conflict";
+    }
+    dispatcherBlocked = state === "conflict";
+    files.push({ target, reason: dispatcherBlocked ? "unsafe" : activationReason(state) });
+  } else {
+    if (startup.backup) files.push({ target: startup.backup, reason: "backup" });
+    files.push({
+      target: startupPath,
+      reason: startup.current ? "unchanged" : startup.fingerprint ? "replaced" : "created",
+    });
+  }
+  if (!dispatcherBlocked) {
+    for (const resource of zshConfigResources(entry, context)) {
+      const { target, source } = resource;
+      if (target === startupPath) continue;
+      let reason;
+      if (target === manager.target) {
+        reason = activationReason(manager.state);
+      } else if (target === p10kPromptTarget(context)) {
+        reason = activationReason(activationFile(context, target, source).state);
+      } else {
+        ({ reason } = inspectManagedFile({
+          source, target, mode: targetMode(target), ancillary: ancillaryPaths.includes(target),
+        }, removed));
+      }
+      files.push({ source, target, reason });
+    }
+  }
+  const review = fileReview(files, home);
+  const settings = zshConfigSummary(new Set(files.filter(({ reason }) => reason === "created").map(({ source }) => source)));
+  const configured = !dispatcherBlocked &&
+    files.every(({ reason }) => !["created", "merged", "replaced", "backup", "missing-source"].includes(reason));
+  const prefix = removed ? "rebuild" : "create defaults";
+  return {
+    ...review,
+    configured,
+    zshStartup: startup.kind,
+    zshStartupSnapshot: startup,
+    zshActivationSnapshots: activationSnapshots([manager]),
+    preview: dispatcherBlocked ? "Cannot write the Zsh dispatcher; setup stops before writing these files." :
+      integration?.summary ?? (settings.summary ? `${prefix}: ${settings.summary}` : null),
+    focus: settings.focus,
+    details: [
+      ...(integration && !dispatcherBlocked ? [{ title: "Zsh startup", lines: integration.lines }] : []),
+      ...review.details,
+      ...settings.details,
+    ],
+  };
+}
+
 const zshConfigAdapter = {
   lane: ZSH_LANE,
-  review(entry, context) {
-    const home = contextHome(context);
-    const startup = inspectStartup(home, contextEnv(context), context.removedTargets, shippedText("zshrc.template"));
-    return zshConfigReview(zshConfigResources(entry, context), home, startup, false, managerFile(context), true);
-  },
-  inspect(entry, context = {}) {
-    const home = contextHome(context);
-    const resources = zshConfigResources(entry, context);
-    const startup = inspectStartup(home, contextEnv(context), [], shippedText("zshrc.template"));
-    const startupPath = join(home, ".zshrc");
-    const needsDispatcher = startup.kind === "manual";
-    const manager = managerFile(context);
-    const inspection = inspectManagedResources(resources.filter(({ target }) => target !== startupPath && target !== manager.target));
-    const startupReady = needsDispatcher ?
-      dispatcherState(home, dispatcherContent(shippedText("zshrc.template"))) === "current" : startup.current;
-    const configured = inspection.configured && startupReady && !needsActivationWrite(manager);
-    return { configured, ...zshConfigReview(resources, home, startup, configured, manager) };
-  },
+  review: inspectZshConfig,
+  inspect: inspectZshConfig,
   async apply(entry, context = {}) {
     const log = applyLog(context);
     const home = contextHome(context);
@@ -809,6 +860,7 @@ const zshConfigAdapter = {
     const results = [];
     const template = shippedText("zshrc.template");
     const manager = managerFile(context);
+    const ancillaryPaths = ANCILLARY_STARTUP.map((name) => join(home, name));
     checkActivationReview(manager, entry);
     if (startup.kind === "manual") results.push(writeDispatcher(home, dispatcherContent(template)));
 
@@ -833,6 +885,7 @@ const zshConfigAdapter = {
         ...applyManagedFile({
           ...resource,
           mode: targetMode(resource.target),
+          ancillary: ancillaryPaths.includes(resource.target),
           label,
           log,
         }),
@@ -860,13 +913,8 @@ const zshConfigAdapter = {
 
 const aliasesAdapter = {
   lane: ZSH_LANE,
-  review() {
-    return aliasesRebuildReview();
-  },
-  inspect(entry, context = {}) {
-    const inspection = inspectManagedResources([aliasesTarget(entry, context)]);
-    return { ...inspection, ...aliasesReview(inspection.configured) };
-  },
+  review: inspectAliases,
+  inspect: inspectAliases,
   async apply(entry, context = {}) {
     const log = applyLog(context);
     return applyManagedFile({
@@ -878,15 +926,30 @@ const aliasesAdapter = {
   },
 };
 
+function inspectZinit(entry, context = {}) {
+  const manager = detectPluginManager(context);
+  const checkout = zinitPaths(context).home;
+  const clone = existsSync(join(checkout, "zinit.zsh"));
+  const loader = zinitLoaderFile(entry, context);
+  const configured = manager === "zinit" && loader.state !== "missing";
+  const installed = clone && configured;
+  const occupied = existsSync(checkout);
+  const canWrite = !legacyOmzSelected(context) && (clone || !occupied);
+  const files = [];
+  if (occupied || canWrite) files.push({ target: checkout, reason: occupied ? "preserved" : "created" });
+  if (loader.state !== "missing" || canWrite) {
+    files.push({
+      target: loader.target,
+      reason: loader.state === "missing" ? "created" : loader.state === "current" ? "unchanged" : "preserved",
+    });
+  }
+  return { installed, configured, ...fileReview(files, contextHome(context)) };
+}
+
 const zinitAdapter = {
   lane: ZSH_LANE,
-  inspect(entry, context = {}) {
-    const manager = detectPluginManager(context);
-    const clone = existsSync(join(zinitPaths(context).home, "zinit.zsh"));
-    const loader = zinitLoaderFile(entry, context);
-    const configured = manager === "zinit" && loader.state !== "missing";
-    return { installed: clone && configured, configured };
-  },
+  review: inspectZinit,
+  inspect: inspectZinit,
   async apply(entry, context = {}) {
     const log = applyLog(context);
     const paths = zinitPaths(context);
@@ -960,6 +1023,9 @@ const zshAutosuggestionsAdapter = {
   inspect(entry, context = {}) {
     return pluginInspect("zsh-autosuggestions", entry, context);
   },
+  review(entry, context) {
+    return pluginInspect("zsh-autosuggestions", entry, context);
+  },
   apply(entry, context = {}) {
     return pluginApply("zsh-autosuggestions", entry, context);
   },
@@ -968,6 +1034,9 @@ const zshAutosuggestionsAdapter = {
 const zshSyntaxHighlightingAdapter = {
   lane: ZSH_LANE,
   inspect(entry, context = {}) {
+    return pluginInspect("zsh-syntax-highlighting", entry, context);
+  },
+  review(entry, context) {
     return pluginInspect("zsh-syntax-highlighting", entry, context);
   },
   apply(entry, context = {}) {
@@ -999,6 +1068,14 @@ export function managedZshFiles(context = {}) {
   const startup = inspectStartup(home, contextEnv(context));
   return MANAGED_FILES.filter(([, target]) => {
     if (target === ".zshrc") return startup.kind === "standard";
+    if (ANCILLARY_STARTUP.includes(target)) {
+      try {
+        const { state } = inspectManagedTarget(join(home, target));
+        return state === "missing" || state === "managed";
+      } catch {
+        return false;
+      }
+    }
     if (target.endsWith("/plugin-manager.zsh")) return managerFile(context).state !== "preserved";
     if (target.endsWith("/prompt.zsh")) return p10kFiles(context).prompt.state !== "preserved";
     if (target.endsWith("/shared/plugins.zsh")) return zinitLoaderFile(null, context).state !== "preserved";

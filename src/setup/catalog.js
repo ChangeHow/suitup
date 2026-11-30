@@ -51,6 +51,19 @@ function normalizeEntry(entry, index, platform) {
   };
 }
 
+/** A choice cannot run if any of its required entries is off-platform. */
+export function platformUnavailableIds(catalog) {
+  const unavailable = new Set(catalog.entries.filter((entry) => entry.available === false).map(({ id }) => id));
+  let previousSize;
+  do {
+    previousSize = unavailable.size;
+    for (const { id, dependsOn } of catalog.entries) {
+      if (dependsOn?.some((dependency) => unavailable.has(dependency))) unavailable.add(id);
+    }
+  } while (unavailable.size !== previousSize);
+  return unavailable;
+}
+
 /**
  * Load the shipped catalog in declaration order.
  *

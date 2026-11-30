@@ -27,15 +27,20 @@ export function stageStatus(index, stage) {
   return index < stage ? "done" : "upcoming";
 }
 
-export function StepHeader({ stage = 0, showAccounts = false, dryRun = false }) {
+export function StepHeader({ stage = 0, showAccounts = false, dryRun = false, columns = 80 }) {
   const labels = dryRun
     ? WIZARD_STAGES.slice(0, 2)
     : showAccounts ? [...WIZARD_STAGES, ACCOUNT_STAGE] : WIZARD_STAGES;
   const current = Math.max(0, Math.min(stage, labels.length - 1));
-  const parts = dryRun ? [h(Text, { key: "dry-run", color: theme.yellow }, "Dry-run  ·  ")] : [];
+  const preview = dryRun ? "Dry-run  ·  " : "";
+  const parts = dryRun && preview.length + labels[current].length <= columns - 4
+    ? [h(Text, { key: "dry-run", color: theme.yellow }, preview)]
+    : [];
+  const compact = preview.length + labels.join("  \u203a  ").length > columns - 4;
 
   labels.forEach((label, index) => {
-    if (index > 0) {
+    if (compact && index !== current) return;
+    if (!compact && index > 0) {
       parts.push(h(Text, { key: `separator:${index}`, color: theme.faint }, "  \u203a  "));
     }
     const status = stageStatus(index, current);
@@ -55,7 +60,7 @@ export function StepHeader({ stage = 0, showAccounts = false, dryRun = false }) 
   return h(
     Box,
     { paddingX: 2, marginBottom: 1 },
-    h(Text, null, ...parts)
+    h(Text, { wrap: "truncate-end" }, ...parts)
   );
 }
 
@@ -147,7 +152,7 @@ export function OptionsStep({
         onDone(null);
         return;
       }
-      onDone({ selectedIds: [...result.selectedIds], clean: result.clean });
+      onDone(result);
     },
   });
 }
@@ -190,7 +195,7 @@ export function SetupSessionApp({
   const size = useWindowSize();
   const { suspendTerminal } = useApp();
   const columns = columnsOverride ?? size.columns;
-  const rows = Math.max(10, (rowsOverride ?? size.rows) - HEADER_ROWS);
+  const rows = Math.max(1, (rowsOverride ?? size.rows) - HEADER_ROWS);
   const [phase, setPhase] = useState("options");
   const [selection, setSelection] = useState(null);
   const [resolved, setResolved] = useState(null);
@@ -242,10 +247,10 @@ export function SetupSessionApp({
         plan: resolved.plan,
         run,
         signal,
-        ...(foreground && { suspendTerminal, onTasksStart: () => setPhase("installing") }),
+        ...(foreground && { suspendTerminal }),
       })
     );
-    setPhase(foreground ? "starting-homebrew" : "installing");
+    setPhase("installing");
   };
 
   useEffect(() => {
@@ -334,6 +339,8 @@ export function SetupSessionApp({
   } else if (phase === "review") {
     body = h(ReviewApp, {
       plan: resolved.plan,
+      groups: catalog.groups,
+      autoSelectedIds: selection.autoSelectedIds,
       rebuild: resolved.rebuild,
       dryRun,
       columns,
@@ -366,12 +373,6 @@ export function SetupSessionApp({
     });
   } else if (phase === "saving") {
     body = h(BusyView, { message: "Saving your choices\u2026", columns });
-  } else if (phase === "starting-homebrew") {
-    body = h(BusyView, {
-      message: "Preparing the Homebrew installer\u2026\nSuitup downloads the official script before its terminal prompt. Ctrl+C cancels.",
-      columns,
-      onCancel: install.requestCancel,
-    });
   } else if (phase === "accounts-loading") {
     body = h(BusyView, { message: "Checking optional accounts\u2026", columns });
   } else if (phase === "accounts") {
@@ -401,8 +402,8 @@ export function SetupSessionApp({
 
   return h(
     Box,
-    { flexDirection: "column", width: Math.max(24, columns) },
-    h(StepHeader, { stage, showAccounts: stage === 3, dryRun }),
+    { flexDirection: "column", width: columns },
+    h(StepHeader, { stage, showAccounts: stage === 3, dryRun, columns }),
     body
   );
 }

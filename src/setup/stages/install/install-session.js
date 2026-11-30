@@ -8,7 +8,7 @@ import { createInstallStore, summarizeInstall } from "./install.js";
  * Clean & Install restore performed inside it. Ctrl-C aborts the engine and
  * marks the run interrupted; the returned summary is the actual task state.
  */
-export function createInstallSession({ plan, run, signal, suspendTerminal, onTasksStart }) {
+export function createInstallSession({ plan, run, signal, suspendTerminal }) {
   const store = createInstallStore(plan);
   const controller = new AbortController();
   let closed = false;
@@ -52,8 +52,8 @@ export function createInstallSession({ plan, run, signal, suspendTerminal, onTas
       try {
         await suspendTerminal(command);
       } finally {
-        // Keep the cancellable Preparing screen active for input queued as
-        // Ink reclaims the terminal, before the engine can begin other work.
+        // Let the install screen handle queued input as Ink reclaims the
+        // terminal, before the engine resumes.
         await nextTurn();
         process.off("SIGINT", requestCancel);
       }
@@ -64,7 +64,7 @@ export function createInstallSession({ plan, run, signal, suspendTerminal, onTas
     .then(() => run({
       onEvent: (event) => store.apply(event),
       signal: controller.signal,
-      ...(foreground && { foreground, onTasksStart }),
+      ...(foreground && { foreground }),
     }))
     .then((result) => {
       runResult = result;

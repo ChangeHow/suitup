@@ -98,7 +98,7 @@ Only `setup` and `ghostty-theme` are public. Removed commands such as `init`, `a
 
 Both public commands require a controlling terminal that can be read and written. Without one, Suitup exits `2` before writing setup state or user configuration. There is no public non-interactive or JSONL mode.
 
-Exit status: cancelling selection or review or confirming a dry-run is `0`; an interrupted install is `130`; a failed download, invalid extension package, or failed install is `1`; blockers, invalid usage, or a missing TTY are `2`.
+Exit status: cancelling selection or review or confirming a dry-run is `0`; an interrupted install is `130`; a failed download, invalid extension package, or critical installation failure is `1`; blockers, invalid usage, or a missing TTY are `2`.
 
 ## Setup
 
@@ -143,22 +143,22 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 
 Replace the example URL with the directly reachable asset URL from your team. Extension choices appear in a separate group; saved extension choices stay dormant when their entries are unavailable. Confirming a real run saves choice IDs only. Existing extension target files are kept as-is, and Clean & Install does not remove them.
 
-In Review, focus an extension row and press `d` to inspect its source, planned new files and contents, or account script and prerequisites. After a successful real install, select a reviewed action in `Accounts & access` and press Enter to run it in the foreground, or skip it. Only use a publisher you trust: a script you start runs as your user. Its exit status is reported without inferring whether sign-in succeeded. See the [package format and example](docs/setup-contract.md#setup-extension-package).
+In Review, move focus to an extension row to see its source, planned files and contents, or account script and prerequisites. Use `←`/`→` to page through longer details. After a successful real install, select a reviewed action in `Accounts & access` and press Enter to run it in the foreground, or skip it. Only use a publisher you trust: a script you start runs as your user. Its exit status is reported without inferring whether sign-in succeeded. See the [package format and example](docs/setup-contract.md#setup-extension-package).
 
 | Screen | Keys |
 |--------|------|
 | Re-entry menu | `↑`/`↓` move, `enter` select, `ctrl-c` cancel |
-| Selection list | `↑`/`↓` move, `space` toggle, `enter` continue, `ctrl-c` cancel |
+| Selection list | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, `←`/`→` page longer details, `space` toggle, `enter` continue, `ctrl-c` cancel |
 | Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
-| `Review configuration` | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` scroll, `d` expand or collapse the focused row's details, `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
-| `Installing` | `↑`/`↓` select a task and show its log, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch to a running task's log, `ctrl-c` cancel |
+| `Review configuration` | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, `←`/`→` page longer details, `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
+| `Installing` | `↑`/`↓` select a task, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch between `Selected` and `Running` logs, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Check every prerequisite named by the picker before checking the option that needs it, even when that software is already installed. To uncheck a prerequisite, first uncheck the options that need it. Powerlevel10k requires Zinit. Suitup drops the retired Oh My Zsh choice from saved selections when you next confirm setup; existing Oh My Zsh files and startup remain in place.
+The picker keeps choices in their groups and nests related choices within a group. A `Requires:` line below a choice names its prerequisites. Checking the choice also checks any missing prerequisites, including indirect ones. When you uncheck it, automatically checked prerequisites are cleared only if no remaining choice needs them. Checks you made yourself and checks already present when you entered the picker stay selected. You can still uncheck those once nothing needs them. For example, Powerlevel10k requires Zinit. Suitup drops the retired Oh My Zsh choice from saved selections when you next confirm setup; existing Oh My Zsh files and startup remain in place.
 
-`Review configuration` lists each automatic task in a collapsed row. The title shows the action and label, with green `Install` for new installations and yellow `Peer install` when the choice has required dependencies. A short description appears below. Selections that need manual setup are counted in a single note for the guides shown after setup. Other skipped rows are grouped at the bottom under `Skip`, with a reason for each. Press `d` on a row marked `+` to see dependency names, bundled tasks, planned settings, files, or extension details. The marker changes to `-` when expanded. `tab`/`shift+tab` scrolls the list while the counts, blockers, and footer stay visible.
+`Review configuration` is read-only. It shows only the checked choices, in the same groups and nesting as the picker, with no action prefixes. Focus a choice to see what Suitup will actually do: install, configure, reuse, skip, or offer an optional account action. The details also show prerequisites, bundled work, and planned settings and file paths. For Zsh configuration, check there for the startup files and any backup path before applying. A note identifies automatically checked prerequisites, including Homebrew when it was added. Suitup saves choices and starts installation only after you confirm Review.
 
-`Installing` keeps the overall counts and running task names visible at the top. Processed tasks include successes, failures, and skips. The task list and log pane share the space roughly evenly when the list fills its pane. The list follows a running task until you move the selection. You can browse waiting, finished, and failed tasks, and the log pane keeps showing the selected task's output and any failure or skip explanation as the run advances.
+`Installing` keeps the overall counts and running task names visible at the top. Processed tasks include successes, failures, and skips. The log pane has two fixed views: `Selected` shows the focused task's output and any failure or skip explanation; `Running` combines recent, labelled output from the tasks running now. Switching views doesn't change which task is selected.
 
 ### Screens
 
@@ -178,7 +178,7 @@ The selection list, scrolled to Apps in an earlier build. AltTab is checked for 
 
 ![Installing stage: task rows with their state, a tab per running task, and the selected task's log](docs/images/setup-installing.webp)
 
-`Installing`, captured in an earlier run than the other screens. Two tasks are done and two installers run at the same time, so the log pane has a tab for each. The installers are offline stand-ins (`[git-double]`, `[fnm-double]`), and the log lines come from them.
+`Installing` in an earlier build, before the fixed `Selected` and `Running` log views. Two tasks are done and two installers run at the same time. The installers are offline stand-ins (`[git-double]`, `[fnm-double]`), and the log lines come from them.
 
 ![Accounts & access stage: Git identity and GitHub CLI need attention, SSH keys are read-only, Shuttle permissions are manual](docs/images/setup-accounts.webp)
 
@@ -188,20 +188,21 @@ The optional fourth stage, captured in a different sandbox run than the review s
 
 A successful run in Terminal.app at 100×32, captured in a separate batch and not the same run as the screens above. Suitup restores the terminal, prints the brand figure beside the summary — a divider line separates the `Suitup: setup complete.` title from the task counts, and long lines wrap — and exits without waiting for a key; on a narrower terminal the figure comes above the summary. The `[CLI exit 0 · 100 columns × 32 rows]` line is written by the capture's test driver after the Suitup process exited on its own; it is neither a command nor a prompt. The `Accounts & access:` line reports follow-up status only.
 
-- Defaults are prechecked only on a first run. A saved selection is reused exactly, including an empty list.
-- Hidden bundle dependencies, such as the app in the AltTab choice, appear in the expanded Review details without adding a checkbox or changing the saved selection.
-- Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
-- An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
-- Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
-- On macOS, Review reuses Homebrew when it finds the launcher and core files without running `brew`. It marks a recognizable but incomplete installation `Install` and explains when the existing install path cannot be safely used. After confirmation, Suitup downloads the official script before starting other tasks; that download has a 30-second limit. The installer then runs in the foreground and may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
+- Setup hides choices not available on the current platform, including choices that depend on them. Defaults are prechecked only on a first run; a saved empty selection stays empty.
+- Hidden bundle dependencies, such as the app in the AltTab choice, appear in the focused choice's Review details without adding a checkbox or changing the saved selection.
+- Conflicts, cycles, and missing dependencies that remain in the plan are reported as blockers before execution.
+- Accepted choices are stored atomically at `~/.local/state/suitup/state.json` by default. Cancelling before confirmation, a blocked plan, and dry-run leave that file unchanged. Confirming an empty selection in regular setup writes no user configuration. Even an empty selection does not erase choices saved for another platform or an unavailable extension.
+- On macOS, Review detects a reusable Homebrew installation from its launcher and core files without running `brew`. It marks a recognizable but incomplete installation `Install` and explains when the existing path cannot be used safely. After confirmation, a new installation may need administrator authorization through the system's own prompt. Homebrew's official installer then runs non-interactively, without taking over the terminal or asking for another confirmation. Reusing or omitting Homebrew, or running a dry-run, does not start the installer or request authorization.
 - Existing installed packages are reused, not upgraded or uninstalled silently.
-- Selected tools without an automatic installer are listed in the final **Manual setup guide**.
+- The final **Manual setup guide** covers selected tools without automatic installers and optional macOS preferences Suitup could not apply. Critical failures are still reported as installation errors.
 
 **What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.
 
-Suitup writes a shell startup file only when the target is absent or already carries its ownership marker. Startup and shared files that support line merging receive additive shipped lines while user lines are preserved. Files Suitup does not own are never overwritten; setup reports them and explains how to adopt the shipped file manually. Generated prompt, plugin-manager, and personal `local/` files are never line-merged.
+Suitup writes a shell startup file when the target is absent or already carries its ownership marker, with the reviewed personal `~/.zshrc` backup and replacement described below as the exception. Startup and shared files that support line merging receive additive shipped lines while user lines are preserved. Other files Suitup does not own are left in place; setup reports them and explains how to adopt the shipped file manually. Generated prompt, plugin-manager, and personal `local/` files are never line-merged.
 
 ### macOS System settings
+
+These preferences apply to your current macOS account and do not require administrator authorization. If Suitup cannot apply an optional preference, the final **Manual setup guide** gives the next step without failing the run on its own. Suitup does not override managed policies.
 
 **System** offers three other unchecked choices: **Pointer size** sets the pointer to 2.85×, **Trackpad tap to click** turns on tapping to click, and **Trackpad three-finger drag** enables dragging with three fingers. The trackpad choices cover built-in and Bluetooth trackpads. Existing swipe, lookup, and dragging settings are kept; they may conflict with three-finger drag. Suitup verifies the stored values. If your session does not pick them up, sign out and back in. If macOS blocks the pointer size setting, use **System Settings → Accessibility → Display → Pointer size**.
 
@@ -223,7 +224,7 @@ Backups are under `~/.local/state/suitup/backups/dock-*/`, or `$XDG_STATE_HOME/s
 
 Selecting Alfred or Raycast adds the macOS Spotlight Search shortcut to Review. If macOS exposes a writable shortcut setting, Suitup disables it after all selected launchers finish installing or are reused. Sign out and back in to apply the shortcut change.
 
-If the shortcut setting is missing, unreadable, or managed, Review shows **Skip**. To turn it off manually, go to **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**. Spotlight search and other shortcuts stay available; Suitup does not assign a shortcut to your launcher.
+If the shortcut setting is missing, unreadable, or managed, the launcher's Review details show **Skip**. To turn it off manually, go to **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**. If your Mac is policy-managed, ask the administrator about the setting. Spotlight search and other shortcuts stay available; Suitup does not assign a shortcut to your launcher.
 
 ### Clean & Install
 
@@ -239,13 +240,13 @@ Clean & Install:
 4. removes only those files, then runs the confirmed plan
 5. restores the verified backup if the rebuild or install fails or is interrupted, before printing the summary
 
-Review marks a selected configuration row that owns a removed file `Configure` instead of `Reuse`; a removed file whose row is not selected stays removed.
+Review shows `Configure` instead of `Reuse` in the details of a selected choice that owns a removed file. A removed file whose choice is not selected stays removed.
 
 It never rebuilds `~/.config/zsh/local/` personal files, `~/.p10k.zsh`, secrets, or unrelated configuration, and it never uninstalls packages.
 
 ### Zsh startup and shell aliases
 
-Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, press `d` on **Zsh configuration** to see the planned backup path. After confirmation, Suitup makes a verified sibling backup of a regular personal `~/.zshrc`, then replaces it with the [managed entry point](setup/dotfiles/zsh/zshrc.template). The completion summary gives the backup path; copy that file back to `~/.zshrc` to restore it. Personal `~/.zprofile` and `~/.zshenv` files stay in place.
+Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, focus **Zsh configuration** to see the planned backup path in its details. After confirmation, Suitup makes a verified sibling backup of a regular personal `~/.zshrc`, then replaces it with the [managed entry point](setup/dotfiles/zsh/zshrc.template). The completion summary gives the backup path; copy that file back to `~/.zshrc` to restore it. Personal `~/.zprofile` and `~/.zshenv` files stay in place.
 
 The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings in `local/machine.zsh` and your aliases in `local/aliases.zsh` under that directory. Suitup leaves an unsafe startup file (e.g. symlink, hard link, unreadable file, or custom exported `$ZDOTDIR`) unchanged and shows manual instructions. Open a new Zsh tab to pick up retained changes.
 
@@ -261,7 +262,7 @@ If the theme is already on disk but its Suitup-managed loader needs updating, Re
 
 ### Accounts & access
 
-After a real install finishes, Suitup checks each built-in follow-up against its own requirements. An unrelated task failure does not hide a follow-up for a tool that was installed or reused. The `Accounts & access` page only opens if there is something to show; a dry-run or interrupted install does not open it. Skipping, cancelling, or failing an account action never changes the install summary or exit code. Extension account scripts still require an overall successful install.
+After a real install finishes, Suitup checks each built-in follow-up against its own requirements. An unrelated task failure does not hide a follow-up for a tool that was installed or reused. The `Accounts & access` page is separate from any macOS administrator prompt used during installation. It opens only if there is something to show; a dry-run or interrupted install does not open it. Suitup does not sign in or grant app permissions automatically. Skipping, cancelling, or failing an account action never changes the install summary or exit code. Extension account scripts still require an overall successful install.
 
 | Item | Appears when | What Suitup does |
 |------|--------------|------------------|
@@ -334,9 +335,11 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 
 GUI apps install under `~/Applications`. Suitup reuses structurally valid bundles in the user or shared `/Applications` folder without upgrading them. If only a damaged user bundle exists, Review can offer a reinstall. Suitup validates the replacement and checks bundle identity before moving the old copy. The shared folder stays read-only. See the [app guide](docs/apps.md).
 
-To select Itsycal, Postman, Space Mono, `eza`, `htop`, `tree`, or `jq`, first check **Foundations → Homebrew**. All are unchecked on a first run. Setup installs or reuses Homebrew first, then installs missing choices. The apps go into `~/Applications`, Space Mono goes into `~/Library/Fonts`, and formula commands go into Homebrew's `bin` directory. See [Homebrew choices](docs/apps.md#homebrew-choices).
+Selecting Itsycal, Postman, Space Mono, `eza`, `htop`, `tree`, or `jq` also checks **Foundations → Homebrew** if needed. All are unchecked on a first run. After you confirm Review, Setup installs or reuses Homebrew first, then installs missing choices. The apps go into `~/Applications`, Space Mono goes into `~/Library/Fonts`, and formula commands go into Homebrew's `bin` directory. See [Homebrew choices](docs/apps.md#homebrew-choices).
 
-For Commitizen, Setup reuses a compatible installation on `PATH` when `cz` and `git-cz` point to the same Commitizen command and its `cz-conventional-changelog` adapter is available. The separate **git-cz** choice supplies `~/.czrc` only when absent.
+Checking `fzf` also checks `fd`, `bat`, `eza`, and the Homebrew prerequisite of `eza` if they aren't already checked. In the Suitup Zsh configuration, `Ctrl-T` lists paths with `fd`, previews files with `bat`, and previews directories with `eza`. If a saved `fzf` selection lacks any prerequisite, **Previous selections** opens the picker with the old checks intact. You can check the missing items, uncheck `fzf`, or check it again to add all its prerequisites at once.
+
+Setup reuses a compatible Commitizen installation found on `PATH` or in Suitup's managed npm prefix (`~/.local`). For either command not found on `PATH`, Setup checks `~/.local/bin` directly. To qualify, `cz` and `git-cz` must point to the same Commitizen executable and its `cz-conventional-changelog` adapter must be available. The separate **git-cz** choice supplies `~/.czrc` only when absent.
 
 The managed [Ghostty configuration](docs/apps.md#ghostty) sets 4-point window padding, maps `Cmd+Shift+K` to send `Ctrl+L`, and requires an explicit copy action after selecting text. The optional Suitup theme writes only the palette. To enable it through setup, select both **Ghostty configuration** and **Ghostty theme**.
 
@@ -357,7 +360,7 @@ Implementation details and architecture notes live in `AGENTS.md`.
 
 - macOS on Apple Silicon: primary tested platform
 - macOS on Intel: supported by the same code path, not claimed as tested
-- Linux: local CLI usage is possible with Node.js 22+ and zsh already installed; the curl bootstrap does not install zsh or a package manager, and Linux is not claimed as tested
+- Linux: local CLI usage is possible with Node.js 22+ and zsh already installed. Setup shows only choices available for the current platform; this does not mean every installer is supported or tested on Linux. The curl bootstrap does not install zsh or a package manager.
 
 The curl bootstrap supports `darwin-arm64`, `darwin-x64`, `linux-x64`, and `linux-arm64`. Other architectures are rejected before download.
 

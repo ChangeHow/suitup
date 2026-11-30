@@ -1,4 +1,6 @@
 import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { renderToString } from "ink";
 import { createElement } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -8,8 +10,11 @@ import { createPlan } from "../src/setup/plan.js";
 import { createSpotlightShortcutAdapter } from "../src/setup/spotlight-shortcut.js";
 import { theme } from "../src/setup/shared/theme.js";
 import { selectionTree } from "../src/setup/stages/options/selection.js";
-import { SelectionView } from "../src/setup/stages/options/selection-view.js";
-import { ReviewView } from "../src/setup/stages/review/review-view.js";
+import { SelectionApp } from "../src/setup/stages/options/selection-view.js";
+import { ReviewApp } from "../src/setup/stages/review/review-view.js";
+
+const inkRequire = createRequire(createRequire(import.meta.url).resolve("ink"));
+const { default: chalk } = await import(pathToFileURL(inkRequire.resolve("chalk")).href);
 
 const context = { home: "/fake/home", platform: "darwin", arch: "arm64" };
 const catalog = loadCatalog(context);
@@ -108,13 +113,6 @@ function harness(prefs = fakePreferences(), raycast = {}) {
   };
 }
 
-function textColor(node, text) {
-  if (!node || typeof node !== "object") return undefined;
-  const children = node.props.children;
-  if (children === text) return node.props.color;
-  return [children].flat().map((child) => textColor(child, text)).find(Boolean);
-}
-
 describe("Spotlight shortcut with Alfred or Raycast", () => {
   test("one reviewed row follows only the selected launchers; review never writes", async () => {
     const { plan, prefs } = harness();
@@ -190,7 +188,7 @@ describe("Spotlight shortcut with Alfred or Raycast", () => {
     const { engine, plan } = harness(prefs);
     const preview = await plan(["alfred-app"]);
     expect(preview.rows.at(-1)).toMatchObject({ decision: { action: "skip", reason } });
-    expect(renderToString(createElement(ReviewView, { plan: preview }))).not.toContain("after launcher setup");
+    expect(renderToString(createElement(ReviewApp, { plan: preview, columns: 80, rows: 24 }))).not.toContain("after launcher setup");
     await engine.run(preview);
     expect(prefs.write).not.toHaveBeenCalled();
   });
@@ -198,7 +196,7 @@ describe("Spotlight shortcut with Alfred or Raycast", () => {
   test("a failed synchronization is reported without claiming the shortcut was saved", async () => {
     const { engine, plan } = harness(fakePreferences(structuredClone(original), { saveFails: true }));
     const result = await engine.run(await plan(["alfred-app"]));
-    expect(result.rows.at(-1)).toMatchObject({ id, status: "failed" });
+    expect(result.rows.at(-1)).toMatchObject({ id, status: "skipped", reason: "Manual setup required" });
     expect(result.rows.at(-1).error).toContain("Could not save the Spotlight Search shortcut");
   });
 
@@ -210,23 +208,31 @@ describe("Spotlight shortcut with Alfred or Raycast", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test("warn in yellow in the picker and review, without another checkbox or extra screen rows", async () => {
+  test("warn in the picker and review, without another checkbox or extra screen rows", async () => {
     const tree = selectionTree(catalog);
     const selectedIds = ["alfred-app", "raycast"];
-    const focusIndex = tree.entries.findIndex(({ entry }) => entry.id === "alfred-app");
-    const picker = { catalog, tree, focusIndex, rows: 24, columns: 80, selectedIds };
+    const picker = { catalog, rows: 24, columns: 80, initialSelectedIds: selectedIds };
     const pickWarning = "Alfred + Raycast: plan to disable the Spotlight Search shortcut.";
     expect(tree.entries.some(({ entry }) => entry.id === id)).toBe(false);
-    expect(textColor(SelectionView(picker), pickWarning)).toBe(theme.yellow);
-    expect(textColor(SelectionView({ ...picker, selectedIds: [] }), pickWarning)).toBeUndefined();
+    const renderPage = (View, props) => renderToString(createElement(View, props), { columns: 80 });
+    const level = chalk.level;
+    try {
+      chalk.level = 3;
+      expect(renderPage(SelectionApp, picker)).toContain(chalk.hex(theme.yellow)(pickWarning));
+      const reviewPlan = await harness().plan(selectedIds);
+      expect(renderPage(ReviewApp, { plan: reviewPlan, rows: 24, columns: 80, dryRun: true }))
+        .toContain(chalk.hex(theme.yellow)("Preview: disable the Spotlight Search shortcut after launcher setup."));
+    } finally {
+      chalk.level = level;
+    }
+    expect(renderPage(SelectionApp, picker)).toContain(pickWarning);
+    expect(renderPage(SelectionApp, { ...picker, initialSelectedIds: [] })).not.toContain(pickWarning);
 
     const { plan } = harness();
     const review = { plan: await plan(selectedIds), rows: 24, columns: 80, dryRun: true };
-    expect(textColor(
-      ReviewView(review), "Preview: disable the Spotlight Search shortcut after launcher setup."
-    )).toBe(theme.yellow);
-    for (const [View, props] of [[SelectionView, picker], [ReviewView, review]]) {
-      const lines = renderToString(createElement(View, props), { columns: 80 }).split("\n");
+    expect(renderPage(ReviewApp, review)).toContain("Preview: disable the Spotlight Search shortcut after launcher setup.");
+    for (const [View, props] of [[SelectionApp, picker], [ReviewApp, review]]) {
+      const lines = renderPage(View, props).split("\n");
       expect(lines.length).toBeLessThanOrEqual(24);
       expect(lines.every((line) => line.length <= 80)).toBe(true);
     }

@@ -176,7 +176,7 @@ describe("install screen", () => {
       const task = lines.find((line) => line.includes("\u203a Short task"));
       const border = lines.find((line) => line.includes("\u250c"));
       const tabs = lines.find(
-        (line) => line.includes("Log: A much longer task name") && line.includes("Short task")
+        (line) => line.includes("Selected") && line.includes("Running")
       );
       const hint = lines.find((line) => line.includes("tab / shift+tab log"));
       const log = lines.find((line) => line.includes("line-39"));
@@ -189,7 +189,7 @@ describe("install screen", () => {
 
       // One outer edge for the task block/panel, one inset inside the panel.
       expect(border.indexOf("\u250c")).toBe(2);
-      expect(tabs.indexOf("Log: A much longer task name")).toBe(4);
+      expect(tabs.indexOf("Selected")).toBe(4);
       expect(hint.indexOf("↑/↓ tasks")).toBe(2);
       expect(log.indexOf("line-39")).toBe(4);
 
@@ -208,7 +208,25 @@ describe("install screen", () => {
     }
   });
 
-  test("does not offer tab cycling when only the selected task is active", () => {
+  test("Running shows concurrent output and remains available when nothing is running", () => {
+    let state = createInstallState(plan([row("a"), row("b"), row("c")]));
+    state = applyInstallEvent(state, { type: "status", taskId: "a", status: "running" });
+    state = applyInstallEvent(state, { type: "status", taskId: "b", status: "running" });
+    state = applyInstallEvent(state, { type: "log", taskId: "a", stream: "stdout", text: "first output" });
+    state = applyInstallEvent(state, { type: "log", taskId: "b", stream: "stderr", text: "second output" });
+    const screen = (tasks) => renderToString(createElement(InstallView, {
+      tasks, focusIndex: 2, logTab: "running", columns: 80, rows: 24,
+    }), { columns: 80 });
+    const running = screen(state.tasks);
+    expect(running).toContain("Selected Running");
+    expect(running).toContain("A: first output");
+    expect(running).toContain("B: second output");
+    state = applyInstallEvent(state, { type: "status", taskId: "a", status: "succeeded" });
+    state = applyInstallEvent(state, { type: "status", taskId: "b", status: "succeeded" });
+    expect(screen(state.tasks)).toContain("No tasks running.");
+  });
+
+  test("keeps both log tabs available when only the selected task is active", () => {
     const tasks = [
       { id: "a", title: "Only task", depth: 0, status: "running", percent: null, logs: [] },
       { id: "b", title: "Finished task", depth: 0, status: "succeeded", percent: null, logs: [] },
@@ -224,9 +242,9 @@ describe("install screen", () => {
     );
 
     expect(output).toContain("Running: Only task");
-    expect(output).toContain("Log: Only task");
+    expect(output).toContain("Selected Running · Only task");
     expect(output).toContain("ctrl+c cancel");
-    expect(output).not.toContain("tab / shift+tab log");
+    expect(output).toContain("tab / shift+tab log");
   });
 });
 
@@ -259,7 +277,7 @@ describe("showInstall", () => {
       emit({ type: "log", taskId: `task-${task}`, stream, text });
 
     try {
-      await expectFrame("Log: TASK-0");
+      await expectFrame("Selected Running · TASK-0");
       expect(frame()).not.toContain("TASK-11");
       status(0, "succeeded");
       log(1, "OpenChamber installer failed", "stderr");
@@ -269,8 +287,8 @@ describe("showInstall", () => {
       await expectFrame("active task log");
       expect(frame()).toContain("42%");
 
-      await press("\u001b[B", "Log: TASK-10");
-      await press("\u001b[B", "Log: TASK-11");
+      await press("\u001b[B", "Selected Running · TASK-10");
+      await press("\u001b[B", "Selected Running · TASK-11");
       expect(frame()).toMatch(/^  · TASK-11\s+waiting$/m);
       expect(frame().split("\n").filter((line) => /^  [·›✓✗–] /.test(line))).toHaveLength(9);
       expect(frame()).toContain("2/12 processed · 1 running · 9 waiting");
@@ -284,29 +302,31 @@ describe("showInstall", () => {
       status(2, "running");
       log(2, "different task started");
       await vi.waitFor(() => expect(frame()).toMatch(/TASK-9\s+done/));
-      expect(frame()).toContain("Log: TASK-11");
+      expect(frame()).toContain("Selected Running · TASK-11");
       expect(frame()).toContain("3/12 processed · 1 running · 8 waiting");
       expect(frame()).toContain("Running: TASK-2");
       expect(frame()).not.toMatch(/^  › TASK-2\s+installing$/m);
-      await press("\u001b[5~", "Log: TASK-2");
-      await press("\u001b[6~", "Log: TASK-11");
-      await press("\u001b[5~", "Log: TASK-2");
-      await press("\u001b[A", "Log: OpenChamber");
+      await press("\u001b[5~", "Selected Running · TASK-2");
+      await press("\u001b[6~", "Selected Running · TASK-11");
+      await press("\u001b[5~", "Selected Running · TASK-2");
+      await press("\u001b[A", "Selected Running · OpenChamber");
       await expectFrame("OpenChamber installer failed");
       expect(frame()).toMatch(/^  ✗ OpenChamber\s+failed$/m);
       status(10, "running", 70);
       log(1, "failure details arrived");
       await expectFrame("failure details arrived");
-      expect(frame()).toContain("Log: OpenChamber");
+      expect(frame()).toContain("Selected Running · OpenChamber");
       expect(frame()).toContain("3/12 processed · 2 running · 7 waiting");
       expect(frame()).toContain("Running: TASK-2, TASK-10");
       expect(frame()).not.toMatch(/^  › TASK-10/m);
       expect(frame()).not.toContain("different task started");
 
-      await press("\u001b[A", "Log: TASK-0");
+      await press("\u001b[A", "Selected Running · TASK-0");
       await press("\t", "different task started");
-      await press("\u001b[Z", "Log: TASK-10");
-      expect(frame()).toContain("70%");
+      expect(frame()).toContain("TASK-2: different task started");
+      expect(frame()).toContain("Running: TASK-2, TASK-10");
+      await press("\u001b[Z", "Selected Running · TASK-0");
+      expect(frame()).not.toContain("different task started");
       expect(frame()).toContain("tab / shift+tab log");
     } finally {
       stdin.write("\u0003");

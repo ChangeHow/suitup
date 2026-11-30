@@ -70,9 +70,10 @@ function isRebuilt(entry, removed, home) {
  *
  * The only external reads are the injected `inspect(entry, context)` and
  * `review(entry, context)` functions. `review` is read-only for rebuilt rows
- * and receives the targets that will be absent. The plan
- * bundles hidden requirements, and blocks if a visible prerequisite wasn't
- * selected.
+ * and receives the targets that will be absent. A detail section's `targets`
+ * identifies paths already described in its `lines`, using the same target
+ * spelling as the inspection. The plan bundles hidden requirements and
+ * blocks if a visible prerequisite wasn't selected.
  *
  * @param {object} catalog result of loadCatalog()
  * @param {string[]} selectedIds exact explicit user selections (including empty)
@@ -339,6 +340,7 @@ export async function createPlan(
       title: entry.label,
       description: entry.description,
       group: entry.group,
+      order: entry.order,
       displayParentId: visibleParents.get(id) ?? null,
       requiredDependencies: [...new Set(entry.dependsOn)],
       dependencies: [...new Set([
@@ -366,6 +368,9 @@ export async function createPlan(
             .map((section) => ({
               title: section.title,
               lines: section.lines.filter((line) => typeof line === "string"),
+              ...(Array.isArray(section.targets) && {
+                targets: section.targets.filter((target) => typeof target === "string"),
+              }),
             }))
         : [],
       ...(inspection.zshStartup && { zshStartup: inspection.zshStartup }),

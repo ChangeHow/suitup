@@ -8,7 +8,7 @@
 
 ## 选项与默认状态
 
-当前目录分组（按列表顺序）：
+当前目录分组（按列表顺序）。Setup 会隐藏当前平台不可用的选项，以及依赖它们的选项。
 
 | 分组 | 首次运行预选 | 可选（不勾选） | 仅手动安装 |
 |------|-------------|---------------|-----------|
@@ -26,19 +26,24 @@
 
 如果没有可用副本，Review 会列出用户目标路径中损坏应用包的重装计划。Suitup 在同一磁盘的暂存目录里验证直接下载的应用，并在用户目标目录验证 Homebrew Cask 装出的应用。只有可识别的应用包或空的 `.app` 目录可以替换。如果备份旧包之后安装失败，Suitup 会恢复旧包，或报告旧包的保留路径。无关文件、损坏的软链接等无法确认的项目会保留原样。检查不会验证签名或启动应用。
 
-Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
+Ghostty、Apps、Fonts 和 System 选项、VS Code 命令，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI 等开发工具，不会在 macOS 以外的平台显示。选项在 Linux 的列表中显示，不代表对应安装器已支持 Linux 或已在 Linux 测试。
+
+Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；如果系统更旧，Review 详情会说明跳过的原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
 
 Powerlevel10k 和两个 Zsh 插件都需要 Zinit。Zinit 和 aliases 需要 Zsh 配置。pnpm、OpenCode TUI、Codex CLI 和 Commitizen 需要 fnm + Node.js；git-cz 会设置 Commitizen，并需要 Commitizen 及其 Node.js 运行环境。VS Code 命令需要 VS Code，AltTab 会一并安装或复用 AltTab 应用。
 
 全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
-- **Commitizen：** 如果 `PATH` 上已有兼容安装，Review 会显示 **Reuse**。Setup 检查 npm 包声明的入口，确认 `cz` 和 `git-cz` 都指向 Commitizen 的可执行文件，且能找到 `cz-conventional-changelog` 适配器；检查时不运行这两个命令。只有独立版 `git-cz` 不满足条件。**git-cz** 配置选项会保留已有的 `~/.czrc`。
+- **fzf：** 勾选后，会自动勾上还没选的 `fd`、`bat`、`eza`，以及 `eza` 需要的 Homebrew。在 Suitup 的 Zsh 配置中，按 `Ctrl-T` 可用 `fd` 查找路径；预览区用 `bat` 显示文件内容，用 `eza` 显示目录树。你也可以单独选择这些工具，不勾选 `fzf`。
+- **Commitizen：** 如果 `PATH` 或 Suitup 受管 npm 前缀（`~/.local`）中已有兼容安装，Review 会显示 **Reuse**。Setup 会逐个在 `PATH` 上查找命令；找不到就直接检查 `~/.local/bin`，即使当前 `PATH` 没有这个目录。Setup 检查 npm 包声明的入口，确认 `cz` 和 `git-cz` 都指向 Commitizen 的可执行文件，且能找到 `cz-conventional-changelog` 适配器；检查时不运行这两个命令。只有独立版 `git-cz` 不满足条件。**git-cz** 配置选项会保留已有的 `~/.czrc`。
 
-对于标为仅手动安装的选项，Review 会在手动操作指引中计数，它们不会阻止计划中的其余部分。
+对于标为仅手动安装的选项，Review 会在详情中说明需要手动安装。这些选项不会阻止计划中的其余部分。
 
 ## Homebrew 选项
 
-在 macOS 上，先选 **Foundations → Homebrew**，才能勾选 Itsycal、Postman、Space Mono 或四个 formula：[`eza`](https://formulae.brew.sh/formula/eza)、[`htop`](https://formulae.brew.sh/formula/htop)、[`tree`](https://formulae.brew.sh/formula/tree) 和 [`jq`](https://formulae.brew.sh/formula/jq)。Homebrew 失败时，依赖它的安装会跳过。已在 `PATH` 或 Homebrew `bin` 中可用的命令会被复用，包括 macOS 15 及更新版本自带的 `/usr/bin/jq`。新装的 formula 命令留在 Homebrew 的 `bin` 中（通常是 Apple Silicon 的 `/opt/homebrew/bin`，或 Intel 的 `/usr/local/bin`）；Setup 不为它们额外添加链接或 PATH 条目。
+在 macOS 上，勾选 Itsycal、Postman、Space Mono 或四个 formula（[`eza`](https://formulae.brew.sh/formula/eza)、[`htop`](https://formulae.brew.sh/formula/htop)、[`tree`](https://formulae.brew.sh/formula/tree) 和 [`jq`](https://formulae.brew.sh/formula/jq)）时，如果还没选 **Foundations → Homebrew**，列表会自动勾上。Review 会显示 Homebrew 将被安装还是复用，确认后才会执行计划。Homebrew 失败时，依赖它的安装会跳过。已在 `PATH` 或 Homebrew `bin` 中可用的命令会被复用，包括 macOS 15 及更新版本自带的 `/usr/bin/jq`。新装的 formula 命令留在 Homebrew 的 `bin` 中（通常是 Apple Silicon 的 `/opt/homebrew/bin`，或 Intel 的 `/usr/local/bin`）；Setup 不为它们额外添加链接或 PATH 条目。
+
+在 macOS 上新装 Homebrew 时，确认 Review 后可能需要通过系统提示进行管理员授权。Homebrew 安装器本身以非交互方式运行，输出留在安装日志中。如果安装器无法使用该授权，请在普通终端按 [Homebrew 官方说明](https://brew.sh/)安装，再重跑 Setup。
 
 没有可用副本时，[Postman Cask](https://formulae.brew.sh/cask/postman) 会安装到 `~/Applications/Postman.app`。[Space Mono Cask](https://formulae.brew.sh/cask/font-space-mono) 把四个字重安装到 `~/Library/Fonts`。已有完整的一套会复用；如果用户字体目录已有同名文件，但整套还不齐，就跳过安装并保留原文件。安装成功或复用后，Setup 会打印 `font-family = "Space Mono"`；要在 Ghostty 中启用，需手动添加。
 
@@ -66,7 +71,7 @@ GitHub CLI（`gh`）是可选的、默认不勾选的 Developer tools 选项。S
 
 AltTab 是可选的、默认不勾选的 Apps 选项：免费的 Windows 风格 `Option-Tab` 窗口切换器，支持 Apple Silicon 和 Intel 上的 macOS 12 或更高版本。Suitup 从官方项目的 GitHub release ZIP 安装 AltTab 11.10.2；参见 [AltTab 官方网站](https://alt-tab-macos.netlify.app/)。
 
-- 选择 AltTab 会同时规划 `~/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。Review 中应用显示在 Install，偏好设置目标显示在 Configuration。
+- 选择 AltTab 会同时规划 `~/Applications/AltTab.app` 和 Suitup 提供的偏好设置 `~/Library/Preferences/com.lwouis.alt-tab-macos.plist`。AltTab 的 Review 详情会说明如何处理随附应用和偏好文件。
 - 偏好文件不存在时，Suitup 写入内置 plist；如果文件已存在，则逐字节保留，报告为 reuse，不合并也不覆盖用户键值。
 - AltTab 与其他 GUI 应用使用相同的应用包检查和重装流程。重装应用会保留已有 AltTab 偏好设置。
 - Suitup 不启动应用，也不授予 macOS 权限。

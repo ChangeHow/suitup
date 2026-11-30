@@ -4,26 +4,10 @@
 set -eu
 delay="${SUITUP_BREW_DELAY:-6}"
 prefix="${HOMEBREW_PREFIX:-$HOME/.suitup-double/homebrew}"
-if [[ "${SUITUP_BREW_REQUIRE_FOREGROUND:-0}" = 1 ]]; then
-  [[ -t 0 && -t 1 && -t 2 && -z "${NONINTERACTIVE-}${CI-}" ]] || exit 23
-  printf '%s\n' "brew-fixture: simulated authorization; press Return"
-  if [[ "${SUITUP_BREW_TERMINAL_STRESS:-0}" = 1 ]]; then
-    # Match Homebrew's one-key prompt; exercise a busy, resized terminal
-    # before Suitup takes it back. This terminal is the harness's own PTY.
-    saved_terminal="$(/bin/stty -g)"
-    /bin/stty raw -echo
-    IFS='' read -r -n 1 -d '' approval
-    /bin/stty "$saved_terminal"
-    [[ "$approval" == $'\r' || "$approval" == $'\n' ]] || exit 24
-    for line in {1..1800}; do
-      printf 'brew-fixture: installation output %04d\n' "$line"
-    done
-    /bin/stty rows 29 cols 94
-  else
-    IFS= read -r approval
-    [[ -z "$approval" ]] || exit 24
-  fi
-fi
+# The official installer must not inherit the PTY or an interactive mode.
+[[ ! -t 0 && ! -t 1 && ! -t 2 ]] || exit 23
+[[ "${NONINTERACTIVE-}" = 1 && -z "${INTERACTIVE-}" ]] || exit 24
+[[ "${SUDO_ASKPASS-}" = /usr/bin/false ]] || exit 25
 echo "brew-fixture: installer started (stage 1/3)"
 sleep "$delay"
 echo "brew-fixture: downloading stage (stage 2/3)"

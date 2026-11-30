@@ -223,6 +223,75 @@ describe("install.sh bootstrap", () => {
     );
   });
 
+  test.skipIf(!HAS_EXPECT)("piped bootstrap reviews an empty selection and Escape preserves the saved state", () => {
+    const f = buildFixture();
+    const state = join(f.env.XDG_STATE_HOME, "suitup", "state.json");
+    const originalState = '{ "version": 1, "selectedIds": [] }\n';
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, originalState);
+    const root = dirname(INSTALL);
+    const build = join(f.base, "build", "suitup-main");
+    execFileSync("cp", ["-R", join(root, "src"), join(root, "setup"), build]);
+    execFileSync("cp", [join(root, "package.json"), join(root, "package-lock.json"), build]);
+    execFileSync("tar", ["-czf", join(f.fixtures, "suitup.tar.gz"), "-C", join(f.base, "build"), "suitup-main"]);
+    rmSync(join(f.bin, "node"));
+    symlinkSync(process.execPath, join(f.bin, "node"));
+    write(join(f.bin, "npm"), sh(`if [ "$1" = "-v" ]; then echo "10.0.0"; exit 0; fi
+if [ "$1" = "config" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    cache) echo "$npm_config_cache" ;;
+    userconfig) echo "$npm_config_userconfig" ;;
+    globalconfig) echo "$npm_config_globalconfig" ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "ci" ]; then ln -s "${join(root, "node_modules")}" node_modules; exit 0; fi
+exit 1`), 0o755);
+    const drive = join(f.base, "real-cli.exp");
+    writeFileSync(drive, `set timeout 30
+spawn /bin/sh -c {cat "${INSTALL}" | bash -s -- setup}
+expect {
+  -re {ctrl-c cancel} {}
+
+  timeout { exit 2 }
+  eof { exit 3 }
+}
+set timeout 1
+set ready 0
+for {set attempt 0} {$attempt < 5 && !$ready} {incr attempt} {
+  send "\\033\\[B"
+  expect {
+    -re {\\[48;5;60m□ Zsh configuration} { set ready 1 }
+    timeout {}
+    eof { exit 7 }
+  }
+}
+if {!$ready} { exit 8 }
+send "\\r"
+set timeout 30
+expect {
+  -re {No components selected\\.} { send "\\033" }
+  timeout { exit 4 }
+  eof { exit 5 }
+}
+expect {
+  eof { set result [wait]; exit [lindex $result 3] }
+  timeout { exit 6 }
+}
+`);
+    const result = spawnSync("expect", ["-f", drive], {
+      env: { ...f.env, TERM: "xterm-256color", NPM_CONFIG_USERCONFIG: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      encoding: "utf8", timeout: 45_000,
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain("Select the components");
+    expect(result.stdout).toContain("\u001b[?1049h");
+    expect(result.stdout).toContain("\u001b[?1049l");
+    expect(result.stdout).toContain("No components selected.");
+    expect(readFileSync(state, "utf8")).toBe(originalState);
+    expect(existsSync(join(f.home, ".zshrc"))).toBe(false);
+  }, 50_000);
+
   test("help and unknown commands do not download or write", () => {
     const f = buildFixture();
     const help = runPlain(f, ["help"]);
