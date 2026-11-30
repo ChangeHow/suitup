@@ -1,0 +1,42 @@
+{
+  "comment": "Offline fetch rules for acceptance runs. Prefix matches unless exact=true. Delayed 503s keep a task 'running' long enough to exercise the concurrent install view and interruption deterministically. Nothing here reaches the internet.",
+  "rules": [
+    {
+      "match": "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
+      "file": "brew-install.sh"
+    },
+    {
+      "match": "https://fnm.vercel.app/install",
+      "file": "fnm-install.sh",
+      "delay_ms": 15000,
+      "comment": "fnm installer script: hold the task open 15s, then serve the offline double"
+    },
+    {
+      "comment": "bun release zips: hold the task open, then fail deterministically offline",
+      "match": "https://github.com/oven-sh/bun/releases/download/",
+      "delay_ms": 15000,
+      "status": 503,
+      "body": "offline-stub: bun download blocked in acceptance harness"
+    },
+    {
+      "comment": "VS Code stable zips: hold the task open, then fail deterministically offline",
+      "match": "https://update.code.visualstudio.com/",
+      "delay_ms": 12000,
+      "status": 503,
+      "body": "offline-stub: vscode download blocked in acceptance harness"
+    },
+    {
+      "comment": "OpenChamber release lookup: hold the task open, then fail deterministically offline",
+      "match": "https://api.github.com/",
+      "delay_ms": 12000,
+      "status": 503,
+      "body": "offline-stub: github api blocked in acceptance harness"
+    },
+    {
+      "comment": "Everything else must fail fast and loudly while offline",
+      "match": "https://",
+      "status": 503,
+      "body": "offline-stub: network disabled in acceptance harness"
+    }
+  ]
+}

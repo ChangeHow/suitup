@@ -1,0 +1,757 @@
+# Suitup catalog
+#
+# Declarative choices only. Installer keys are opaque identifiers that sibling
+# modules map to real actions; this file never contains an executable command.
+#
+# Resource `from` paths are relative to the setup/ directory. `to` paths are
+# the installed home paths and are kept in sync with the shipped dotfiles.
+#
+# `installer: manual` entries are visible in the picker and receive manual
+# setup guidance instead of running an installer.
+version: 1
+
+groups:
+  - id: foundations
+    label: Foundations
+    description: Optional package and shell foundations.
+  - id: shell
+    label: Shell
+    description: Zsh startup files, prompt, and plugin manager.
+  - id: ghostty
+    label: Ghostty
+    description: The terminal app and its optional configuration and theme.
+    selectable: false
+  - id: apps
+    label: Apps
+    description: Desktop applications.
+  - id: fonts
+    label: Fonts
+    description: Optional fonts and terminal font presets.
+  - id: developer-tools
+    label: Developer tools
+    description: Runtimes and command-line tools.
+  - id: agents
+    label: Agents
+    description: Terminal coding agents.
+  - id: integrations
+    label: Integrations
+    description: Editor command integration.
+  - id: system
+    label: System
+    description: macOS preferences for your user account.
+
+entries:
+  - id: homebrew
+    label: Homebrew
+    description: Optional package manager required by selected formulae and casks.
+    group: foundations
+    source: homebrew
+    installer: homebrew
+    kind: software
+    defaultOnFresh: false
+
+  - id: zsh-config
+    label: Zsh configuration
+    description: Layered ~/.config/zsh entrypoints and tool loaders.
+    group: shell
+    source: dotfile
+    installer: zsh-config
+    kind: config
+    defaultOnFresh: true
+    targets: [~/.zshrc, ~/.config/zsh/shared/startup.zsh]
+    resources:
+      - from: dotfiles/zsh/zshrc.template
+        to: ~/.zshrc
+      - from: dotfiles/zsh/zprofile.template
+        to: ~/.zprofile
+      - from: dotfiles/zsh/zshenv.template
+        to: ~/.zshenv
+      - from: dotfiles/zsh/core/perf.zsh
+        to: ~/.config/zsh/core/perf.zsh
+      - from: dotfiles/zsh/core/env.zsh
+        to: ~/.config/zsh/core/env.zsh
+      - from: dotfiles/zsh/core/paths.zsh
+        to: ~/.config/zsh/core/paths.zsh
+      - from: dotfiles/zsh/core/options.zsh
+        to: ~/.config/zsh/core/options.zsh
+      - from: dotfiles/zsh/shared/tools.zsh
+        to: ~/.config/zsh/shared/tools.zsh
+      - from: dotfiles/zsh/shared/tools/_loader.zsh
+        to: ~/.config/zsh/shared/tools/_loader.zsh
+      - from: dotfiles/zsh/shared/tools/fzf.zsh
+        to: ~/.config/zsh/shared/tools/fzf.zsh
+      - from: dotfiles/zsh/shared/tools/runtime.zsh
+        to: ~/.config/zsh/shared/tools/runtime.zsh
+      - from: dotfiles/zsh/shared/tools/atuin.zsh
+        to: ~/.config/zsh/shared/tools/atuin.zsh
+      - from: dotfiles/zsh/shared/tools/bun.zsh
+        to: ~/.config/zsh/shared/tools/bun.zsh
+      - from: dotfiles/zsh/shared/plugin-manager.zsh
+        to: ~/.config/zsh/shared/plugin-manager.zsh
+      - from: dotfiles/zsh/shared/completion.zsh
+        to: ~/.config/zsh/shared/completion.zsh
+      - from: dotfiles/zsh/shared/highlighting.zsh
+        to: ~/.config/zsh/shared/highlighting.zsh
+      - from: dotfiles/zsh/shared/prompt.zsh
+        to: ~/.config/zsh/shared/prompt.zsh
+      - from: dotfiles/zsh/local/machine.zsh
+        to: ~/.config/zsh/local/machine.zsh
+      - from: dotfiles/zsh/local/aliases.zsh
+        to: ~/.config/zsh/local/aliases.zsh
+
+  - id: aliases
+    label: Shell aliases
+    description: Shared git, search, and file aliases.
+    group: shell
+    source: dotfile
+    installer: aliases
+    kind: config
+    dependsOn: [zsh-config]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/shared/aliases.zsh
+        to: ~/.config/zsh/shared/aliases.zsh
+
+  - id: p10k
+    label: Powerlevel10k
+    description: Powerlevel10k prompt theme installed through Zinit.
+    group: shell
+    source: git
+    installer: p10k
+    kind: software
+    dependsOn: [zinit]
+    defaultOnFresh: true
+    targets:
+      - ~/.config/zsh/shared/prompt.zsh
+      - ~/.config/zsh/shared/plugins.zsh
+
+  - id: zinit
+    label: Zinit
+    description: Plugin manager for the shared Zsh configuration.
+    group: shell
+    source: git
+    installer: zinit
+    kind: software
+    dependsOn: [zsh-config]
+    defaultOnFresh: true
+    targets:
+      - ~/.config/zsh/shared/plugins.zsh
+      - ~/.config/zsh/shared/plugin-manager.zsh
+    resources:
+      - from: dotfiles/zsh/shared/plugins.zsh
+        to: ~/.config/zsh/shared/plugins.zsh
+
+  - id: zsh-autosuggestions
+    label: zsh-autosuggestions
+    description: Suggest commands from your shell history.
+    group: shell
+    source: git
+    installer: zsh-autosuggestions
+    kind: software
+    dependsOn: [zinit]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/shared/plugins-standalone.zsh
+        to: ~/.config/zsh/shared/plugins-standalone.zsh
+
+  - id: zsh-syntax-highlighting
+    label: zsh-syntax-highlighting
+    description: Highlight Zsh commands as you type.
+    group: shell
+    source: git
+    installer: zsh-syntax-highlighting
+    kind: software
+    dependsOn: [zinit]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/shared/syntax-highlighting.zsh
+        to: ~/.config/zsh/shared/syntax-highlighting.zsh
+
+  - id: ghostty-app
+    label: Ghostty App
+    description: Native terminal emulator for macOS.
+    group: ghostty
+    source: official
+    installer: ghostty-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - ~/Applications/Ghostty.app
+
+  - id: ghostty-config
+    label: Ghostty configuration
+    description: Window and keybinding defaults. Applies selected theme and font to a fresh config.
+    group: ghostty
+    source: dotfile
+    installer: ghostty-config
+    kind: config
+    dependsOn: [ghostty-app]
+    defaultOnFresh: false
+    after:
+      - ghostty-theme
+      - font-maple-mono-nf-cn
+      - font-monaspace
+    targets:
+      - ~/.config/ghostty/config
+      - ~/.config/ghostty/conf.d/general.conf
+      - ~/.config/ghostty/conf.d/appearance.conf
+      - ~/.config/ghostty/conf.d/window.conf
+      - ~/.config/ghostty/conf.d/keybindings.conf
+
+  - id: ghostty-theme
+    label: Ghostty theme
+    description: Palette only. Select Ghostty configuration for activation and padding.
+    group: ghostty
+    source: dotfile
+    installer: ghostty-theme
+    kind: config
+    dependsOn: [ghostty-app]
+    defaultOnFresh: false
+    targets:
+      - ~/.config/ghostty/themes/suitup
+
+  - id: openchamber-desktop
+    label: OpenChamber Desktop
+    description: Desktop workspace for coding agents.
+    group: apps
+    source: official
+    installer: openchamber-desktop
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - ~/Applications/OpenChamber.app
+
+  - id: vscode-app
+    label: VS Code
+    description: Microsoft's code editor and extension platform.
+    group: apps
+    source: official
+    installer: vscode-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - ~/Applications/Visual Studio Code.app
+
+  - id: chrome-app
+    label: Google Chrome
+    description: Google's web browser for macOS.
+    group: apps
+    source: official
+    installer: chrome-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: true
+    targets:
+      - ~/Applications/Google Chrome.app
+
+  - id: obsidian-app
+    label: Obsidian
+    description: Local Markdown notes with links between them.
+    group: apps
+    source: official
+    installer: obsidian-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Obsidian.app
+
+  - id: alfred-app
+    label: Alfred
+    description: App launcher and file search. Installs Alfred 6 or reuses an existing Alfred.
+    group: apps
+    source: official
+    installer: alfred-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Alfred 6.app
+
+  - id: raycast
+    label: Raycast
+    description: Launcher for macOS 13+. Raycast 2 on Apple Silicon with Tahoe or later; Raycast 1 otherwise.
+    group: apps
+    source: official
+    installer: raycast-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Raycast.app
+
+  - id: iina-app
+    label: IINA
+    description: Free, open-source media player. Requires macOS 12+ on Apple Silicon or 11+ on Intel.
+    group: apps
+    source: official
+    installer: iina-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/IINA.app
+
+  - id: keka-app
+    label: Keka
+    description: File archiver from the official Keka web download, which is free.
+    group: apps
+    source: official
+    installer: keka-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Keka.app
+
+  - id: alttab
+    label: AltTab
+    description: Windows-style Option-Tab switcher for macOS 12+. Keeps existing preferences.
+    group: apps
+    source: official
+    installer: alttab-preferences
+    kind: config
+    platforms: [darwin]
+    dependsOn: [alttab-app]
+    defaultOnFresh: false
+    resources:
+      - from: dotfiles/alttab/com.lwouis.alt-tab-macos.plist
+        to: ~/Library/Preferences/com.lwouis.alt-tab-macos.plist
+
+  - id: itsycal
+    label: Itsycal
+    description: Menu bar calendar installed through Homebrew Cask.
+    group: apps
+    source: homebrew
+    installer: itsycal-app
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Itsycal.app
+
+  - id: postman
+    label: Postman
+    description: API client installed through Homebrew Cask.
+    group: apps
+    source: homebrew
+    installer: postman-app
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Postman.app
+
+  - id: paper
+    label: Pap.er
+    description: Wallpaper browser from the official paperapp.net DMG. Suitup never launches it or changes the wallpaper.
+    group: apps
+    source: official
+    installer: paper-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/pap.er.app
+
+  - id: snipaste-app
+    label: Snipaste
+    description: Capture screenshots and pin them on screen. Free for personal use.
+    group: apps
+    source: official
+    installer: snipaste-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Snipaste.app
+
+  - id: bitwarden-app
+    label: Bitwarden
+    description: Official desktop password manager. Sign-in stays manual.
+    group: apps
+    source: official
+    installer: bitwarden-app
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Bitwarden.app
+
+  - id: font-maple-mono-nf-cn
+    label: Maple Mono NF CN
+    description: Four terminal faces with Nerd Font icons and CJK. Prints the font-family line.
+    group: fonts
+    source: official
+    installer: font-maple-mono-nf-cn
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    fontFamily: Maple Mono NF CN
+    targets:
+      - ~/Library/Fonts/MapleMono-NF-CN-Regular.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-Bold.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-Italic.ttf
+      - ~/Library/Fonts/MapleMono-NF-CN-BoldItalic.ttf
+
+  - id: font-monaspace
+    label: Monaspace Neon / Argon
+    description: Neon and Argon terminal faces without Nerd Font icons. Prints the font-family line.
+    group: fonts
+    source: official
+    installer: font-monaspace
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    fontFamilies:
+      - Monaspace Neon
+      - Monaspace Argon
+    targets:
+      - ~/Library/Fonts/MonaspaceNeon-Regular.otf
+      - ~/Library/Fonts/MonaspaceNeon-Bold.otf
+      - ~/Library/Fonts/MonaspaceNeon-Italic.otf
+      - ~/Library/Fonts/MonaspaceNeon-BoldItalic.otf
+      - ~/Library/Fonts/MonaspaceArgon-Regular.otf
+      - ~/Library/Fonts/MonaspaceArgon-Bold.otf
+      - ~/Library/Fonts/MonaspaceArgon-Italic.otf
+      - ~/Library/Fonts/MonaspaceArgon-BoldItalic.otf
+
+  - id: font-space-mono
+    label: Space Mono
+    description: Four monospace faces installed through Homebrew Cask.
+    group: fonts
+    source: homebrew
+    installer: font-space-mono
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+    fontFamily: Space Mono
+    targets:
+      - ~/Library/Fonts/SpaceMono-Bold.ttf
+      - ~/Library/Fonts/SpaceMono-BoldItalic.ttf
+      - ~/Library/Fonts/SpaceMono-Italic.ttf
+      - ~/Library/Fonts/SpaceMono-Regular.ttf
+
+  - id: fnm-node
+    label: fnm and Node.js
+    description: Node.js LTS and npm for your tools, managed by fnm.
+    group: developer-tools
+    source: official
+    installer: fnm-node
+    kind: software
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/fnm
+      - ~/.local/share/fnm/aliases/default/bin/node
+
+  - id: bun
+    label: Bun
+    description: JavaScript runtime and package manager.
+    group: developer-tools
+    source: official
+    installer: bun
+    kind: software
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/bun
+      - ~/.bun/bin/bun
+
+  - id: pnpm
+    label: pnpm
+    description: JavaScript package manager, pinned to 11.21.0.
+    group: developer-tools
+    source: npm
+    installer: pnpm
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/pnpm
+
+  - id: bat
+    label: bat
+    description: View files with syntax highlighting and Git change markers.
+    group: developer-tools
+    source: official
+    installer: bat
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/bat
+
+  - id: eza
+    label: eza
+    description: Colorful replacement for ls, installed through Homebrew.
+    group: developer-tools
+    source: homebrew
+    installer: eza
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+
+  - id: fzf
+    label: fzf
+    description: Fuzzy finder. The Zsh Ctrl-T picker uses fd to find paths and bat and eza for previews.
+    group: developer-tools
+    source: official
+    installer: fzf
+    kind: software
+    platforms: [darwin]
+    dependsOn: [fd, bat, eza]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/fzf
+
+  - id: fd
+    label: fd
+    description: Find files and directories by name.
+    group: developer-tools
+    source: official
+    installer: fd
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/fd
+
+  - id: atuin
+    label: atuin
+    description: Search and optionally sync your shell history.
+    group: developer-tools
+    source: official
+    installer: atuin
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/atuin
+
+  - id: zoxide
+    label: zoxide
+    description: Jump to frequently used directories.
+    group: developer-tools
+    source: official
+    installer: zoxide
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/zoxide
+
+  - id: ripgrep
+    label: ripgrep
+    description: Fast recursive text search with rg.
+    group: developer-tools
+    source: official
+    installer: ripgrep
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/rg
+
+  - id: mole
+    label: Mole
+    description: macOS cleanup command. Suitup never runs cleanup.
+    group: developer-tools
+    source: official
+    installer: mole
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/mo
+
+  - id: shuttle
+    label: Shuttle
+    description: Runtime for OpenChamber CUA on macOS 13.5+. Permissions and MCP setup are manual.
+    group: developer-tools
+    source: official
+    installer: shuttle
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/Loomhand/Shuttle.app
+      - ~/.local/bin/shuttle
+
+  - id: gh
+    label: GitHub CLI
+    description: Work with GitHub from the terminal. Sign-in is optional.
+    group: developer-tools
+    source: official
+    installer: github-cli
+    kind: software
+    platforms: [darwin]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/gh
+
+  - id: htop
+    label: htop
+    description: Interactive process monitor installed through Homebrew.
+    group: developer-tools
+    source: homebrew
+    installer: htop
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+
+  - id: tree
+    label: tree
+    description: Display a directory tree.
+    group: developer-tools
+    source: homebrew
+    installer: tree
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+
+  - id: jq
+    label: jq
+    description: Query and transform JSON. Reuses macOS jq when available.
+    group: developer-tools
+    source: homebrew
+    installer: jq
+    kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
+    defaultOnFresh: false
+
+  - id: commitizen
+    label: Commitizen
+    description: Interactive commit messages. Supplies the cz and git-cz commands.
+    group: developer-tools
+    source: npm
+    installer: commitizen
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/cz
+      - ~/.local/bin/git-cz
+
+  - id: git-cz
+    label: git-cz
+    description: Commitizen settings for git-cz. Keeps an existing ~/.czrc.
+    group: developer-tools
+    source: dotfile
+    installer: git-cz-config
+    kind: config
+    dependsOn: [commitizen]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/commitizen/.czrc
+        to: ~/.czrc
+
+  - id: opencode-tui
+    label: OpenCode TUI
+    description: OpenCode's coding agent for the terminal.
+    group: agents
+    source: npm
+    installer: opencode-tui
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/opencode
+
+  - id: codex
+    label: Codex CLI
+    description: OpenAI's coding agent for the terminal.
+    group: agents
+    source: npm
+    installer: codex
+    kind: software
+    dependsOn: [fnm-node]
+    defaultOnFresh: false
+    targets:
+      - ~/.local/bin/codex
+
+  - id: vscode-code
+    label: VS Code command
+    description: Open VS Code from the terminal. Keeps an existing code command.
+    group: integrations
+    source: official
+    installer: vscode-code
+    kind: config
+    dependsOn: [vscode-app]
+    defaultOnFresh: true
+    targets:
+      - ~/.local/bin/code
+
+  - id: dock-config
+    label: Dock configuration
+    description: Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.
+    group: system
+    source: built-in
+    installer: dock-config
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: cursor-size
+    label: Pointer size
+    description: Enlarge the macOS pointer to 2.85×.
+    group: system
+    source: built-in
+    installer: cursor-size
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: trackpad-tap-to-click
+    label: Trackpad tap to click
+    description: Use a light tap to click on built-in and Bluetooth trackpads.
+    group: system
+    source: built-in
+    installer: trackpad-tap-to-click
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: trackpad-three-finger-drag
+    label: Trackpad three-finger drag
+    description: Drag with three fingers. Keeps your existing gesture settings.
+    group: system
+    source: built-in
+    installer: trackpad-three-finger-drag
+    kind: config
+    platforms: [darwin]
+    defaultOnFresh: false
+
+  - id: spotlight-shortcut
+    label: Spotlight shortcut
+    group: system
+    source: built-in
+    installer: spotlight-shortcut
+    kind: config
+    selectable: false
+    platforms: [darwin]
+    targets: [macOS Spotlight Search shortcut]
+    after: [alfred-app, raycast]
+
+  # Hidden bundle dependency for AltTab. The visible AltTab choice selects the
+  # app and preferences together; this entry is never shown as a checkbox.
+  - id: alttab-app
+    label: AltTab
+    description: AltTab application installed automatically with the AltTab choice.
+    group: apps
+    source: official
+    installer: alttab-app
+    kind: software
+    platforms: [darwin]
+    selectable: false
+    defaultOnFresh: false
+    targets:
+      - ~/Applications/AltTab.app

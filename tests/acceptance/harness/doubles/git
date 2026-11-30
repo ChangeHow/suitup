@@ -1,0 +1,15 @@
+#!/bin/sh
+# Offline process double. Logs the invocation and exits 0 unless stated.
+printf '%s\n' "git $*" >> "${SUITUP_DOUBLES_LOG:-/dev/null}"
+case "$1" in
+  --version) echo "git version 2.50-double"; exit 0;;
+  clone)
+    # suitup always calls: git clone <url> <dir>
+    url="$2"; dir="$3"
+    mkdir -p "$dir"
+    printf 'suitup double clone of %s\n' "$url" > "$dir/.suitup-double-clone"
+    echo "Cloning into '$dir'..."
+    exit 0;;
+esac
+echo "git-double: $* (offline no-op)"
+exit 0
