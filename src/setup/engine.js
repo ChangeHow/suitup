@@ -25,6 +25,7 @@ function sanitizeInspection(inspection) {
   const next = {};
   if (typeof result.installed === "boolean") next.installed = result.installed;
   if (typeof result.configured === "boolean") next.configured = result.configured;
+  if (result.configureInstalled === true) next.configureInstalled = true;
   if (["standard", "replace", "manual"].includes(result.zshStartup)) {
     next.zshStartup = result.zshStartup;
   }
@@ -65,6 +66,12 @@ function sanitizeInspection(inspection) {
   }
   if (Array.isArray(result.existingTargets)) {
     next.existingTargets = result.existingTargets.filter((target) => typeof target === "string");
+  }
+  if (result.zshActivationSnapshots) {
+    next.zshActivationSnapshots = Object.fromEntries(
+      Object.entries(result.zshActivationSnapshots)
+        .filter(([, fingerprint]) => fingerprint === null || typeof fingerprint === "string"),
+    );
   }
   return next;
 }
@@ -288,7 +295,6 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
         markSucceeded(row.id, {
           ...(adapter === software.homebrew && result?.reused && { reused: true }),
           ...(result?.changed === true && { changed: true }),
-          ...(result?.reason === "prompt-preserved" && { reason: result.reason }),
         });
       } catch (error) {
         if (terminal && (error?.signal === "SIGINT" || error?.exitCode === 130)) terminal.requestCancel();

@@ -302,17 +302,22 @@ export async function createPlan(
         inspection =
           (await review(entry, { catalog, selected, selectedIds: explicitIds, removedTargets: [...removed] })) ?? {};
       }
-      action = entry.kind === "software" ? "install" : "configure";
-      reason = "rebuild";
+      if (inspection.blocked === true) {
+        action = "skip";
+        reason = inspection.blockReason ?? "blocked";
+      } else {
+        action = entry.kind === "software" && !inspection.configureInstalled ? "install" : "configure";
+        reason = "rebuild";
+      }
     } else {
       inspection = (await inspect(entry, { catalog, selected, selectedIds: explicitIds })) ?? {};
       if (entry.kind === "software") {
-        if (inspection.installed === true) {
-          action = "reuse";
-          reason = "already-installed";
-        } else if (inspection.blocked === true) {
+        if (inspection.blocked === true) {
           action = "skip";
           reason = inspection.blockReason ?? "blocked";
+        } else if (inspection.installed === true) {
+          action = inspection.configureInstalled ? "configure" : "reuse";
+          reason = action === "configure" ? "not-configured" : "already-installed";
         } else {
           action = "install";
           reason = "not-installed";
@@ -365,10 +370,11 @@ export async function createPlan(
         : [],
       ...(inspection.zshStartup && { zshStartup: inspection.zshStartup }),
       ...(inspection.zshStartupSnapshot && { zshStartupSnapshot: inspection.zshStartupSnapshot }),
+      ...(inspection.zshActivationSnapshots && { zshActivationSnapshots: inspection.zshActivationSnapshots }),
       decision: {
         action,
         reason,
-        targets: (action === "reuse" || action === "install" || inspection.zshStartup) && Array.isArray(inspection.targets)
+        targets: (action === "reuse" || action === "install" || inspection.zshStartup || inspection.zshActivationSnapshots) && Array.isArray(inspection.targets)
           ? [...inspection.targets]
           : entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },

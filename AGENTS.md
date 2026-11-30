@@ -39,7 +39,7 @@ The public entrypoints are `suitup setup` (also the bare command, and the curl i
 - After an uninterrupted real install, `Accounts & access` evaluates built-in follow-ups independently of unrelated failures. Git identity requires a successfully installed or reused explicit Commitizen, git-cz, or GitHub CLI selection, a readable global Git configuration, and a missing identity field. GitHub CLI sign-in and SSH status require a successful GitHub CLI task; Shuttle guidance requires a successful Shuttle task. Extension account actions still require overall success. Git fields and foreground `gh auth login` are explicit per-entry actions; optional outcomes never change the install result.
 - P10k requires Zinit and is cloned by it during reviewed installation. The prompt loads last, prefers an existing legacy `~/.p10k.zsh` over `~/.config/zsh/local/p10k.zsh`, and does not fetch the theme at startup. Setup prints one terminal-reopen cue after retained Zsh changes. The retired Oh My Zsh choice is discarded from accepted state; existing data stays in place.
 - In `setup`, Ghostty config and theme each require the Ghostty app. The standalone `suitup ghostty-theme` command requires no app. The command and the theme adapter write only `~/.config/ghostty/themes/suitup`.
-- `ghostty-config` writes the fresh managed baseline (16 pt, window padding 4, blur/opacity/split dim, no inherited cwd, existing split/nav/close keys). It adds `theme = suitup` or the selected `font-family` only when the matching theme/font row is explicitly co-selected; `after` orders it behind those rows, and a failed dependency skips it, so no false activation is written. An existing unowned config is untouched and the manual recipe remains.
+- `ghostty-config` writes missing or stale Suitup-owned files and reuses matching files. Its baseline includes 16 pt, window padding 4, blur/opacity/split dim, no inherited window cwd, split/nav/close keys, and Cmd+Shift+K to send Ctrl+L. It adds `theme = suitup` or the selected `font-family` only when the matching theme/font row is explicitly co-selected; `after` orders it behind those rows, and a failed dependency skips it. Unowned configuration is preserved, including active settings in Ghostty's alternate config files. Custom `XDG_CONFIG_HOME` paths are not managed.
 
 `src/setup-flow.js` owns orchestration and persistence; `src/setup/runtime.js` is the single place that imports the engine, zsh adapters, and UI. Keep the CLI free of direct engine/UI imports so help and TTY error paths stay side-effect free.
 
@@ -97,7 +97,7 @@ The template should keep the same loading order unless there is a strong reason 
 
 This step must remain idempotent.
 
-Suitup-managed zsh files support additive line merging that preserves user lines. The reviewed, backed-up `.zshrc` replacement is the exception to preserving unmarked files in place. Clean & Install recognizes fully generated `.zshrc` files by their generated header and keeps sibling backups. Prompt/theme, plugin-manager, and personal `local/` files are excluded from line merging.
+Managed Zsh modules that support additive merging preserve user lines. The generated `.zshrc` and recognized older managed Powerlevel10k activation files are whole-file replacements after Review, while personal `.zshrc` still requires a verified sibling backup. Clean & Install keeps sibling backups. Personal prompt and plugin manager files and `local/` files are preserved.
 
 ## Testing Notes
 

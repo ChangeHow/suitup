@@ -201,7 +201,7 @@ entries:
 
   - id: ghostty-theme
     label: Ghostty theme
-    description: Suitup color palette; apply with Ghostty configuration or activate manually.
+    description: Palette only. Select Ghostty configuration for activation and padding.
     group: ghostty
     source: dotfile
     installer: ghostty-theme

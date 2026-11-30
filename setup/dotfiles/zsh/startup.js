@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { isSuitupManagedZshrc, mergeLineAdditions } from "../../../src/utils/config-diff.js";
+import { isSuitupManagedZshrc } from "../../../src/utils/config-diff.js";
 
 export const DISPATCHER = ".config/zsh/shared/startup.zsh";
 const SOURCE = `\\builtin source "$HOME/${DISPATCHER}"`;
@@ -41,7 +41,7 @@ function changedStartup(path) {
   return new Error(`${path} changed after Review; rerun setup to review it again.`);
 }
 
-export function inspectStartup(home, env, removed = []) {
+export function inspectStartup(home, env, removed = [], template) {
   const path = join(home, ".zshrc");
   if (env.ZDOTDIR && resolve(env.ZDOTDIR) !== resolve(home)) return { kind: "manual" };
   let snapshot = null;
@@ -54,7 +54,7 @@ export function inspectStartup(home, env, removed = []) {
   }
   const fingerprint = snapshot?.fingerprint ?? null;
   if (!snapshot || isSuitupManagedZshrc(snapshot.bytes.toString("utf8"))) {
-    return { kind: "standard", fingerprint };
+    return { kind: "standard", fingerprint, current: snapshot?.bytes.equals(Buffer.from(template ?? "")) === true };
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   return { kind: "replace", fingerprint, backup: join(home, `.zshrc.suitup-backup-${stamp}-${randomUUID().slice(0, 8)}`) };
@@ -76,6 +76,10 @@ export function startupReview(startup) {
       "If you want that file to load Suitup, add the following before any early return:",
       LOAD,
     ],
+  };
+  if (startup.fingerprint && !startup.current) return {
+    summary: "Replace the outdated Suitup-managed ~/.zshrc",
+    lines: ["Replace the whole managed entry point with the shipped template. Personal local files stay in place."],
   };
   return null;
 }
@@ -164,20 +168,52 @@ function writeExclusive(path, bytes, mode) {
   }
 }
 
-function publishStartup(path, bytes, mode, expected, verifyBackup) {
+function publishStartup(path, bytes, mode, expected, verify) {
   const staged = `${path}.suitup-${randomUUID()}.tmp`;
   writeExclusive(staged, bytes, mode);
   try {
+    verify?.();
     if (expected === null) {
       linkSync(staged, path);
     } else {
-      verifyBackup?.();
       sameStartup(path, expected);
       renameSync(staged, path);
     }
   } finally {
     rmSync(staged, { force: true });
   }
+}
+
+function checkActivationParent(home, path) {
+  let parent = home;
+  for (const segment of relative(home, dirname(path)).split(sep)) {
+    if (segment === "..") throw new Error(`Zsh configuration is outside the home directory: ${path}`);
+    parent = join(parent, segment);
+    const info = lstatSync(parent, { throwIfNoEntry: false });
+    if (info && !info.isDirectory()) throw new Error(`Unsafe Zsh configuration directory: ${parent}`);
+  }
+}
+
+export function inspectActivationFile(home, path, template, isManaged, removed = []) {
+  try {
+    checkActivationParent(home, path);
+    const snapshot = removed.includes(path) ? null : startupSnapshot(path);
+    if (!snapshot) return { state: "missing", fingerprint: null };
+    const existing = snapshot.bytes.toString("utf8");
+    return {
+      state: snapshot.bytes.equals(Buffer.from(template)) ? "current" : isManaged(existing) ? "outdated" : "preserved",
+      fingerprint: snapshot.fingerprint,
+    };
+  } catch {
+    return { state: "preserved" };
+  }
+}
+
+export function writeActivationFile(home, path, template, expected) {
+  checkActivationParent(home, path);
+  const current = sameStartup(path, expected);
+  mkdirSync(dirname(path), { recursive: true });
+  publishStartup(path, Buffer.from(template), current?.mode ?? 0o644, expected, () => checkActivationParent(home, path));
 }
 
 function replacementBackup(home, startup) {
@@ -193,9 +229,8 @@ export function writeStartup(home, startup, template) {
   const current = sameStartup(path, startup.fingerprint);
   const bytes = Buffer.from(template, "utf8");
   if (startup.kind === "standard") {
-    const managed = current ? Buffer.from(mergeLineAdditions(current.bytes.toString("utf8"), template)) : bytes;
-    if (current?.bytes.equals(managed)) return false;
-    publishStartup(path, managed, current?.mode ?? 0o644, startup.fingerprint);
+    if (current?.bytes.equals(bytes)) return false;
+    publishStartup(path, bytes, current?.mode ?? 0o644, startup.fingerprint);
     return true;
   }
   const backup = replacementBackup(home, startup);

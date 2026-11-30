@@ -115,11 +115,18 @@ describe("zsh plugin selection at startup", () => {
     mkdirSync(checkout, { recursive: true });
     writeFileSync(join(checkout, "powerlevel10k.zsh-theme"), "# installed theme fixture\n");
 
+    // Mirror the stock /etc/zshrc PS1 on macOS, even on hosts using -d.
+    if (process.platform === "darwin") {
+      writeFileSync(join(sandbox.path, ".zshenv"), "PS1='%n@%m %1~ %# '\n");
+    }
     const output = await runZsh(env);
     expect(output).toContain("ZINIT_LOADED");
     expect(output.match(/ZINIT_PLUGIN romkatv\/powerlevel10k/g)).toHaveLength(1);
     expect(output).not.toContain("ZINIT_PLUGIN zsh-users/zsh-autosuggestions");
     expect(output).not.toContain("ZINIT_PLUGIN zsh-users/zsh-syntax-highlighting");
+
+    writeFileSync(join(sandbox.path, ".config/zsh/local/machine.zsh"), "PROMPT='My prompt %# '\n");
+    expect(await runZsh(env)).not.toContain("ZINIT_PLUGIN romkatv/powerlevel10k");
   }, 30000);
 
   test("selected plugins enable exactly their Zinit loaders", async () => {

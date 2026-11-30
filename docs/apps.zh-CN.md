@@ -117,13 +117,14 @@ font-family = "Monaspace Argon"
 Ghostty 配置和主题可以分别选择。在 setup 中，两项都需要 Ghostty 应用；用户或共享 Applications 目录里已有应用时会直接复用。独立的 `suitup ghostty-theme` 命令不需要也不安装应用。
 
 - 全新的受管配置设置 `font-size = 16`、`window-padding-x = 4`、`window-padding-y = 4`、`background-blur-radius = 20`、`background-opacity = 0.85`、`unfocused-split-opacity = 0.35`、`window-inherit-working-directory = false`，并保留原有的分屏、分屏导航和关闭快捷键。
+- `Cmd+Shift+K` 向当前程序发送 `Ctrl+L`，包括嵌套终端（`keybind = "super+shift+k=text:\x0c"`）。
 - `copy-on-select = false` 让选中文本时不再自动覆盖剪贴板。需要复制选区时，使用 Ghostty 的复制命令。
 - 对于全新的受管配置，只选择 `Ghostty configuration` 时不会写入 `theme` 或 `font-family`；它会应用 16 pt/内边距基线，字体 family 和配色选择仍由你决定。
-- 同时选择 `Ghostty configuration` 和 `Ghostty theme` 时，会在主题安装或复用成功后，把 `theme = suitup` 加入全新的受管外观。
+- 同时选择 `Ghostty configuration` 和 `Ghostty theme` 时，会在配色安装或复用成功后，在受管外观写入 `theme = suitup`。只选择 `Ghostty theme` 不会启用主题，也不改变内边距；Review 和完成摘要会说明这两种结果。
 - Suitup 主题将 ANSI 亮黑色设为 `palette = 8=#808090`；使用亮黑色的 Zsh 行内建议会显示为这个颜色。
 - 同时选择 `Ghostty configuration` 和 `Maple Mono NF CN` 时，会加入 `font-family = "Maple Mono NF CN"`。只选 `Monaspace` 而不选 Maple 时加入 `Monaspace Neon`；Argon 仍是文档中的备选。两者都选时 Maple 优先。
 - 配置行在所选主题/字体行之后运行。若其中之一失败，配置行会被跳过，不会写入虚假的激活行；修复后重新运行即可。
-- 只有当 `~/.config/ghostty` 中没有非 Suitup 所有的配置时，才会写入模块化行为配置；已有配置保持原样，Suitup 会打印需要自行添加的 `theme = suitup` 或 `font-family` 行。
+- 选择 `Ghostty configuration` 时，setup 会替换已过期的 Suitup 受管片段，内容相同的文件保持原样。非受管配置会保留，包括 macOS Application Support 目录或 `~/.config/ghostty/config.ghostty` 中的实际设置。如果 `XDG_CONFIG_HOME` 指向其他目录，setup 不改配置。需要时，可以把打印出的 `theme = suitup` 或 `font-family` 行加入自己的配置。
 - `suitup ghostty-theme` 只写入 `~/.config/ghostty/themes/suitup`。写入前会展示预设名称、准确路径和文件内容并要求确认。
 - 如果 `~/.config/ghostty/config` 已存在且不属于 Suitup，`suitup ghostty-theme` 仍只会把预设放到 `~/.config/ghostty/themes/suitup`，绝不会编辑该配置文件。
 - 如果同名主题文件不属于 Suitup，命令会拒绝覆盖。

@@ -10,6 +10,7 @@ import {
   selectRebuildFiles,
 } from "./setup/rebuild-files.js";
 import { fontPresetLine, fontRecipeLines } from "./setup/font-preset.js";
+import { GHOSTTY_THEME_ACTIVATION } from "./setup/ghostty-activation.js";
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
@@ -128,19 +129,28 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   if (status !== "cancelled" && !(rebuild && status === "failed")) {
     const zshChanges = outcomes.filter((row) => row.status === "succeeded" && row.changed &&
       ["zsh-config", "aliases", "zinit", "p10k"].includes(row.id));
-    if (!manualStartup && zshSucceeded && zshChanges.some((row) => row.reason !== "prompt-preserved")) {
+    if (!manualStartup && zshSucceeded && zshChanges.length > 0) {
       changes.push(note("Zsh configuration:", "Open a new Zsh tab to load the updated configuration.", "focusMuted"));
     }
-    if (zshChanges.some((row) => row.reason === "prompt-preserved")) {
-      changes.push(note("Powerlevel10k:", "Installed through Zinit. Your existing shared/prompt.zsh was kept.", "focusMuted"));
-    }
+    const p10k = plan.rows.find((row) => row.id === "p10k");
+    if (p10k?.decision.action === "skip" && p10k.preview) changes.push(note("Powerlevel10k:", p10k.preview, "yellow"));
   }
+  const ghosttyConfig = plan.rows.find((row) => row.id === "ghostty-config");
   for (const outcome of outcomes) {
     if (outcome.status !== "succeeded") continue;
     const row = plan.rows.find((candidate) => candidate.id === outcome.id);
     if (!row?.selected) continue;
     if (row.id === "ghostty-config" && Array.isArray(row.focus) && row.focus.length > 0) {
       changes.push(note("Ghostty configuration:", row.focus.join("; "), "focusMuted"));
+    }
+    if (row.id === "ghostty-theme") {
+      const enabled = ghosttyConfig?.focus?.includes(GHOSTTY_THEME_ACTIVATION) &&
+        outcomes.some(({ id, status }) => id === ghosttyConfig.id && status === "succeeded");
+      const palette = row.decision.action === "reuse" ? "Palette kept." : "Palette saved.";
+      const activation = enabled
+        ? "Enabled in the Suitup-managed Ghostty configuration."
+        : "Setup did not enable the theme. Ghostty configuration controls activation and window padding.";
+      changes.push(note("Ghostty theme:", `${palette} ${activation}`, "focusMuted"));
     }
     const recipe = row.decision.action !== "skip" ? fontPresetLine(row) : null;
     if (recipe) {

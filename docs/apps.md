@@ -117,13 +117,14 @@ The font preset does not write or change `font-size`; keep your current value. F
 Ghostty configuration and theme can be selected separately. In setup, either requires the Ghostty app; Suitup reuses an app already installed in the user's or shared Applications folder. The standalone `suitup ghostty-theme` command does not require or install the app.
 
 - The fresh managed configuration sets `font-size = 16`, `window-padding-x = 4`, `window-padding-y = 4`, `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
+- `Cmd+Shift+K` sends `Ctrl+L` to the running program, including a nested terminal (`keybind = "super+shift+k=text:\x0c"`).
 - `copy-on-select = false` keeps selecting text from replacing the clipboard. Use Ghostty's copy command to copy the selection.
 - For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you.
-- Selecting `Ghostty configuration` together with `Ghostty theme` adds `theme = suitup` to the fresh managed appearance after the theme is installed or reused.
+- Selecting `Ghostty configuration` together with `Ghostty theme` sets `theme = suitup` in the managed appearance after the palette is installed or reused. Selecting only `Ghostty theme` neither enables the theme nor changes the padding; Review and the completion summary distinguish the two.
 - The Suitup theme sets ANSI bright black to `palette = 8=#808090`, the color used for inline Zsh suggestions when they use bright black.
 - Selecting `Ghostty configuration` together with `Maple Mono NF CN` adds `font-family = "Maple Mono NF CN"`. `Monaspace` without Maple adds `Monaspace Neon`; Argon remains the documented alternative. When both font presets are selected, Maple wins.
 - The configuration row runs after the selected theme/font rows. If one of them fails, the configuration row is skipped instead of writing a false activation; fix the failure and rerun.
-- Suitup's modular behavior config is written only when `~/.config/ghostty` has no existing unowned configuration. An existing config is left untouched; add the printed `theme = suitup` or `font-family` line yourself.
+- When you select `Ghostty configuration`, setup replaces stale Suitup-owned fragments and leaves unchanged files in place. It preserves unowned configuration, including active settings from the macOS Application Support directory or `~/.config/ghostty/config.ghostty`. When `XDG_CONFIG_HOME` points elsewhere, setup leaves the configuration alone. Add the printed `theme = suitup` or `font-family` line to your own config if needed.
 - `suitup ghostty-theme` writes only `~/.config/ghostty/themes/suitup`. It shows the preset name, exact path, and file contents before asking for confirmation.
 - If `~/.config/ghostty/config` already exists and Suitup does not own it, `suitup ghostty-theme` still stages only the preset at `~/.config/ghostty/themes/suitup`; it never edits that config.
 - The command refuses to overwrite a same-named theme file that Suitup does not own.

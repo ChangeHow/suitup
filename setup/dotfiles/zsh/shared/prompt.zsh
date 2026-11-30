@@ -6,8 +6,13 @@
 # Keep any prompt already loaded by personal startup. Otherwise load the
 # reviewed Zinit checkout, with no network fetch from .zshrc.
 () {
+  # macOS sets a system default in /etc/zshrc before loading ~/.zshrc.
+  local default_prompt
+  if [[ ( $PROMPT == '%m%# ' || ( $OSTYPE == darwin* && $PROMPT == '%n@%m %1~ %# ' ) ) && -z $RPROMPT ]]; then
+    default_prompt=$PROMPT
+  fi
   if (( ! $+functions[p10k] )); then
-    [[ $PROMPT == '%m%# ' && -z $RPROMPT ]] || return 0
+    [[ -n $default_prompt ]] || return 0
     if (( $+functions[zinit] )) &&
        [[ -r "${ZINIT[PLUGINS_DIR]:-${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins}/romkatv---powerlevel10k/powerlevel10k.zsh-theme" ]]; then
       # A new terminal starts the installed theme without prompting for setup.
@@ -29,7 +34,7 @@
     if [[ -f $POWERLEVEL9K_CONFIG_FILE && -r $POWERLEVEL9K_CONFIG_FILE ]] &&
        (( ! $+POWERLEVEL9K_LEFT_PROMPT_ELEMENTS && ! $+POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS )); then
       \builtin source "$POWERLEVEL9K_CONFIG_FILE"
-    elif [[ ! -f $POWERLEVEL9K_CONFIG_FILE && $PROMPT == '%m%# ' && -z $RPROMPT ]]; then
+    elif [[ ! -f $POWERLEVEL9K_CONFIG_FILE && -n $default_prompt && $PROMPT == "$default_prompt" && -z $RPROMPT ]]; then
       PROMPT='%F{cyan}%n@%m%f:%F{yellow}%~%f %# '
     fi
     # Continue to show Git information through vcs_info without a daemon

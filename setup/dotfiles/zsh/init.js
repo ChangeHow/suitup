@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { ZSH_DOTFILES_DIR } from "../../../src/constants.js";
 import { isSuitupManagedConfig, mergeLineAdditions } from "../../../src/utils/config-diff.js";
-import { DISPATCHER, dispatcherContent, dispatcherState, inspectStartup, restoreStartup, startupReview, writeDispatcher, writeStartup } from "./startup.js";
+import { DISPATCHER, dispatcherContent, dispatcherState, inspectActivationFile, inspectStartup, restoreStartup, startupReview, writeActivationFile, writeDispatcher, writeStartup } from "./startup.js";
 
 const SOURCE_ROOT = ZSH_DOTFILES_DIR;
 const ZINIT_URL = "https://github.com/zdharma-continuum/zinit.git";
@@ -12,7 +12,10 @@ const P10K_PLUGIN = "romkatv---powerlevel10k";
 // Exact shipped v3 files from before Powerlevel10k moved to the prompt stage.
 const LEGACY_P10K_PROMPT = "c6f06420c96001aec79d5d1f437290e312475986d58fc7ebc847293beadc1f7a";
 const V2_P10K_PROMPT = "e28023be28a54d96d42051fc373a8a899f0958c252802a19b238755de9c921c7";
+const V3_P10K_PROMPT = "4f2a0f54b0cc9ea27ae303191c620118b42933b5f3ffbf9daea0d3ca4cda69af";
 const LEGACY_ZINIT_PLUGINS = "950a43818a77a942ca8774e57337a30a68d66817b486830acf1a22b0be80d83b";
+const LEGACY_MANAGER_TEMPLATE = "5eaeea408403d742c8e10a7b311d11c5f7773d58c0609477ac088012cbcfee20";
+const LEGACY_ZINIT_MARKER = "62bd8a0ddf016c24d9f6a03cd8194d122563045310507dfd83e32e0972793fa4";
 
 const DEFAULT_ZSH_CONFIG_FILES = [
   ["zshrc.template", ".zshrc"],
@@ -129,6 +132,7 @@ function zshConfigResources(entry, context) {
 
   for (const resource of [...declared, ...extraZshConfigResources(context)]) {
     if (resource.source && resource.target && !resources.has(resource.target)) {
+      if (context.selectedIds?.includes("p10k") && resource.target === p10kPromptTarget(context)) continue;
       if (ancillaryStartup.includes(resource.target) && !context.removedTargets?.includes(resource.target)) {
         const info = lstatSync(resource.target, { throwIfNoEntry: false });
         if (info && (!info.isFile() || info.nlink !== 1 || !isSuitupManagedConfig(readIfExists(resource.target)))) continue;
@@ -175,8 +179,13 @@ function applyManagedFile({ source, target, mode, label, log }) {
   }
 
   const shipped = readIfExists(source);
+  const info = lstatSync(target, { throwIfNoEntry: false });
+  if (info && (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid())) {
+    emit(log, "stderr", `Skipped ${label}: target is not a singly linked file owned by this user.`);
+    return { changed: false, reason: "preserved" };
+  }
 
-  if (!existsSync(target)) {
+  if (!info) {
     writeFileWithDirs(target, shipped);
     emit(log, "stdout", `${label} written`);
     return { changed: true, reason: "created" };
@@ -336,7 +345,7 @@ function zshConfigSummary() {
   return { summary, focus, details };
 }
 
-function zshConfigReview(resources, home, startup, configured, rebuilding = false) {
+function zshConfigReview(resources, home, startup, configured, manager, rebuilding = false) {
   const review = zshConfigSummary();
   const integration = startupReview(startup);
   const targets = resources
@@ -345,12 +354,18 @@ function zshConfigReview(resources, home, startup, configured, rebuilding = fals
   if (startup.kind === "manual") targets.unshift(join(home, DISPATCHER));
   if (startup.backup) targets.push(startup.backup);
   const prefix = rebuilding ? "rebuild" : configured ? "already present" : "adds/defaults; preserved";
+  const details = integration ? [{ title: "Zsh startup", lines: integration.lines }, ...review.details] : review.details;
+  if (manager.state === "outdated") details.push({
+    title: "Plugin manager",
+    lines: ["Replace the outdated Suitup-managed shared/plugin-manager.zsh."],
+  });
   return {
     zshStartup: startup.kind,
     zshStartupSnapshot: startup,
     preview: integration ? integration.summary : `${prefix}: ${review.summary}`,
     focus: integration ? [integration.summary, ...review.focus] : review.focus,
-    details: integration ? [{ title: "Zsh startup", lines: integration.lines }, ...review.details] : review.details,
+    details,
+    zshActivationSnapshots: activationSnapshots([manager]),
     targets: targets.map((target) => target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target),
   };
 }
@@ -664,42 +679,94 @@ function digest(text) {
 function shippedPrompt(text) {
   return text === shippedText("shared/prompt.zsh") ||
     text === shippedText("shared/prompt-basic.zsh") ||
-    [LEGACY_P10K_PROMPT, V2_P10K_PROMPT].includes(digest(text));
+    [LEGACY_P10K_PROMPT, V2_P10K_PROMPT, V3_P10K_PROMPT].includes(digest(text));
 }
 
-function ensureP10kPrompt(context, log) {
-  const shipped = readIfExists(shippedSource("shared/prompt.zsh"));
-  const target = p10kPromptTarget(context);
-  const info = lstatSync(target, { throwIfNoEntry: false });
-
-  if (!info) {
-    writeFileWithDirs(target, shipped);
-    emit(log, "stdout", "shared/prompt.zsh written (Powerlevel10k preset)");
-    return { changed: true, reason: "created" };
-  }
-
-  const existing = info.isFile() && info.nlink === 1 ? readIfExists(target) : null;
-  if (existing === shipped) {
-    emit(log, "stdout", "shared/prompt.zsh already uses the Powerlevel10k preset");
-    return { changed: false, reason: "unchanged" };
-  }
-
-  if (existing !== null && shippedPrompt(existing)) {
-    writeFileWithDirs(target, shipped);
-    emit(log, "stdout", "shared/prompt.zsh updated to the Powerlevel10k preset");
-    return { changed: true, reason: "updated" };
-  }
-
-  emit(log, "stdout", "shared/prompt.zsh has user customizations; left unchanged");
-  return { changed: false, reason: "preserved" };
+function activationFile(context, target, source, isManaged = () => false) {
+  const template = readFileSync(source, "utf8");
+  return {
+    target,
+    template,
+    ...inspectActivationFile(contextHome(context), target, template, isManaged, context.removedTargets),
+  };
 }
 
-function retireShippedEarlyPrompt(context) {
-  const { target, source } = pluginsTarget(null, context);
-  const info = lstatSync(target, { throwIfNoEntry: false });
-  if (!info?.isFile() || info.nlink !== 1 || digest(readIfExists(target)) !== LEGACY_ZINIT_PLUGINS) return false;
-  writeFileWithDirs(target, readIfExists(source));
+function needsActivationWrite(file) {
+  return file.state === "missing" || file.state === "outdated";
+}
+
+function activationSnapshots(files) {
+  return Object.fromEntries(files.filter(needsActivationWrite).map(({ target, fingerprint }) => [target, fingerprint]));
+}
+
+function checkActivationReview(file, entry) {
+  const reviewed = entry.zshActivationSnapshots;
+  if (reviewed && (needsActivationWrite(file) || Object.hasOwn(reviewed, file.target)) &&
+      (!Object.hasOwn(reviewed, file.target) || reviewed[file.target] !== file.fingerprint)) {
+    throw new Error(`${file.target} changed after Review; rerun setup to review it again.`);
+  }
+}
+
+function applyActivationFile(file, entry, context) {
+  checkActivationReview(file, entry);
+  if (!needsActivationWrite(file)) return false;
+  writeActivationFile(contextHome(context), file.target, file.template, file.fingerprint);
+  emit(applyLog(context), "stdout", `${file.target} ${file.state === "missing" ? "written" : "replaced"}`);
   return true;
+}
+
+function managerFile(context) {
+  return activationFile(context, markerTarget(context), shippedSource("shared/plugin-manager.zsh"), (text) => {
+    const hash = digest(text);
+    return hash === LEGACY_MANAGER_TEMPLATE || (hash === LEGACY_ZINIT_MARKER && context.selectedIds?.includes("zinit"));
+  });
+}
+
+function p10kFiles(context) {
+  const prompt = activationFile(context, p10kPromptTarget(context), shippedSource("shared/prompt.zsh"), shippedPrompt);
+  return { prompt, early: zinitLoaderFile(null, context) };
+}
+
+function zinitLoaderFile(entry, context) {
+  const { target, source } = pluginsTarget(entry, context);
+  return activationFile(context, target, source, (text) => digest(text) === LEGACY_ZINIT_PLUGINS);
+}
+
+function hasP10kTheme(checkout) {
+  const theme = join(checkout, "powerlevel10k.zsh-theme");
+  try {
+    if (!statSync(theme).isFile()) return false;
+    accessSync(theme, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function inspectP10k(context) {
+  const checkout = p10kCheckout(context);
+  const home = contextHome(context);
+  const { prompt, early } = p10kFiles(context);
+  const manager = managerFile(context);
+  const installed = hasP10kTheme(checkout);
+  const files = early.state === "outdated" ? [prompt, early] : [prompt];
+  const writes = files.filter(needsActivationWrite);
+  const blocked = prompt.state === "preserved" || manager.state === "preserved";
+  const preserve = prompt.state === "preserved" ? "shared/prompt.zsh" : "shared/plugin-manager.zsh";
+  return {
+    installed,
+    configured: !blocked && writes.length === 0,
+    configureInstalled: installed && writes.length > 0,
+    ...(blocked && {
+      blocked,
+      blockReason: `Personal or unsafe ${preserve}; activate P10k manually`,
+    }),
+    preview: blocked ? `Suitup kept ${preserve}. To use Powerlevel10k, configure it in your own Zsh startup after Zinit.` :
+      installed && writes.length > 0 ? "Reuse the theme checkout; update its managed startup files." : null,
+    zshActivationSnapshots: activationSnapshots(files),
+    targets: [checkout, ...files.map(({ target }) => target)]
+      .map((target) => target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target),
+  };
 }
 
 function isZshDefaultShell(env) {
@@ -712,21 +779,21 @@ const zshConfigAdapter = {
   lane: ZSH_LANE,
   review(entry, context) {
     const home = contextHome(context);
-    const startup = inspectStartup(home, contextEnv(context), context.removedTargets);
-    return zshConfigReview(zshConfigResources(entry, context), home, startup, false, true);
+    const startup = inspectStartup(home, contextEnv(context), context.removedTargets, shippedText("zshrc.template"));
+    return zshConfigReview(zshConfigResources(entry, context), home, startup, false, managerFile(context), true);
   },
   inspect(entry, context = {}) {
     const home = contextHome(context);
     const resources = zshConfigResources(entry, context);
-    const startup = inspectStartup(home, contextEnv(context));
+    const startup = inspectStartup(home, contextEnv(context), [], shippedText("zshrc.template"));
     const startupPath = join(home, ".zshrc");
     const needsDispatcher = startup.kind === "manual";
-    const inspection = inspectManagedResources(
-      needsDispatcher ? resources.filter(({ target }) => target !== startupPath) : resources
-    );
-    const configured = inspection.configured && startup.kind !== "replace" &&
-      (!needsDispatcher || dispatcherState(home, dispatcherContent(shippedText("zshrc.template"))) === "current");
-    return { configured, ...zshConfigReview(resources, home, startup, configured) };
+    const manager = managerFile(context);
+    const inspection = inspectManagedResources(resources.filter(({ target }) => target !== startupPath && target !== manager.target));
+    const startupReady = needsDispatcher ?
+      dispatcherState(home, dispatcherContent(shippedText("zshrc.template"))) === "current" : startup.current;
+    const configured = inspection.configured && startupReady && !needsActivationWrite(manager);
+    return { configured, ...zshConfigReview(resources, home, startup, configured, manager) };
   },
   async apply(entry, context = {}) {
     const log = applyLog(context);
@@ -741,10 +808,24 @@ const zshConfigAdapter = {
     const resources = zshConfigResources(entry, context);
     const results = [];
     const template = shippedText("zshrc.template");
+    const manager = managerFile(context);
+    checkActivationReview(manager, entry);
     if (startup.kind === "manual") results.push(writeDispatcher(home, dispatcherContent(template)));
 
     for (const resource of resources) {
       if (resource.target === join(home, ".zshrc")) continue;
+      if (resource.target === manager.target) {
+        results.push({ target: resource.target, changed: applyActivationFile(manager, entry, context) });
+        continue;
+      }
+      if (resource.target === p10kPromptTarget(context)) {
+        const prompt = activationFile(context, resource.target, resource.source);
+        if (prompt.state === "missing") {
+          writeActivationFile(home, prompt.target, prompt.template, prompt.fingerprint);
+          results.push({ target: prompt.target, changed: true });
+        }
+        continue;
+      }
       const label = resource.target.startsWith(home)
         ? `~${resource.target.slice(home.length)}`
         : resource.target;
@@ -802,8 +883,8 @@ const zinitAdapter = {
   inspect(entry, context = {}) {
     const manager = detectPluginManager(context);
     const clone = existsSync(join(zinitPaths(context).home, "zinit.zsh"));
-    const plugins = readIfExists(pluginsTarget(entry, context).target);
-    const configured = manager === "zinit" && plugins.includes("zinit");
+    const loader = zinitLoaderFile(entry, context);
+    const configured = manager === "zinit" && loader.state !== "missing";
     return { installed: clone && configured, configured };
   },
   async apply(entry, context = {}) {
@@ -819,44 +900,39 @@ const zinitAdapter = {
       throw new Error(`Existing Zinit clone at ${paths.home} is not usable; left untouched`);
     }
 
-    const loader = pluginsTarget(entry, context);
-    if (digest(readIfExists(loader.target)) === LEGACY_ZINIT_PLUGINS) return { changed: checkout === "cloned" };
-    const configuration = applyManagedFile({
-      ...loader,
-      mode: "merge",
-      label: "shared/plugins.zsh",
-      log,
-    });
-    return { ...configuration, changed: checkout === "cloned" || configuration.changed };
+    const loader = zinitLoaderFile(entry, context);
+    const created = loader.state === "missing" && applyActivationFile(loader, entry, context);
+    return { changed: checkout === "cloned" || created };
   },
 };
 
 const p10kAdapter = {
   lane: ZSH_LANE,
-  inspect(_entry, context = {}) {
-    const configured = readIfExists(p10kPromptTarget(context)) === shippedText("shared/prompt.zsh") &&
-      digest(readIfExists(pluginsTarget(null, context).target)) !== LEGACY_ZINIT_PLUGINS;
-    const checkout = p10kCheckout(context);
-    const home = contextHome(context);
-    return {
-      installed: configured && existsSync(join(checkout, "powerlevel10k.zsh-theme")),
-      configured,
-      targets: [
-        checkout.startsWith(`${home}/`) ? `~${checkout.slice(home.length)}` : checkout,
-        "~/.config/zsh/shared/prompt.zsh",
-        "~/.config/zsh/shared/plugins.zsh",
-      ],
-    };
+  review(_entry, context) {
+    return inspectP10k(context);
   },
-  async apply(_entry, context = {}) {
+  inspect(_entry, context = {}) {
+    return inspectP10k(context);
+  },
+  async apply(entry, context = {}) {
     const log = applyLog(context);
     const paths = zinitPaths(context);
     if (detectPluginManager(context) !== "zinit") {
       throw new Error("Powerlevel10k requires Zinit to be the active plugin manager");
     }
+    const { prompt, early } = p10kFiles(context);
+    const moveEarlyPrompt = early.state === "outdated" || Object.hasOwn(entry.zshActivationSnapshots ?? {}, early.target);
+    checkActivationReview(prompt, entry);
+    if (moveEarlyPrompt) checkActivationReview(early, entry);
+    if (prompt.state === "preserved" || managerFile(context).state === "preserved") {
+      throw new Error("The personal or unsafe Zsh activation file was kept. Activate Powerlevel10k manually.");
+    }
     const target = p10kCheckout(context);
-    const reused = Boolean(lstatSync(target, { throwIfNoEntry: false }));
+    const reused = hasP10kTheme(target);
     if (!reused) {
+      if (entry.decision?.action === "configure" || lstatSync(target, { throwIfNoEntry: false })) {
+        throw new Error(`Powerlevel10k theme is missing or unreadable at ${target}; no checkout was replaced.`);
+      }
       await runCommand("zsh", ["-fc", [
         'builtin source "$1" || exit',
         '[[ $ZINIT[PLUGINS_DIR] == "$2" ]] || exit 1',
@@ -869,16 +945,13 @@ const p10kAdapter = {
         log,
       });
     }
-    if (!existsSync(join(target, "powerlevel10k.zsh-theme"))) {
-      throw new Error(`Powerlevel10k theme is missing at ${target}; the existing directory was left untouched`);
+    if (!hasP10kTheme(target)) {
+      throw new Error(`Powerlevel10k theme is missing or unreadable at ${target}; the existing directory was left untouched.`);
     }
-    const prompt = ensureP10kPrompt(context, log);
-    const movedPrompt = prompt.reason !== "preserved" && retireShippedEarlyPrompt(context);
+    const promptChanged = applyActivationFile(prompt, entry, context);
+    const movedPrompt = moveEarlyPrompt && applyActivationFile(early, entry, context);
     emit(log, "stdout", `Powerlevel10k ${reused ? "reused" : "installed"} as a Zinit theme`);
-    return {
-      changed: !reused || prompt.changed || movedPrompt,
-      reason: prompt.reason === "preserved" ? "prompt-preserved" : prompt.reason,
-    };
+    return { changed: !reused || promptChanged || movedPrompt };
   },
 };
 
@@ -926,8 +999,9 @@ export function managedZshFiles(context = {}) {
   const startup = inspectStartup(home, contextEnv(context));
   return MANAGED_FILES.filter(([, target]) => {
     if (target === ".zshrc") return startup.kind === "standard";
-    if (target.endsWith("/plugin-manager.zsh")) return !legacyOmzSelected(context);
-    if (target.endsWith("/prompt.zsh")) return shippedPrompt(readIfExists(join(home, target)));
+    if (target.endsWith("/plugin-manager.zsh")) return managerFile(context).state !== "preserved";
+    if (target.endsWith("/prompt.zsh")) return p10kFiles(context).prompt.state !== "preserved";
+    if (target.endsWith("/shared/plugins.zsh")) return zinitLoaderFile(null, context).state !== "preserved";
     return true;
   }).map(([source, target]) => {
     const installedPath = join(home, target);

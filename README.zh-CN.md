@@ -249,11 +249,15 @@ Clean & Install 会：
 
 带标记的 Suitup 区块会加载 `~/.config/zsh/` 下的配置模块。个人设置可写在该目录下的 `local/machine.zsh`，别名可写在 `local/aliases.zsh`。若启动文件不可安全替换（例如符号链接、硬链接、文件不可读或已导出自定义 `$ZDOTDIR`），Suitup 会保持原样并给出手动操作指引。新开一个 Zsh 标签页即可加载保留下来的改动。
 
+如果 Suitup 受管的 `~/.zshrc` 已过时，Review 会显示 **Configure**；确认后会用当前模板替换整个生成文件。同目录备份只用于个人 `~/.zshrc`。
+
 ### Powerlevel10k
 
 Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题。`~/.zshrc` 仍是统一入口，主题最后由 `~/.config/zsh/shared/prompt.zsh` 加载。新配置可显示 Git 状态，首次启动时无需下载可选的 gitstatus 守护程序。
 
 新开一个 Zsh 标签页即可加载主题。Suitup 保留 `~/.p10k.zsh` 和 `~/.config/zsh/local/p10k.zsh`；两个文件同时存在时，优先使用旧路径 `~/.p10k.zsh`。
+
+如果主题已在磁盘上，但 Suitup 受管的加载配置需要更新，Review 会显示 **Configure**，继续复用现有主题。个人提示符加载文件或插件管理器配置可能需要手动启用；个人启动配置里已设置的提示符优先。可在新终端运行 `zinit plugins powerlevel10k`，看到 `L` 表示已加载。
 
 ### Accounts & access
 
@@ -332,7 +336,7 @@ GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中
 
 要勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq`，请先勾选 **Foundations → Homebrew**。这些选项首次运行都默认不勾选。Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
 
-受管的 [Ghostty 配置](docs/apps.zh-CN.md#ghostty) 中，选中文本后需要手动复制。可选的 Suitup 主题将 ANSI 亮黑色（色号 8）设为 `#808090`。
+受管的 [Ghostty 配置](docs/apps.zh-CN.md#ghostty) 设置 4 点窗口内边距，将 `Cmd+Shift+K` 映射为发送 `Ctrl+L`，选中文本后需要手动复制。可选的 Suitup 主题只写配色；要在 setup 中启用它，请同时选择 **Ghostty configuration** 和 **Ghostty theme**。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 

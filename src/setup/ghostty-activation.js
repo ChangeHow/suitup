@@ -1,6 +1,8 @@
 import { FONT_PACKAGES, fontPackageInstalled } from "../steps/software/fonts.js";
 import { inspectGhosttyTheme } from "./ghostty-theme.js";
 
+export const GHOSTTY_THEME_ACTIVATION = "appearance: theme = suitup";
+
 const FONT_IDS = Object.freeze({
   "font-maple-mono-nf-cn": "Maple Mono NF CN",
   "font-monaspace": "Monaspace Neon",

@@ -249,11 +249,15 @@ Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also selec
 
 The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings in `local/machine.zsh` and your aliases in `local/aliases.zsh` under that directory. Suitup leaves an unsafe startup file (e.g. symlink, hard link, unreadable file, or custom exported `$ZDOTDIR`) unchanged and shows manual instructions. Open a new Zsh tab to pick up retained changes.
 
+Review shows **Configure** for an outdated Suitup-managed `~/.zshrc`. After confirmation, Suitup replaces that generated file with the current template. The sibling backup is for a personal `~/.zshrc`.
+
 ### Powerlevel10k
 
 Suitup installs Powerlevel10k as a Zinit theme during the reviewed setup. `~/.zshrc` remains the entry point and the prompt loads last from `~/.config/zsh/shared/prompt.zsh`. New configurations show Git status without downloading the optional gitstatus daemon on first use.
 
 Open a new Zsh tab to load it. Suitup preserves `~/.p10k.zsh` and `~/.config/zsh/local/p10k.zsh`; if both exist, the legacy `~/.p10k.zsh` takes precedence.
+
+If the theme is already on disk but its Suitup-managed loader needs updating, Review shows **Configure** and reuses the checkout. A personal prompt loader or plugin manager configuration may require manual activation. A prompt set by your own startup takes precedence over automatic activation. To check the new shell, run `zinit plugins powerlevel10k` and look for `L`.
 
 ### Accounts & access
 
@@ -332,7 +336,7 @@ GUI apps install under `~/Applications`. Suitup reuses structurally valid bundle
 
 To select Itsycal, Postman, Space Mono, `eza`, `htop`, `tree`, or `jq`, first check **Foundations → Homebrew**. All are unchecked on a first run. Setup installs or reuses Homebrew first, then installs missing choices. The apps go into `~/Applications`, Space Mono goes into `~/Library/Fonts`, and formula commands go into Homebrew's `bin` directory. See [Homebrew choices](docs/apps.md#homebrew-choices).
 
-The managed [Ghostty configuration](docs/apps.md#ghostty) requires an explicit copy action after selecting text. The optional Suitup theme uses `#808090` for ANSI bright black (color 8).
+The managed [Ghostty configuration](docs/apps.md#ghostty) sets 4-point window padding, maps `Cmd+Shift+K` to send `Ctrl+L`, and requires an explicit copy action after selecting text. The optional Suitup theme writes only the palette. To enable it through setup, select both **Ghostty configuration** and **Ghostty theme**.
 
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 

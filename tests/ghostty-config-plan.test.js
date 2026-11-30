@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { renderToString } from "ink";
 import { createElement } from "react";
@@ -19,6 +19,8 @@ import { visibleScreen } from "./helpers.js";
 
 const sandboxes = [];
 const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+const NESTED_CLEAR_BINDING = String.raw`keybind = "super+shift+k=text:\x0c"`;
+const NESTED_CLEAR_REVIEW = String.raw`super+shift+k → text:\x0c`;
 
 function sandbox() {
   const home = mkdtempSync(join(tmpdir(), "suitup-ghostty-config-"));
@@ -26,18 +28,18 @@ function sandbox() {
   return home;
 }
 
-function context(home) {
+function context(home, extraEnv = {}) {
   return {
     home,
-    env: { HOME: home, XDG_STATE_HOME: join(home, "state") },
+    env: { HOME: home, XDG_STATE_HOME: join(home, "state"), ...extraEnv },
     platform: "darwin",
     arch: "arm64",
   };
 }
 
-function engineFor(home, extra = {}) {
+function engineFor(home, extra = {}, extraEnv = {}) {
   return createEngine({
-    context: context(home),
+    context: context(home, extraEnv),
     adapters: {
       ...zshAdapters,
       ...ghosttyAdapters,
@@ -51,6 +53,29 @@ async function planFor(home, ids, extra = {}) {
   const engine = engineFor(home, extra);
   const plan = await createPlan(catalog, ids, { inspect: engine.inspect });
   return { engine, plan };
+}
+
+async function runReviewedSetup(home, selectedIds) {
+  const stdout = { text: "", write(chunk) { this.text += chunk; } };
+  const result = await runSetupFlow({
+    context: context(home),
+    catalog,
+    engine: engineFor(home),
+    ui: {
+      async runSetupSession(options) {
+        const { plan, rebuild } = await options.resolvePlan({ selectedIds, clean: false });
+        await options.persistSelection();
+        const summary = await options.run({ onEvent: () => {} });
+        return { status: "install", plan, rebuild, selectedIds, summary };
+      },
+      confirmAction: async () => false,
+    },
+    accounts: { run: async () => ({ status: "skipped" }) },
+    managedZshFiles: async () => [],
+    stdin: {},
+    stdout,
+  });
+  return { ...result, output: plain(stdout.text).replace(/\s+/g, " ") };
 }
 
 function writeFonts(home, key) {
@@ -128,13 +153,14 @@ describe("Ghostty configuration plan", () => {
       "super+alt+left \u2192 goto_split:left",
       "super+alt+right \u2192 goto_split:right",
       "super+w \u2192 close_surface",
+      NESTED_CLEAR_REVIEW,
     ]);
 
     const summary = await engine.run(plan);
     const appearance = readGhostty(home, "conf.d/appearance.conf");
     const general = readGhostty(home, "conf.d/general.conf");
     const window = readGhostty(home, "conf.d/window.conf");
-    const writtenKeys = keyLines(readGhostty(home, "conf.d/keybindings.conf"));
+    const keybindings = readGhostty(home, "conf.d/keybindings.conf");
 
     expect(appearance).toContain("font-size = 16");
     expect(appearance).toContain("background-blur-radius = 20");
@@ -149,9 +175,54 @@ describe("Ghostty configuration plan", () => {
     expect(general.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(
       generalSection.lines
     );
-    expect(writtenKeys).toEqual(keySection.lines);
+    expect(keybindings).toContain(NESTED_CLEAR_BINDING);
+    expect(keyLines(keybindings)).toEqual(keySection.lines);
     expect(existsSync(ghosttyPath(home, "themes/suitup"))).toBe(false);
     expect(summary.rows.find((entry) => entry.id === "ghostty-config").status).toBe("succeeded");
+  });
+
+  test("a normal rerun replaces stale managed fragments and reuses unchanged files", async () => {
+    const home = sandbox();
+    const appSupport = join(home, "Library", "Application Support", "com.mitchellh.ghostty");
+    mkdirSync(appSupport, { recursive: true });
+    writeFileSync(join(appSupport, "config.ghostty"), "# Ghostty's empty starter configuration\n");
+    const configIds = ["ghostty-app", "ghostty-config"];
+    const preceding = await planFor(home, configIds);
+    await preceding.engine.run(preceding.plan);
+    const legacyFiles = {
+      config: readGhostty(home, "config").replace('config-file = "conf.d/window.conf"\n', ""),
+      "conf.d/keybindings.conf": readGhostty(home, "conf.d/keybindings.conf").replace(
+        /\n# Send Ctrl\+L[^\n]*\n[^\n]*\n$/,
+        ""
+      ),
+      "conf.d/window.conf": readGhostty(home, "conf.d/window.conf")
+        .replace("window-padding-x = 4", "window-padding-x = 16")
+        .replace("window-padding-y = 4", "window-padding-y = 16"),
+    };
+    for (const [file, contents] of Object.entries(legacyFiles)) {
+      writeFileSync(ghosttyPath(home, file), contents);
+    }
+    const unchangedFiles = ["conf.d/general.conf", "conf.d/appearance.conf"];
+    const inodes = unchangedFiles.map((file) => statSync(ghosttyPath(home, file)).ino);
+    const manual = "# personal override kept outside the managed fragments\n";
+    writeFileSync(ghosttyPath(home, "conf.d/local.conf"), manual);
+
+    const { engine, plan } = await planFor(home, configIds);
+    const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
+    expect(row.decision.action).toBe("configure");
+    expect(row.details.find(({ title }) => title === "Keybindings").lines).toContain(NESTED_CLEAR_REVIEW);
+    expect(row.details.find(({ title }) => title === "Window").lines).toEqual(
+      expect.arrayContaining(["window-padding-x = 4", "window-padding-y = 4"])
+    );
+    await engine.run(plan);
+
+    expect(readGhostty(home, "config")).toContain('config-file = "conf.d/window.conf"');
+    expect(readGhostty(home, "conf.d/window.conf")).toContain("window-padding-x = 4\nwindow-padding-y = 4");
+    expect(readGhostty(home, "conf.d/keybindings.conf")).toContain(NESTED_CLEAR_BINDING);
+    expect(unchangedFiles.map((file) => statSync(ghosttyPath(home, file)).ino)).toEqual(inodes);
+    expect(readGhostty(home, "conf.d/local.conf")).toBe(manual);
+    const next = await planFor(home, configIds);
+    expect(next.plan.rows.find(({ id }) => id === "ghostty-config").decision.action).toBe("reuse");
   });
 
   test("config + theme + Maple writes the activation after both selected pieces are ready", async () => {
@@ -167,6 +238,9 @@ describe("Ghostty configuration plan", () => {
     const theme = plan.rows.find((candidate) => candidate.id === "ghostty-theme");
     const order = plan.rows.map((candidate) => candidate.id);
 
+    expect(theme.details.find(({ title }) => title === "Theme activation").lines[0]).toContain(
+      "will enable theme = suitup and set window padding"
+    );
     expect(order.indexOf("ghostty-theme")).toBeLessThan(order.indexOf("ghostty-config"));
     expect(order.indexOf("font-maple-mono-nf-cn")).toBeLessThan(
       order.indexOf("ghostty-config")
@@ -249,9 +323,13 @@ describe("Ghostty configuration plan", () => {
       "font-maple-mono-nf-cn",
     ]);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
+    const theme = plan.rows.find((candidate) => candidate.id === "ghostty-theme");
 
     expect(row.decision.action).toBe("reuse");
     expect(row.preview).toBe("existing Ghostty configuration preserved");
+    expect(theme.details.find(({ title }) => title === "Theme activation").lines.join(" ")).toContain(
+      "will leave theme activation unchanged"
+    );
     expect(row.focus.join("\n")).toContain("manual: theme = suitup");
     expect(row.focus.join("\n")).toContain('manual: font-family = "Maple Mono NF CN"');
     expect(row.details).toEqual([
@@ -266,6 +344,34 @@ describe("Ghostty configuration plan", () => {
       "# personal\nfont-size = 13\n"
     );
     expect(existsSync(ghosttyPath(home, "conf.d/appearance.conf"))).toBe(false);
+  });
+
+  test.each([
+    ".config/ghostty/conf.d/keybindings.conf",
+    ".config/ghostty/config.ghostty",
+    "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
+  ])("does not override a personal binding in %s", async (relative) => {
+    const home = sandbox();
+    const path = join(home, relative);
+    mkdirSync(dirname(path), { recursive: true });
+    const personal = '# This used to say "Generated by suitup".\nkeybind = "super+shift+k=clear_screen"\n';
+    writeFileSync(path, personal);
+    const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-config"]);
+    expect(plan.rows.find(({ id }) => id === "ghostty-config").decision.action).toBe("reuse");
+    await engine.run(plan);
+    expect(readFileSync(path, "utf8")).toBe(personal);
+    expect(existsSync(ghosttyPath(home, "config"))).toBe(false);
+  });
+
+  test("does not create a legacy configuration outside Ghostty's selected XDG config root", async () => {
+    const home = sandbox();
+    const engine = engineFor(home, {}, { XDG_CONFIG_HOME: join(home, "xdg") });
+    const plan = await createPlan(catalog, ["ghostty-app", "ghostty-config"], { inspect: engine.inspect });
+    const row = plan.rows.find(({ id }) => id === "ghostty-config");
+    expect(row.decision.action).toBe("reuse");
+    expect(row.focus.join(" ")).toContain("XDG_CONFIG_HOME points outside ~/.config");
+    await engine.run(plan);
+    expect(existsSync(ghosttyPath(home, "config"))).toBe(false);
   });
 
   test("does not activate a user-owned theme file", async () => {
@@ -543,51 +649,51 @@ describe("Ghostty configuration plan", () => {
     const home = sandbox();
     const selectedIds = ["ghostty-app", "ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"];
     writeFonts(home, "font-maple-mono-nf-cn");
-    const engine = engineFor(home);
-    const stdout = {
-      text: "",
-      write(chunk) {
-        this.text += chunk;
-      },
-    };
-    const ui = {
-      async runSetupSession(options) {
-        const resolved = await options.resolvePlan({
-          selectedIds,
-          clean: false,
-        });
-        await options.persistSelection();
-        const summary = await options.run({ onEvent: () => {} });
-        return {
-          status: "install",
-          plan: resolved.plan,
-          rebuild: resolved.rebuild,
-          selectedIds,
-          summary,
-        };
-      },
-      confirmAction: async () => false,
-    };
-
-    const result = await runSetupFlow({
-      context: context(home),
-      catalog,
-      engine,
-      ui,
-      accounts: { run: async () => ({ status: "skipped" }) },
-      managedZshFiles: async () => [],
-      stdin: {},
-      stdout,
-    });
-
+    const result = await runReviewedSetup(home, selectedIds);
     expect(result.status).toBe("applied");
-    expect(stdout.text).toContain("Ghostty configuration: appearance: font-size 16");
-    expect(stdout.text).toContain("theme = suitup");
-    expect(stdout.text).toContain('font-family = "Maple Mono NF CN"');
+    expect(result.output).toContain("Ghostty theme: Palette saved. Enabled in the Suitup-managed Ghostty configuration.");
+    expect(result.output).toContain("Ghostty configuration: appearance: font-size 16");
+    expect(result.output).toContain("padding 4/4");
+    expect(result.output).toContain("theme = suitup");
+    expect(result.output).toContain('font-family = "Maple Mono NF CN"');
     expect(readGhostty(home, "conf.d/appearance.conf")).toMatch(/^theme = suitup$/m);
     expect(readGhostty(home, "conf.d/appearance.conf")).toMatch(
       /^font-family = "Maple Mono NF CN"$/m
     );
+    const { plan } = await planFor(home, selectedIds);
+    const theme = plan.rows.find(({ id }) => id === "ghostty-theme");
+    expect(theme.decision.action).toBe("reuse");
+    expect(theme.details.find(({ title }) => title === "Theme activation").lines[0]).toContain(
+      "already sets theme = suitup and window padding"
+    );
+  });
+
+  test("theme alone replaces an old managed palette without changing padding or enabling the theme", async () => {
+    const home = sandbox();
+    const configIds = ["ghostty-app", "ghostty-config"];
+    const preceding = await planFor(home, configIds);
+    await preceding.engine.run(preceding.plan);
+    const window = readGhostty(home, "conf.d/window.conf")
+      .replace("window-padding-x = 4", "window-padding-x = 16")
+      .replace("window-padding-y = 4", "window-padding-y = 16");
+    const themePath = ghosttyPath(home, "themes/suitup");
+    writeFileSync(ghosttyPath(home, "conf.d/window.conf"), window);
+    mkdirSync(dirname(themePath), { recursive: true });
+    writeFileSync(themePath, "# Generated by suitup (ghostty theme preset: suitup)\npalette = 8=#6272a4\n");
+
+    const themeIds = ["ghostty-app", "ghostty-theme"];
+    const { plan } = await planFor(home, themeIds);
+    expect(plan.rows.map(({ id }) => id)).toEqual(themeIds);
+    const theme = plan.rows.find(({ id }) => id === "ghostty-theme");
+    expect(theme.decision.action).toBe("configure");
+    expect(theme.details.find(({ title }) => title === "Theme activation").lines[0]).toContain("Palette only");
+    const result = await runReviewedSetup(home, themeIds);
+    expect(result.status).toBe("applied");
+    expect(result.output).toContain("Palette saved. Setup did not enable the theme.");
+    expect(result.output).toContain("Ghostty configuration controls activation and window padding.");
+    expect(readGhostty(home, "themes/suitup")).toContain("palette = 8=#808090");
+    expect(readGhostty(home, "conf.d/window.conf")).toBe(window);
+    expect(readGhostty(home, "conf.d/appearance.conf")).not.toMatch(/^theme\s*=/m);
   });
 
   test("review expands the exact Ghostty settings inline, scrolls, and collapses at 80x24 and 100x32", async () => {
@@ -630,6 +736,10 @@ describe("Ghostty configuration plan", () => {
       expect(frame()).toContain("esc cancel");
       expect(frame()).toContain("d collapse");
 
+      for (let index = 0; index < 8 && !frame().includes(NESTED_CLEAR_REVIEW); index += 1) {
+        await press("\t");
+      }
+      expect(frame()).toContain(NESTED_CLEAR_REVIEW);
       for (let index = 0; index < 8 && !frame().includes("copy-on-select = false"); index += 1) {
         await press("\t");
       }
