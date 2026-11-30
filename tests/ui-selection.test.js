@@ -190,16 +190,16 @@ describe("selection state", () => {
     ]);
   });
 
-  test("refuses new effective manager conflicts and lets a saved conflict be cleared", () => {
+  test("P10k requires Zinit and locks it while selected", () => {
     const tree = selectionTree(loadCatalog({ platform: "darwin" }));
-    const alternate = ["zsh-config", "oh-my-zsh"];
-    expect(toggleSelection(tree, alternate, "zinit")).toEqual({
-      selectedIds: alternate,
-      notice: "Zinit conflicts with Oh My Zsh. Uncheck one choice.",
+    expect(toggleSelection(tree, ["zsh-config"], "p10k")).toEqual({
+      selectedIds: ["zsh-config"],
+      notice: "Select Zinit first.",
     });
-    expect(
-      toggleSelection(tree, ["zsh-config", "zinit", "oh-my-zsh"], "oh-my-zsh").selectedIds
-    ).toEqual(["zsh-config", "zinit"]);
+    expect(toggleSelection(tree, ["zsh-config", "zinit", "p10k"], "zinit")).toEqual({
+      selectedIds: ["zsh-config", "zinit", "p10k"],
+      notice: "Required by Powerlevel10k. Uncheck it first.",
+    });
   });
 
   test("keeps Fonts and Agents in their own ordered groups and nests visible plugins", () => {
@@ -209,8 +209,9 @@ describe("selection state", () => {
     expect(choicesIn("fonts")).toEqual(["font-maple-mono-nf-cn", "font-monaspace", "font-space-mono"]);
     expect(choicesIn("agents")).toEqual(["opencode-tui", "codex"]);
     const zinit = entries.findIndex(({ entry }) => entry.id === "zinit");
-    expect(entries.slice(zinit, zinit + 3).map(({ entry, depth }) => [entry.id, depth])).toEqual([
+    expect(entries.slice(zinit, zinit + 4).map(({ entry, depth }) => [entry.id, depth])).toEqual([
       ["zinit", 1],
+      ["p10k", 2],
       ["zsh-autosuggestions", 2],
       ["zsh-syntax-highlighting", 2],
     ]);
@@ -369,7 +370,7 @@ describe("selection screen", () => {
     }
   });
 
-  test("keys reject a new Oh My Zsh conflict without unchecking the saved manager", async () => {
+  test("a saved P10k selection without Zinit can be repaired in the picker", async () => {
     const shipped = loadCatalog({ platform: "darwin" });
     const catalog = {
       ...shipped,
@@ -380,19 +381,19 @@ describe("selection screen", () => {
     let text = "";
     stdout.on("data", (chunk) => { text += chunk; });
     const screen = () => visibleScreen(text, 100, 32).join("\n");
-    const previous = { selectedIds: ["zsh-config", "oh-my-zsh"] };
+    const previous = { selectedIds: ["zsh-config", "p10k"] };
     const pending = chooseSetup({ catalog, previous, stdin, stdout });
     try {
-      await vi.waitFor(() => expect(screen()).toContain("■ Oh My Zsh"));
+      await vi.waitFor(() => expect(screen()).toContain("■ Powerlevel10k"));
+      expect(screen()).not.toContain("Oh My Zsh");
       const index = selectionTree(catalog).entries.findIndex(({ entry }) => entry.id === "zinit");
       for (let step = 0; step < index; step += 1) await press(stdin, "\u001b[B");
       stdin.write(" ");
-      await vi.waitFor(() => expect(screen()).toContain("Zinit conflicts with Oh My Zsh"));
-      expect(screen()).toContain("■ Oh My Zsh");
-      expect(screen()).toContain("□ Zinit");
+      await vi.waitFor(() => expect(screen()).toContain("■ Zinit"));
+      expect(screen()).toContain("■ Powerlevel10k");
       expect(screen()).toContain("□ zsh-autosuggestions");
       stdin.write("\r");
-      await expect(pending).resolves.toEqual({ selectedIds: previous.selectedIds, clean: false });
+      await expect(pending).resolves.toEqual({ selectedIds: ["zsh-config", "p10k", "zinit"], clean: false });
     } finally {
       stdin.write("\u0003");
     }

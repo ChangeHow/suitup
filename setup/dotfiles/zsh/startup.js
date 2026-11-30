@@ -1,59 +1,81 @@
-import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { isSuitupManagedZshrc } from "../../../src/utils/config-diff.js";
+import { createHash, randomUUID } from "node:crypto";
+import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { isSuitupManagedZshrc, mergeLineAdditions } from "../../../src/utils/config-diff.js";
 
 export const DISPATCHER = ".config/zsh/shared/startup.zsh";
 const SOURCE = `\\builtin source "$HOME/${DISPATCHER}"`;
 const LOAD = `if [[ -r "$HOME/${DISPATCHER}" ]]; then ${SOURCE}; fi`;
-const BLOCK = `# Suitup Zsh startup (integration only)\n${LOAD}\n# End Suitup Zsh startup\n`;
 const DISPATCHER_HEADER = "# Suitup Zsh dispatcher (managed)\n";
 
-function existingHook(body) {
-  return body.includes(BLOCK) || body.split(/\r?\n/).some((line) => {
-    const command = line.trim();
-    return [LOAD, SOURCE, `source "$HOME/${DISPATCHER}"`, `. "$HOME/${DISPATCHER}"`].includes(command);
-  });
+function fingerprint(info) {
+  return [info.dev, info.ino, info.mode, info.nlink, info.uid, info.gid, info.mtimeNs, info.ctimeNs].join(":");
+}
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function ordinaryFile(info) {
+  return info?.isFile() && info.nlink === 1n && info.uid === BigInt(process.getuid());
+}
+
+function startupSnapshot(path) {
+  const info = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (!info) return null;
+  if (!ordinaryFile(info)) throw new Error(`${path} is not a singly linked file owned by this user.`);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const key = fingerprint(info);
+    if (fingerprint(fstatSync(fd, { bigint: true })) !== key) throw changedStartup(path);
+    const bytes = readFileSync(fd);
+    const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!current || fingerprint(current) !== key) throw changedStartup(path);
+    return { bytes, fingerprint: `${key}:${sha256(bytes)}`, mode: Number(info.mode & 0o777n) };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function changedStartup(path) {
+  return new Error(`${path} changed after Review; rerun setup to review it again.`);
 }
 
 export function inspectStartup(home, env, removed = []) {
   const path = join(home, ".zshrc");
-  if (env.ZDOTDIR && resolve(env.ZDOTDIR) !== resolve(home)) return "manual";
-  if (removed.includes(path)) return "standard";
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info) return "standard";
-  if (!info.isFile() || info.nlink !== 1) return "manual";
-  let body;
-  try {
-    body = readFileSync(path, "utf8");
-  } catch (error) {
-    if (error.code === "EACCES" || error.code === "EPERM") return "manual";
-    throw error;
+  if (env.ZDOTDIR && resolve(env.ZDOTDIR) !== resolve(home)) return { kind: "manual" };
+  let snapshot = null;
+  if (!removed.includes(path)) {
+    try {
+      snapshot = startupSnapshot(path);
+    } catch {
+      return { kind: "manual" };
+    }
   }
-  if (existingHook(body)) return "linked";
-  if (isSuitupManagedZshrc(body)) return "standard";
-  // Legacy append-mode setups can already source individual Suitup modules.
-  if (body.includes("# >>> suitup/") || /^[ \t]*(?:source|\.|source_if_exists)\s+.*\/\.config\/zsh\/(?:core|shared)\//m.test(body)) {
-    return "legacy";
+  const fingerprint = snapshot?.fingerprint ?? null;
+  if (!snapshot || isSuitupManagedZshrc(snapshot.bytes.toString("utf8"))) {
+    return { kind: "standard", fingerprint };
   }
-  return "append";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  return { kind: "replace", fingerprint, backup: join(home, `.zshrc.suitup-backup-${stamp}-${randomUUID().slice(0, 8)}`) };
 }
 
 export function startupReview(startup) {
-  if (startup === "append") return {
-    summary: "Append a load block to ~/.zshrc; keep existing content",
-    lines: [`Append to ~/.zshrc (existing bytes kept):`, ...BLOCK.trimEnd().split("\n")],
+  if (startup.kind === "replace") return {
+    summary: `Back up and replace ~/.zshrc; backup: ~/${basename(startup.backup)}`,
+    lines: [
+      "Save a verified copy of your current ~/.zshrc before replacing it with the managed entry point.",
+      `Backup and restore source: ${startup.backup}`,
+      "To restore, copy that backup over ~/.zshrc.",
+    ],
   };
-  if (startup === "linked") return {
-    summary: "Keep the existing ~/.zshrc load hook",
-    lines: ["Keep the existing ~/.zshrc load hook and all other content.", `Dispatcher: ~/${DISPATCHER}`],
-  };
-  if (startup === "manual") return {
-    summary: "Manual Zsh startup hook; keep ~/.zshrc unchanged",
-    lines: ["In the .zshrc your shell uses, before any early return, add:", LOAD],
-  };
-  if (startup === "legacy") return {
-    summary: "Keep existing Zsh hooks; review manual integration",
-    lines: ["Keep existing Suitup module hooks. To switch to the full entrypoint, replace those hooks manually with:", LOAD],
+  if (startup.kind === "manual") return {
+    summary: "Manual Zsh startup; keep the existing entry point unchanged",
+    lines: [
+      "Suitup cannot safely replace this startup file. Review the .zshrc your shell uses and back it up before making changes.",
+      "If you want that file to load Suitup, add the following before any early return:",
+      LOAD,
+    ],
   };
   return null;
 }
@@ -117,21 +139,88 @@ export function writeDispatcher(home, expected) {
   return { target, changed: true };
 }
 
-export function appendStartup(home) {
-  const path = join(home, ".zshrc");
-  const fd = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+function sameStartup(path, expected) {
+  const current = startupSnapshot(path);
+  if ((current?.fingerprint ?? null) !== expected) throw changedStartup(path);
+  return current;
+}
+
+function writeExclusive(path, bytes, mode) {
+  const fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.nlink !== 1) throw new Error("~/.zshrc changed after Review; no load block was added");
-    const bytes = readFileSync(fd);
-    const body = bytes.toString("utf8");
-    if (existingHook(body)) return false;
-    if (inspectStartup(home, {}) !== "append") throw new Error("~/.zshrc changed after Review; no load block was added");
-    // A blank line also separates the block from a trailing shell continuation.
-    const separator = body.endsWith("\n") || bytes.length === 0 ? "\n" : "\n\n";
-    writeFileSync(fd, `${separator}${BLOCK}`);
-    return true;
+    writeFileSync(fd, bytes);
+    fchmodSync(fd, mode);
+    fsyncSync(fd);
+    const expected = `${fingerprint(fstatSync(fd, { bigint: true }))}:${sha256(bytes)}`;
+    if (startupSnapshot(path)?.fingerprint !== expected) throw new Error(`Verification failed for ${path}`);
+    return expected;
+  } catch (error) {
+    const created = fstatSync(fd, { bigint: true });
+    const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (current?.dev === created.dev && current.ino === created.ino) rmSync(path, { force: true });
+    throw error;
   } finally {
     closeSync(fd);
   }
+}
+
+function publishStartup(path, bytes, mode, expected, verifyBackup) {
+  const staged = `${path}.suitup-${randomUUID()}.tmp`;
+  writeExclusive(staged, bytes, mode);
+  try {
+    if (expected === null) {
+      linkSync(staged, path);
+    } else {
+      verifyBackup?.();
+      sameStartup(path, expected);
+      renameSync(staged, path);
+    }
+  } finally {
+    rmSync(staged, { force: true });
+  }
+}
+
+function replacementBackup(home, startup) {
+  if (!startup.backup || dirname(startup.backup) !== home ||
+      !basename(startup.backup).startsWith(".zshrc.suitup-backup-")) {
+    throw new Error("No reviewed sibling backup path for ~/.zshrc.");
+  }
+  return startup.backup;
+}
+
+export function writeStartup(home, startup, template) {
+  const path = join(home, ".zshrc");
+  const current = sameStartup(path, startup.fingerprint);
+  const bytes = Buffer.from(template, "utf8");
+  if (startup.kind === "standard") {
+    const managed = current ? Buffer.from(mergeLineAdditions(current.bytes.toString("utf8"), template)) : bytes;
+    if (current?.bytes.equals(managed)) return false;
+    publishStartup(path, managed, current?.mode ?? 0o644, startup.fingerprint);
+    return true;
+  }
+  const backup = replacementBackup(home, startup);
+  if (!current) throw changedStartup(path);
+  const backupFingerprint = writeExclusive(backup, current.bytes, current.mode);
+  try {
+    publishStartup(path, bytes, current.mode, startup.fingerprint, () => sameStartup(backup, backupFingerprint));
+  } catch (error) {
+    throw new Error(`${error.message} Your verified Zsh startup backup is at ${backup}.`);
+  }
+  return true;
+}
+
+export function restoreStartup(home, startup, template) {
+  if (startup?.kind !== "replace") return;
+  const backup = replacementBackup(home, startup);
+  const path = join(home, ".zshrc");
+  const current = startupSnapshot(path);
+  if (current?.fingerprint === startup.fingerprint) return;
+  const prior = startupSnapshot(backup);
+  if (!prior) return;
+  const reviewed = startup.fingerprint.split(":");
+  if (sha256(prior.bytes) !== reviewed.at(-1) || prior.mode !== Number(BigInt(reviewed[2]) & 0o777n) ||
+      current?.bytes.toString("utf8") !== template) {
+    throw new Error(`Cannot safely restore ~/.zshrc; the startup file or backup changed. Backup: ${backup}`);
+  }
+  publishStartup(path, prior.bytes, prior.mode, current.fingerprint);
 }

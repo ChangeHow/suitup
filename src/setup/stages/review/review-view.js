@@ -3,92 +3,54 @@ import { Box, Text, useInput, useWindowSize } from "ink";
 import { fontRecipeLines } from "../../font-preset.js";
 import { SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
 import { theme } from "../../shared/theme.js";
-import { padTo, truncate, wrapLine, wrapList } from "../../shared/text.js";
+import { truncate, wrapLine, wrapList } from "../../shared/text.js";
 import {
   dependencySummary,
-  hasRowDetails,
-  reviewGroups,
-  rowDetail,
   skipReasonDetail,
   skipReasonLabel,
   summaryCounts,
   targetLines,
 } from "./plan-view.js";
 
-const COLUMN_GAP = 2;
 const EMPTY_EXPANDED = new Set();
+const INDENT = "  ";
+const ACTIONS = {
+  install: { label: "Install", color: theme.green },
+  configure: { label: "Configure", color: theme.accent },
+  reuse: { label: "Reuse", color: theme.accent2 },
+  account: { label: "Optional account", color: theme.accent2 },
+  skip: { label: "Skip", color: theme.red },
+};
 
-function columnWidths(width) {
-  const available = Math.max(20, width - COLUMN_GAP);
-  const label = Math.max(10, Math.round(available * 0.4));
-  return { label, desc: Math.max(10, available - label) };
+function isManualSetup(row) {
+  return row.decision.action === "skip" && row.decision.reason === "manual-install";
 }
 
-function dependencySuffix(row) {
-  const required = new Set(
-    Array.isArray(row.requiredDependencies) ? row.requiredDependencies : []
-  );
-  const dependencies = (row.dependencies ?? []).filter((id) => !required.has(id));
-  return dependencies.length > 0 ? ` \u00b7 after ${dependencies.join(", ")}` : "";
-}
-
-function actionCue(row, groupAction) {
-  const action = row.decision?.action;
-  return action && groupAction && action !== groupAction ? action : "";
-}
-
-function rowDescription(row, groupAction = null, rowTitles = null) {
-  let description = "";
-  if (row.decision.action === "skip") {
-    description = skipReasonLabel(row);
-  } else if (row.extension) {
-    description = rowDetail(row, 76, rowTitles).join(" \u00b7 ");
-  } else if (typeof row.preview === "string" && row.preview.length > 0) {
-    description = `${row.preview}${dependencySuffix(row)}`;
-  } else if (row.kind === "config") {
-    const targets = row.decision.targets ?? [];
-    const first = targets[0] ?? "";
-    const more = targets.length > 1 ? ` and ${targets.length - 1} more` : "";
-    description = first ? `${first}${more}${dependencySuffix(row)}` : "";
-  } else {
-    const fontRecipes = fontRecipeLines(row);
-    if (fontRecipes.length > 0) {
-      description = `${fontRecipes.join(" or ")}${dependencySuffix(row)}`;
-    }
+function rowDescription(row) {
+  if (row.decision.action === "skip") return skipReasonLabel(row);
+  if (row.zshStartup === "replace") return "Back up and replace ~/.zshrc";
+  // Show the actual operation when installing a repair or touching startup files.
+  if (row.preview && (row.decision.action === "install" || (row.zshStartup && row.zshStartup !== "standard"))) {
+    return row.preview;
   }
-  const outsideBranch = (row.requiredDependencies ?? []).filter((id) => {
-    const title = rowTitles?.get(id);
-    return id !== row.displayParentId && title && title !== row.title;
-  });
-  const requires = outsideBranch.length > 0 && row.decision.action !== "skip"
-    ? `requires ${outsideBranch.map((id) => rowTitles.get(id)).join(", ")}`
-    : "";
-  return [actionCue(row, groupAction), description, requires].filter(Boolean).join(" \u00b7 ");
+  return row.description || (row.extension && `Extension from ${row.extension.source.host}`) || row.preview || "";
 }
 
-function rowContent(row, labelWidth, descWidth, expanded, { groupAction = null, rowTitles = null } = {}) {
-  const description = rowDescription(row, groupAction, rowTitles);
-  const descLines = description ? wrapLine(description, descWidth) : [];
-  const marker = row.kind === "config" || row.extension ? (expanded ? "- " : "+ ") : "";
-  const depth = Math.min(Math.max(0, row.depth), Math.floor((labelWidth - marker.length - 4) / 2));
-  const prefix = `${"  ".repeat(depth)}${marker}`;
-  const labelLines = wrapLine(row.title, Math.max(1, labelWidth - prefix.length)).map(
-    (line, index) =>
-      index === 0 ? `${prefix}${line}` : `${" ".repeat(prefix.length)}${line}`
-  );
-  return {
-    labelLines,
-    descLines,
-    height: Math.max(1, labelLines.length, descLines.length),
-  };
-}
-
-function expandedLines(row, width, rowTitles = null) {
+function expandedLines(row, width, rowTitles, description = "") {
   const lines = [];
+  const descriptionFits = wrapLine(description, width - 2).length === 1;
   if (row.decision?.action === "skip") {
-    lines.push({ type: "section", text: "  Skipped" });
-    for (const part of wrapLine(skipReasonDetail(row), Math.max(8, width - 6))) {
-      lines.push({ type: "detail", text: `    ${part}` });
+    const reason = skipReasonDetail(row);
+    const moreReason = !isManualSetup(row) && reason !== description;
+    if (moreReason || !descriptionFits) {
+      lines.push({ type: "section", text: "  Skip reason" });
+      for (const part of wrapLine(reason, Math.max(8, width - 6))) {
+        lines.push({ type: "detail", text: `    ${part}` });
+      }
+    }
+  } else if (!descriptionFits && description !== row.preview) {
+    for (const part of wrapLine(description, width - 2)) {
+      lines.push({ type: "detail", text: `  ${part}` });
     }
   }
   if (row.decision?.reason === "rebuild") {
@@ -97,13 +59,18 @@ function expandedLines(row, width, rowTitles = null) {
       text: "  Clean & Install removes these files before this row runs",
     });
   }
-  if (row.implied && row.id !== SPOTLIGHT_SHORTCUT_ID) {
-    lines.push({ type: "detail", text: "  included as a dependency" });
-  }
   const dependencyLine = dependencySummary(row, rowTitles);
   if (dependencyLine) {
     for (const part of wrapLine(dependencyLine, width - 2)) {
       lines.push({ type: "detail", text: `  ${part}` });
+    }
+  }
+  if (row.requiredDependencies) {
+    const after = (row.dependencies ?? []).filter((id) => !row.requiredDependencies.includes(id));
+    if (after.length > 0) {
+      for (const part of wrapLine(`after ${after.map((id) => rowTitles.get(id) ?? id).join(", ")}`, width - 2)) {
+        lines.push({ type: "detail", text: `  ${part}` });
+      }
     }
   }
   if (row.extension) {
@@ -123,7 +90,8 @@ function expandedLines(row, width, rowTitles = null) {
       text: "    Suitup does not edit your Ghostty config or font size.",
     });
   }
-  for (const line of row.focus ?? []) {
+  for (const line of new Set([row.preview, ...(row.focus ?? [])].filter(Boolean))) {
+    if (line === description && descriptionFits) continue;
     for (const part of wrapLine(line, Math.max(8, width - 4))) {
       lines.push({ type: "detail", text: `  ${part}` });
     }
@@ -153,50 +121,61 @@ function expandedLines(row, width, rowTitles = null) {
   return lines;
 }
 
-function buildLayout(plan, expanded, { width, labelWidth, descWidth, dryRun }) {
-  const groups = reviewGroups(plan.rows);
-  const ordered = groups.flatMap((group) => group.rows);
-  const indexById = new Map(ordered.map((row, index) => [row.id, index]));
+function buildLayout(plan, expanded, { width, dryRun }) {
+  const requiredIds = new Set(plan.rows.flatMap((row) => row.requiredDependencies ?? []));
+  const explicitIds = new Set(plan.selectedIds);
+  const bundled = new Map(plan.rows
+    .filter((row) => row.implied && !explicitIds.has(row.id) && requiredIds.has(row.id))
+    .map((row) => [row.id, row]));
+  const visibleRows = plan.rows.filter((row) => !bundled.has(row.id) && !isManualSetup(row));
+  const skippedRows = visibleRows.filter((row) => row.decision.action === "skip");
+  const regularRows = visibleRows.filter((row) => row.decision.action !== "skip");
+  const ordered = [...regularRows, ...skippedRows];
   const rowTitles = new Map(plan.rows.map((row) => [row.id, row.title]));
   const lines = [];
   const ranges = [];
 
-  groups.forEach((group, groupIndex) => {
-    if (groupIndex > 0) {
-      lines.push({ type: "blank", key: `spacer:${group.action}` });
+  ordered.forEach((row, index) => {
+    if (index === regularRows.length) {
+      lines.push({ type: "skip-heading", key: "skip-heading", text: `Skip (${skippedRows.length})` });
     }
-    lines.push({ type: "heading", key: `heading:${group.action}`, text: group.label, action: group.action });
-    for (const row of group.rows) {
-      const content = rowContent(row, labelWidth, descWidth, expanded.has(row.id), {
-        groupAction: group.action,
-        rowTitles,
-      });
-      const start = lines.length;
-      for (let index = 0; index < content.height; index += 1) {
-        lines.push({
-          type: "row",
-          key: `row:${row.id}:${index}`,
-          row,
-          label: content.labelLines[index] ?? "",
-          desc: content.descLines[index] ?? "",
-        });
-      }
-      if (expanded.has(row.id)) {
-        for (const line of expandedLines(row, width, rowTitles)) {
-          lines.push({ ...line, key: `expanded:${row.id}:${lines.length}` });
+    const start = lines.length;
+    const description = rowDescription(row).replace(/\s+/g, " ").trim();
+    const details = expandedLines(row, width - INDENT.length, rowTitles, description);
+    const canExpand = details.length > 0;
+    const isExpanded = canExpand && expanded.has(row.id);
+    lines.push({ type: "title", key: `title:${row.id}`, row, canExpand, isExpanded });
+    if (description) {
+      lines.push({ type: "description", key: `description:${row.id}`, row, text: `${INDENT}${INDENT}${description}` });
+    }
+    if (isExpanded) {
+      const appendDetails = (itemLines) => {
+        for (const line of itemLines) {
+          lines.push({ ...line, text: `${INDENT}${line.text}`, key: `expanded:${row.id}:${lines.length}` });
         }
-        lines.push({ type: "blank", key: `expanded-end:${row.id}` });
-      }
-      ranges.push({
-        id: row.id,
-        index: indexById.get(row.id),
-        start,
-        end: lines.length,
-      });
+      };
+      appendDetails(details);
+      const seen = new Set([row.id]);
+      const appendBundled = (item) => {
+        for (const id of item.requiredDependencies ?? []) {
+          const peer = bundled.get(id);
+          if (!peer || seen.has(id)) continue;
+          seen.add(id);
+          lines.push({
+            type: "section",
+            key: `peer:${row.id}:${id}`,
+            text: `${INDENT}${INDENT}Bundled: ${ACTIONS[peer.decision.action].label} \u00b7 ${peer.title}`,
+          });
+          appendDetails(expandedLines(peer, width - INDENT.length, rowTitles));
+          appendBundled(peer);
+        }
+      };
+      appendBundled(row);
     }
+    ranges.push({ id: row.id, index, start, end: lines.length, canExpand });
   });
 
-  if (groups.length === 0) {
+  if (ordered.length === 0 && plan.selectedIds.length === 0) {
     lines.push({
       type: "message",
       key: "empty",
@@ -230,6 +209,8 @@ function fixedBlocks(plan, rebuild, rows, columns, dryRun) {
   const rebuildBlock = rebuildLines.length > 0 ? 1 + rebuildLines.length : 0;
   const blockerBlock =
     blockerLines.length > 0 ? 1 + 1 + shownBlockers.length + (moreBlockers > 0 ? 1 : 0) : 0;
+  const selectedIds = new Set(plan.selectedIds);
+  const manualGuides = plan.rows.filter((row) => selectedIds.has(row.id) && isManualSetup(row)).length;
   const spotlight = plan.rows.find((row) => row.id === SPOTLIGHT_SHORTCUT_ID);
   const shortcutWarning = plan.canApply && spotlight?.decision.action === "configure"
     ? wrapLine(
@@ -237,36 +218,38 @@ function fixedBlocks(plan, rebuild, rows, columns, dryRun) {
         width - 4
       )
     : [];
-  const contentHeight = Math.max(1, rows - 2);
+  // Count, footer and the separator above the footer take three fixed lines.
   const viewportLines = Math.max(
     3,
-    contentHeight - 1 - shortcutWarning.length - rebuildBlock - 1 - blockerBlock - 2
+    rows - 3 - Number(manualGuides > 0) - shortcutWarning.length - rebuildBlock - blockerBlock
   );
-  return { rebuildLines, shownBlockers, moreBlockers, shortcutWarning, viewportLines };
+  return { rebuildLines, shownBlockers, moreBlockers, manualGuides, shortcutWarning, viewportLines };
 }
 
-function headingColor(action) {
-  return action === "skip" ? theme.yellow : action === "reuse" ? theme.muted : theme.accent;
-}
-
-function renderLine(line, index, { focusedId, lineWidth, labelWidth }) {
+function renderLine(line, { focusedId, lineWidth }) {
   if (line.type === "blank") {
-    return h(Text, { key: line.key ?? `blank:${index}`, color: theme.faint }, " ");
-  }
-  if (line.type === "heading") {
-    return h(Text, { key: line.key, bold: true, color: headingColor(line.action) }, line.text);
+    return h(Text, { key: line.key }, " ");
   }
   if (line.type === "message") {
     return h(Text, { key: line.key, color: theme.yellow }, line.text);
   }
+  if (line.type === "skip-heading") {
+    return h(
+      Text,
+      { key: line.key, bold: true, color: theme.red, wrap: "truncate" },
+      line.text,
+      h(Text, { color: theme.border }, ` ${"\u2500".repeat(lineWidth - line.text.length - 1)}`)
+    );
+  }
   if (line.type === "section") {
-    return h(Text, { key: line.key, bold: true, color: theme.accent2 }, line.text);
+    return h(Text, { key: line.key, bold: true, color: theme.accent2, wrap: "truncate" }, line.text);
   }
   if (line.type === "detail") {
     return h(Text, { key: line.key, color: theme.muted, wrap: "truncate" }, line.text);
   }
 
   const focused = line.row.id === focusedId;
+  const action = ACTIONS[line.row.decision.action];
   return h(
     Box,
     {
@@ -275,21 +258,18 @@ function renderLine(line, index, { focusedId, lineWidth, labelWidth }) {
       width: lineWidth,
       backgroundColor: focused ? theme.focus : undefined,
     },
-    h(
-      Text,
-      { color: focused ? theme.focusText : theme.text, wrap: "truncate" },
-      padTo(line.label, labelWidth)
-    ),
-    line.desc
+    line.type === "title"
       ? h(
           Text,
-          {
-            color: focused ? theme.focusMuted : theme.muted,
-            wrap: "truncate",
-          },
-          `  ${line.desc}`
+          { bold: true, color: theme.text, wrap: "truncate" },
+          line.canExpand ? (line.isExpanded ? "- " : "+ ") : INDENT,
+          h(Text, { color: action.color }, action.label),
+          line.row.requiredDependencies?.length > 0
+            ? h(Text, null, " \u00b7 ", h(Text, { color: theme.yellow }, "Peer install"))
+            : null,
+          ` \u00b7 ${line.row.title}`
         )
-      : null
+      : h(Text, { color: theme.focusMuted, wrap: "truncate" }, line.text)
   );
 }
 
@@ -305,10 +285,9 @@ export function ReviewView({
 }) {
   const width = Math.max(30, columns);
   const lineWidth = width - 4;
-  const { label: labelWidth, desc: descWidth } = columnWidths(lineWidth);
   const expandedIds = expanded instanceof Set ? expanded : new Set(expanded ?? []);
   const fixed = fixedBlocks(plan, rebuild, rows, columns, dryRun);
-  const layout = buildLayout(plan, expandedIds, { width: lineWidth, labelWidth, descWidth, dryRun });
+  const layout = buildLayout(plan, expandedIds, { width: lineWidth, dryRun });
   const ordered = layout.ordered;
   const focusedIndex = ordered.length
     ? Math.max(0, Math.min(focusIndex, ordered.length - 1))
@@ -322,9 +301,12 @@ export function ReviewView({
     visible.push({ type: "blank", key: `blank:${visible.length}` });
   }
   const focusedExpanded = focused ? expandedIds.has(focused.id) : false;
-  const focusedCanExpand = hasRowDetails(focused);
+  const focusedCanExpand = layout.ranges[focusedIndex]?.canExpand;
   const counts = summaryCounts(plan);
-  const footer = ["\u2191/\u2193 move", "tab page"];
+  const lineRange = maxOffset > 0
+    ? ` \u00b7 Lines ${offset + 1}\u2013${offset + fixed.viewportLines} of ${layout.lines.length}`
+    : "";
+  const footer = ordered.length > 0 ? ["\u2191/\u2193 move", "tab page"] : [];
   if (focusedCanExpand) footer.push(focusedExpanded ? "d collapse" : "d expand");
   if (plan.canApply) {
     footer.push(dryRun ? "enter confirm preview" : "enter apply", "esc cancel");
@@ -334,12 +316,16 @@ export function ReviewView({
 
   return h(
     Box,
-    { flexDirection: "column", paddingX: 2, paddingY: 1, width },
+    { flexDirection: "column", paddingX: 2, width },
     h(
       Text,
-      { color: theme.muted },
-      `${counts.selected} selected \u00b7 ${counts.rows} ${counts.rows === 1 ? "task" : "tasks"}`
+      { color: theme.focusMuted, wrap: "truncate" },
+      `${counts.selected} selected \u00b7 ${counts.rows} ${counts.rows === 1 ? "task" : "tasks"}${lineRange}`
     ),
+    fixed.manualGuides > 0
+      ? h(Text, { color: theme.focusMuted, wrap: "truncate" },
+          `Manual setup guides after ${dryRun ? "real " : ""}setup: ${fixed.manualGuides}`)
+      : null,
     ...fixed.shortcutWarning.map((line, index) =>
       h(Text, { key: `spotlight-warning:${index}`, color: theme.yellow }, line)
     ),
@@ -359,14 +345,8 @@ export function ReviewView({
       : null,
     h(
       Box,
-      { flexDirection: "column", marginTop: 1 },
-      ...visible.map((line, index) =>
-        renderLine(line, index, {
-          focusedId,
-          lineWidth,
-          labelWidth,
-        })
-      )
+      { flexDirection: "column" },
+      ...visible.map((line) => renderLine(line, { focusedId, lineWidth }))
     ),
     plan.blockers.length > 0
       ? h(
@@ -387,7 +367,7 @@ export function ReviewView({
       : null,
     h(
       Text,
-      { color: plan.canApply ? theme.faint : theme.yellow, marginTop: 1 },
+      { color: plan.canApply ? theme.focusMuted : theme.yellow, marginTop: 1, wrap: "truncate" },
       footer.join("  \u00b7  ")
     )
   );
@@ -409,9 +389,8 @@ export function ReviewApp({
   const [scrollOffset, setScrollOffset] = useState(0);
   const width = Math.max(30, columns);
   const lineWidth = width - 4;
-  const { label: labelWidth, desc: descWidth } = columnWidths(lineWidth);
   const fixed = fixedBlocks(plan, rebuild, rows, columns, dryRun);
-  const layoutOptions = { width: lineWidth, labelWidth, descWidth, dryRun };
+  const layoutOptions = { width: lineWidth, dryRun };
   const layout = buildLayout(plan, expanded, layoutOptions);
   const ordered = layout.ordered;
   const focusedIndex = ordered.length
@@ -441,7 +420,7 @@ export function ReviewApp({
   };
 
   const toggleExpand = () => {
-    if (!hasRowDetails(focused)) return;
+    if (!layout.ranges[focusedIndex]?.canExpand) return;
     const next = new Set(expanded);
     if (next.has(focused.id)) next.delete(focused.id);
     else next.add(focused.id);
@@ -455,7 +434,7 @@ export function ReviewApp({
   const page = (delta) => {
     const nextOffset = Math.max(
       0,
-      Math.min(offset + delta * fixed.viewportLines, maxOffset)
+      Math.min(offset + delta * (fixed.viewportLines - 1), maxOffset)
     );
     setScrollOffset(nextOffset);
     const target =

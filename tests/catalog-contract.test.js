@@ -33,12 +33,13 @@ describe("catalog contract", () => {
     ]);
     expect(byId.get("ghostty-theme").defaultOnFresh).toBe(false);
     expect(byId.get("homebrew").defaultOnFresh).toBe(false);
-    expect(catalog.entries.filter((entry) => entry.dependsOn.includes("homebrew")).map(({ id }) => id)).toEqual(["itsycal"]);
+    expect(catalog.entries.filter((entry) => entry.dependsOn.includes("homebrew")).map(({ id }) => id))
+      .toEqual(["itsycal", "postman", "font-space-mono", "eza", "htop", "tree", "jq"]);
     expect(byId.get("aliases").defaultOnFresh).toBe(true);
     expect(byId.get("p10k").defaultOnFresh).toBe(true);
 
-    expect(byId.get("zinit").conflicts).toContain("oh-my-zsh");
-    expect(byId.get("oh-my-zsh").conflicts).toContain("zinit");
+    expect(byId.get("p10k").dependsOn).toEqual(["zinit"]);
+    expect(byId.has("oh-my-zsh")).toBe(false);
     expect(byId.get("git-cz").dependsOn).toContain("commitizen");
     expect(byId.get("vscode-code").dependsOn).toContain("vscode-app");
 

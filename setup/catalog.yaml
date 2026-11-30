@@ -6,10 +6,8 @@
 # Resource `from` paths are relative to the setup/ directory. `to` paths are
 # the installed home paths and are kept in sync with the shipped dotfiles.
 #
-# `installer: manual` entries are intentionally visible even though this
-# release has no verified non-Homebrew installer for them. They are never
-# reported as installed and the engine blocks them instead of pretending to
-# succeed.
+# `installer: manual` entries are visible in the picker and receive manual
+# setup guidance instead of running an installer.
 version: 1
 
 groups:
@@ -28,7 +26,7 @@ groups:
     description: Desktop applications.
   - id: fonts
     label: Fonts
-    description: Font presets and manual font options.
+    description: Optional fonts and terminal font presets.
   - id: developer-tools
     label: Developer tools
     description: Runtimes and command-line tools.
@@ -45,7 +43,7 @@ groups:
 entries:
   - id: homebrew
     label: Homebrew
-    description: Optional package manager; also required by Itsycal.
+    description: Optional package manager required by selected formulae and casks.
     group: foundations
     source: homebrew
     installer: homebrew
@@ -116,12 +114,12 @@ entries:
 
   - id: p10k
     label: Powerlevel10k
-    description: Recommended prompt. First configuration stays manual.
+    description: Powerlevel10k prompt theme installed through Zinit.
     group: shell
-    source: dotfile
+    source: git
     installer: p10k
     kind: software
-    dependsOn: [zsh-config]
+    dependsOn: [zinit]
     defaultOnFresh: true
     targets:
       - ~/.config/zsh/shared/prompt.zsh
@@ -135,7 +133,6 @@ entries:
     installer: zinit
     kind: software
     dependsOn: [zsh-config]
-    conflicts: [oh-my-zsh]
     defaultOnFresh: true
     targets:
       - ~/.config/zsh/shared/plugins.zsh
@@ -143,23 +140,6 @@ entries:
     resources:
       - from: dotfiles/zsh/shared/plugins.zsh
         to: ~/.config/zsh/shared/plugins.zsh
-
-  - id: oh-my-zsh
-    label: Oh My Zsh
-    description: Alternative plugin framework. Mutually exclusive with Zinit.
-    group: shell
-    source: git
-    installer: oh-my-zsh
-    kind: software
-    dependsOn: [zsh-config]
-    conflicts: [zinit]
-    defaultOnFresh: false
-    targets:
-      - ~/.config/zsh/shared/omz.zsh
-      - ~/.config/zsh/shared/plugin-manager.zsh
-    resources:
-      - from: dotfiles/zsh/shared/omz.zsh
-        to: ~/.config/zsh/shared/omz.zsh
 
   - id: zsh-autosuggestions
     label: zsh-autosuggestions
@@ -356,14 +336,16 @@ entries:
 
   - id: postman
     label: Postman
-    description: API client. Install manually.
+    description: API client installed through Homebrew Cask.
     group: apps
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: postman-app
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
     targets:
-      - /Applications/Postman.app
+      - ~/Applications/Postman.app
 
   - id: paper
     label: Pap.er
@@ -441,12 +423,20 @@ entries:
 
   - id: font-space-mono
     label: Space Mono
-    description: Monospace typeface. Install manually.
+    description: Four monospace faces installed through Homebrew Cask.
     group: fonts
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: font-space-mono
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
+    fontFamily: Space Mono
+    targets:
+      - ~/Library/Fonts/SpaceMono-Bold.ttf
+      - ~/Library/Fonts/SpaceMono-BoldItalic.ttf
+      - ~/Library/Fonts/SpaceMono-Italic.ttf
+      - ~/Library/Fonts/SpaceMono-Regular.ttf
 
   - id: fnm-node
     label: fnm and Node.js
@@ -498,11 +488,13 @@ entries:
 
   - id: eza
     label: eza
-    description: Colorful replacement for ls. Install manually.
+    description: Colorful replacement for ls, installed through Homebrew.
     group: developer-tools
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: eza
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
 
   - id: fzf
@@ -604,29 +596,35 @@ entries:
 
   - id: htop
     label: htop
-    description: Interactive process monitor. Install manually.
+    description: Interactive process monitor installed through Homebrew.
     group: developer-tools
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: htop
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
 
   - id: tree
     label: tree
-    description: Display a directory tree. Install manually.
+    description: Display a directory tree.
     group: developer-tools
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: tree
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
 
   - id: jq
     label: jq
-    description: Query and transform JSON. Install manually.
+    description: Query and transform JSON. Reuses macOS jq when available.
     group: developer-tools
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: jq
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
 
   - id: commitizen

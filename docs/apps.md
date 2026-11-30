@@ -12,31 +12,37 @@ Current catalog groups, in list order:
 
 | Group | Prechecked on a first run | Opt-in | Manual install only |
 |-------|---------------------------|--------|---------------------|
-| Foundations | — | Homebrew (required by Itsycal) | — |
-| Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit and its zsh-autosuggestions and zsh-syntax-highlighting plugins | Oh My Zsh | — |
+| Foundations | — | Homebrew | — |
+| Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | — | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Pap.er, Snipaste, Bitwarden | Postman |
-| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon | Space Mono |
-| Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI | eza, htop, tree, jq |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden | — |
+| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon, Space Mono | — |
+| Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, htop, tree, jq | — |
 | Agents | — | OpenCode TUI, Codex CLI | — |
 | Integrations | VS Code command | — | — |
 | System (macOS) | — | [Dock configuration, Pointer size, Trackpad tap to click, Trackpad three-finger drag](../README.md#macos-system-settings) | — |
 
-Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools stay under `~/.local/bin`. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
+Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools managed by Suitup use `~/.local/bin` except for Homebrew formulae. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
-If no usable copy exists, Review offers to reinstall a damaged bundle at the intended user path. Suitup validates the download in a same-volume staging directory and replaces the old bundle only if its bundle ID matches the download or the intended `.app` folder is empty. If the final move fails, Suitup restores the original or reports its recovery path. Unrecognized entries such as unrelated files or damaged symlinks are left untouched. These checks do not verify signatures or launch apps.
+If no usable copy exists, Review offers to reinstall a damaged bundle at the intended user path. Suitup validates direct downloads in a same-volume staging directory and checks the app produced by a Homebrew cask at the user destination. Only an empty `.app` folder or a recognized bundle can be replaced. If installation fails after the original is backed up, Suitup restores it or reports its recovery path. Unrecognized entries such as unrelated files or damaged symlinks are left untouched. These checks do not verify signatures or launch apps.
 
 Ghostty, the installable Apps and Fonts choices, and bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are macOS-only; selecting one on another platform blocks the plan. Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its row is Skipped with that reason. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
-The two Zsh plugins require Zinit. Zinit and Oh My Zsh require Zsh configuration and conflict with each other; Shell aliases and Powerlevel10k also require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
+Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
 
 On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
-Choices in the last column have no automatic installer in this release. They stay visible, review lists them as Skipped with the reason `manual install required`, and they do not block the rest of the plan.
+For choices marked manual-only, Review counts them in its manual setup guide note. They do not block the rest of the plan.
+
+## Homebrew choices
+
+On macOS, select **Foundations → Homebrew** before selecting Itsycal, Postman, Space Mono, or any of the four formulae: [`eza`](https://formulae.brew.sh/formula/eza), [`htop`](https://formulae.brew.sh/formula/htop), [`tree`](https://formulae.brew.sh/formula/tree), and [`jq`](https://formulae.brew.sh/formula/jq). If Homebrew fails, its dependent installs are skipped. A usable command already on `PATH` (including macOS's `/usr/bin/jq` on macOS 15 and later) or in Homebrew's `bin` is reused. New formula commands stay in Homebrew's `bin` (normally `/opt/homebrew/bin` on Apple Silicon or `/usr/local/bin` on Intel); Setup creates no extra links or PATH entries for them.
+
+The [Postman cask](https://formulae.brew.sh/cask/postman) installs `~/Applications/Postman.app` when no usable copy exists. The [Space Mono cask](https://formulae.brew.sh/cask/font-space-mono) installs its four faces into `~/Library/Fonts`. It reuses a complete set and skips installation if the user font directory has an existing face but the set is incomplete, preserving the original files. Setup prints `font-family = "Space Mono"` after success or reuse; applying it in Ghostty is manual.
 
 ## Itsycal
 
-[Itsycal](https://www.mowglii.com/itsycal/) is an optional menu bar calendar and the only app that requires Homebrew. Select Homebrew before selecting Itsycal. Review shows whether Homebrew will be installed or reused. If Homebrew fails, Itsycal is skipped. The [official cask](https://formulae.brew.sh/cask/itsycal) selects and verifies the compatible release on systems supported by Homebrew. Suitup limits the cask install to the user Applications folder (`~/Applications/Itsycal.app` by default), reuses usable copies without upgrading them, and does not launch the app or configure Calendar access.
+[Itsycal](https://www.mowglii.com/itsycal/) is an optional menu bar calendar. The [official cask](https://formulae.brew.sh/cask/itsycal) selects and verifies the compatible release on systems supported by Homebrew. Suitup limits the cask install to the user Applications folder (`~/Applications/Itsycal.app` by default), reuses usable copies without upgrading them, and does not launch the app or configure Calendar access.
 
 ## Snipaste and Bitwarden
 

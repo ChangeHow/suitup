@@ -176,10 +176,12 @@ test.each([[80, true], [100, false]])(
       await vi.waitFor(() => expect(frame()).toContain("space toggle"));
       stdin.write("\r");
       await vi.waitFor(() => expect(frame()).toContain(dryRun ? "enter confirm" : "enter apply"));
-      expect(frame()).toContain("Dock configuration");
-      expect(frame()).toContain("Clear pins · enable auto-hide");
+      expect(frame()).toContain("Configure · Dock configuration");
+      expect(frame()).toContain("Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.");
+      expect(frame()).not.toContain("Clear pins · enable auto-hide");
       stdin.write("d");
       await vi.waitFor(() => expect(frame()).toContain("No pinned apps, folders, or documents."));
+      expect(frame()).toContain("Clear pins · enable auto-hide");
       expect(frame()).toContain("Other Dock settings, apps, and files stay as they are.");
       expect(frame()).toContain("back up your Dock preferences");
       expect(output).not.toContain("fake-private");

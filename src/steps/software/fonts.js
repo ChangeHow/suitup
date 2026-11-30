@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  accessSync,
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -83,6 +85,64 @@ export function fontRoots(context) {
 
 function hasFont(context, target) {
   return fontRoots(context).some((root) => isFontFile(join(root, target)));
+}
+
+const SPACE_MONO_FILES = [
+  "SpaceMono-Bold.ttf",
+  "SpaceMono-BoldItalic.ttf",
+  "SpaceMono-Italic.ttf",
+  "SpaceMono-Regular.ttf",
+];
+
+export function spaceMonoFontAdapter(homebrew) {
+  function inspectLocation(context) {
+    const [fontDirectory] = fontRoots(context);
+    if (SPACE_MONO_FILES.every((file) => hasFont(context, file))) {
+      return { installed: true };
+    }
+    for (const directory of [join(context.home, "Library"), fontDirectory]) {
+      const entry = lstatSync(directory, { throwIfNoEntry: false });
+      if (entry && !entry.isDirectory()) {
+        return { blocked: true, blockReason: `Space Mono needs a real user font directory: ${directory}` };
+      }
+    }
+    const occupied = SPACE_MONO_FILES.find((file) =>
+      lstatSync(join(fontDirectory, file), { throwIfNoEntry: false })
+    );
+    if (occupied) {
+      return {
+        blocked: true,
+        blockReason: `Space Mono Cask installs all four faces together. ${join(fontDirectory, occupied)} already exists and was kept.`,
+      };
+    }
+    return { fontDirectory };
+  }
+
+  return {
+    lane: "fonts",
+    lanes: ["homebrew"],
+    inspect(_entry, context) {
+      const { fontDirectory, ...inspection } = inspectLocation(context);
+      return inspection;
+    },
+    async apply(_row, context) {
+      const { installed, blocked, blockReason, fontDirectory } = inspectLocation(context);
+      if (installed) return;
+      if (blocked) throw new Error(blockReason);
+      mkdirSync(fontDirectory, { recursive: true, mode: 0o700 });
+      accessSync(fontDirectory, constants.W_OK | constants.X_OK);
+      await homebrew.installPackage(context, "Space Mono", [
+        "--cask", `--fontdir=${fontDirectory}`, "homebrew/cask/font-space-mono",
+      ]);
+      const missing = SPACE_MONO_FILES.filter((file) => {
+        const entry = lstatSync(join(fontDirectory, file), { throwIfNoEntry: false });
+        return !entry?.isFile() || !entry.size;
+      });
+      if (missing.length > 0) {
+        throw new Error(`Homebrew finished without installing these Space Mono fonts in ${fontDirectory}: ${missing.join(", ")}`);
+      }
+    },
+  };
 }
 
 /** True when every known face for a package is present in a font root. */

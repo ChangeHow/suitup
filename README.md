@@ -23,7 +23,7 @@ Named after Barney's catchphrase from [How I Met Your Mother](https://www.themov
 - Personal aliases, machine overrides, secrets, and unrelated files never enter a rebuild
 - Optional Ghostty configuration and theme; setup installs or reuses the app when either is selected. Suitup never overwrites an existing Ghostty config or launches the GUI
 - Optional macOS System settings for the Dock, pointer size, and trackpad
-- Powerlevel10k setup offers Now/Later after install instead of interrupting the flow
+- Powerlevel10k installs as a Zinit theme and loads when you open a new Zsh terminal
 - An optional `Accounts & access` stage offers follow-ups for tools that are ready, even if an unrelated install task failed: Git identity, GitHub CLI sign-in, read-only SSH key counts, and manual Shuttle permissions
 - Curl bootstrap uses an existing Node.js 22+ or a pinned, checksum-verified private Node.js runtime; no Homebrew, fnm, Nix, or sudo required for bootstrap
 - Idempotent — safe to run multiple times
@@ -154,9 +154,9 @@ In Review, focus an extension row and press `d` to inspect its source, planned n
 | `Installing` | `↑`/`↓` select a task and show its log, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch to a running task's log, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Check every prerequisite named by the picker before checking the option that needs it, even when that software is already installed. To uncheck a prerequisite, first uncheck the options that need it. Zinit and Oh My Zsh cannot be selected together. To switch to Oh My Zsh from the fresh defaults, first uncheck the Zinit plugins and then Zinit.
+The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Check every prerequisite named by the picker before checking the option that needs it, even when that software is already installed. To uncheck a prerequisite, first uncheck the options that need it. Powerlevel10k requires Zinit. Suitup drops the retired Oh My Zsh choice from saved selections when you next confirm setup; existing Oh My Zsh files and startup remain in place.
 
-`Review configuration` keeps the same nesting for dependencies in a group. Top-level rows are grouped by action; a child with a different action shows it inline. `d` expands the focused row to show prerequisites, planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason.
+`Review configuration` lists each automatic task in a collapsed row. The title shows the action and label, with green `Install` for new installations and yellow `Peer install` when the choice has required dependencies. A short description appears below. Selections that need manual setup are counted in a single note for the guides shown after setup. Other skipped rows are grouped at the bottom under `Skip`, with a reason for each. Press `d` on a row marked `+` to see dependency names, bundled tasks, planned settings, files, or extension details. The marker changes to `-` when expanded. `tab`/`shift+tab` scrolls the list while the counts, blockers, and footer stay visible.
 
 `Installing` keeps the overall counts and running task names visible at the top. Processed tasks include successes, failures, and skips. The task list and log pane share the space roughly evenly when the list fills its pane. The list follows a running task until you move the selection. You can browse waiting, finished, and failed tasks, and the log pane keeps showing the selected task's output and any failure or skip explanation as the run advances.
 
@@ -189,12 +189,13 @@ The optional fourth stage, captured in a different sandbox run than the review s
 A successful run in Terminal.app at 100×32, captured in a separate batch and not the same run as the screens above. Suitup restores the terminal, prints the brand figure beside the summary — a divider line separates the `Suitup: setup complete.` title from the task counts, and long lines wrap — and exits without waiting for a key; on a narrower terminal the figure comes above the summary. The `[CLI exit 0 · 100 columns × 32 rows]` line is written by the capture's test driver after the Suitup process exited on its own; it is neither a command nor a prompt. The `Accounts & access:` line reports follow-up status only.
 
 - Defaults are prechecked only on a first run. A saved selection is reused exactly, including an empty list.
-- Hidden bundle dependencies, such as the app in the AltTab choice, appear in Review without adding a checkbox or changing the saved selection.
+- Hidden bundle dependencies, such as the app in the AltTab choice, appear in the expanded Review details without adding a checkbox or changing the saved selection.
 - Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
 - An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
 - Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
-- On macOS, Review reuses Homebrew when it finds the launcher and core files without running `brew`. It lists a recognizable but incomplete installation under Install and explains when the existing install path cannot be safely used. After confirmation, Suitup downloads the official script before starting other tasks; that download has a 30-second limit. The installer then runs in the foreground and may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
+- On macOS, Review reuses Homebrew when it finds the launcher and core files without running `brew`. It marks a recognizable but incomplete installation `Install` and explains when the existing install path cannot be safely used. After confirmation, Suitup downloads the official script before starting other tasks; that download has a 30-second limit. The installer then runs in the foreground and may ask for administrator authorization and its own confirmation. Reuse, omitting Homebrew, and dry-run do not run the installer.
 - Existing installed packages are reused, not upgraded or uninstalled silently.
+- Selected tools without an automatic installer are listed in the final **Manual setup guide**.
 
 **What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.
 
@@ -222,7 +223,7 @@ Backups are under `~/.local/state/suitup/backups/dock-*/`, or `$XDG_STATE_HOME/s
 
 Selecting Alfred or Raycast adds the macOS Spotlight Search shortcut to Review. If macOS exposes a writable shortcut setting, Suitup disables it after all selected launchers finish installing or are reused. Sign out and back in to apply the shortcut change.
 
-If the shortcut setting is missing, unreadable, or managed, Review shows **Skipped**. To turn it off manually, go to **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**. Spotlight search and other shortcuts stay available; Suitup does not assign a shortcut to your launcher.
+If the shortcut setting is missing, unreadable, or managed, Review shows **Skip**. To turn it off manually, go to **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**. Spotlight search and other shortcuts stay available; Suitup does not assign a shortcut to your launcher.
 
 ### Clean & Install
 
@@ -238,21 +239,21 @@ Clean & Install:
 4. removes only those files, then runs the confirmed plan
 5. restores the verified backup if the rebuild or install fails or is interrupted, before printing the summary
 
-The review groups a selected row that owns a removed file under Configuration instead of Reuse; a removed file whose row is not selected stays removed.
+Review marks a selected configuration row that owns a removed file `Configure` instead of `Reuse`; a removed file whose row is not selected stays removed.
 
 It never rebuilds `~/.config/zsh/local/` personal files, `~/.p10k.zsh`, secrets, or unrelated configuration, and it never uninstalls packages.
 
 ### Zsh startup and shell aliases
 
-Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, press `d` on **Zsh configuration** to see the exact change. For a regular personal `~/.zshrc`, confirming Review appends one load block, keeping all existing lines. It loads the Suitup settings after your existing startup commands and keeps your existing aliases when names overlap. The file stays yours and is excluded from Clean & Install. Suitup also preserves personal `~/.zprofile` and `~/.zshenv` files.
+Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, press `d` on **Zsh configuration** to see the planned backup path. After confirmation, Suitup makes a verified sibling backup of a regular personal `~/.zshrc`, then replaces it with the [managed entry point](setup/dotfiles/zsh/zshrc.template). The completion summary gives the backup path; copy that file back to `~/.zshrc` to restore it. Personal `~/.zprofile` and `~/.zshenv` files stay in place.
 
-Open a new Zsh tab to pick up the configuration. The completion summary reminds you after Setup makes a startup or alias change that stays in place. Review gives a manual load command when it detects a custom exported `$ZDOTDIR`, a symlinked `.zshrc`, or legacy Suitup hooks. If an earlier startup file redirects Zsh or an early `return` skips the appended block, put the block in the `.zshrc` that Zsh actually reads, before the return. You can also move it before settings you want to take precedence over the preset. With the new hook, the shipped `reload-zsh` starts a fresh Zsh while retaining login or non-login mode. Your own `reload-zsh` alias takes precedence.
+The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings in `local/machine.zsh` and your aliases in `local/aliases.zsh` under that directory. Suitup leaves an unsafe startup file (e.g. symlink, hard link, unreadable file, or custom exported `$ZDOTDIR`) unchanged and shows manual instructions. Open a new Zsh tab to pick up retained changes.
 
 ### Powerlevel10k
 
-After a successful run with Powerlevel10k selected, Suitup asks Now or Later before the final summary if `~/.p10k.zsh` does not exist and no manual Zsh startup step is pending. Now runs the real `p10k configure` wizard inside zsh. Later keeps the installed prompt and leaves `~/.p10k.zsh` for you to create. Existing personal `~/.p10k.zsh` files are always respected.
+Suitup installs Powerlevel10k as a Zinit theme during the reviewed setup. `~/.zshrc` remains the entry point and the prompt loads last from `~/.config/zsh/shared/prompt.zsh`. New configurations show Git status without downloading the optional gitstatus daemon on first use.
 
-If Powerlevel10k succeeded or was reused but the wizard did not open, finish any manual Zsh startup step shown in Review, open a new Zsh tab, and run `p10k configure`. This is Powerlevel10k's shell command; it creates `~/.p10k.zsh` through the wizard.
+Open a new Zsh tab to load it. Suitup preserves `~/.p10k.zsh` and `~/.config/zsh/local/p10k.zsh`; if both exist, the legacy `~/.p10k.zsh` takes precedence.
 
 ### Accounts & access
 
@@ -281,10 +282,10 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   backups/<timestamp>/                 # Verified Clean & Install backups
   backups/dock-*/com.apple.dock.plist    # Private Dock preferences snapshot (when changed)
 
-~/.zshrc                               # Generated entrypoint or a hook in your existing file
+~/.zshrc                               # Managed entry point, with a sibling backup when replacing a personal file
 ~/.zprofile                            # Login-shell environment
 ~/.zshenv                              # Minimal env for non-interactive shells
-~/.p10k.zsh                            # Powerlevel10k theme; created by `p10k configure`, never by Suitup
+~/.p10k.zsh                            # Older personal Powerlevel10k config (preserved if present)
 ~/.gitconfig                           # Git's usual global config; Suitup saves missing identity fields through Git
 ~/.czrc                                # git-cz configuration (when selected)
 ~/.config/zsh/
@@ -299,7 +300,6 @@ The summary then adds an `Accounts & access:` line naming the items that still n
     tools/                             # fzf, runtime, atuin, bun, and loader modules
     plugins.zsh                        # Plugin declarations
     plugin-manager.zsh                 # Selected plugin manager
-    omz.zsh                            # Oh My Zsh settings (when selected)
     plugins-standalone.zsh             # Zinit autosuggestions loader (when selected)
     syntax-highlighting.zsh            # Zinit syntax highlighting loader (when selected)
     highlighting.zsh                   # Syntax highlighting styles
@@ -309,6 +309,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
   local/
     machine.zsh                        # Machine-specific overrides
     aliases.zsh                        # User aliases, preserved across updates
+    p10k.zsh                           # Optional user Powerlevel10k settings
     secrets.zsh                        # API keys (create manually)
 
 ~/.config/ghostty/
@@ -329,7 +330,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 
 GUI apps install under `~/Applications`. Suitup reuses structurally valid bundles in the user or shared `/Applications` folder without upgrading them. If only a damaged user bundle exists, Review can offer a reinstall. Suitup validates the replacement and checks bundle identity before moving the old copy. The shared folder stays read-only. See the [app guide](docs/apps.md).
 
-To select Itsycal in Apps, first check **Foundations → Homebrew**. Both are unchecked on a first run. The official Homebrew Cask installs to `~/Applications/Itsycal.app` when no usable copy exists. See the [Itsycal guide](docs/apps.md#itsycal).
+To select Itsycal, Postman, Space Mono, `eza`, `htop`, `tree`, or `jq`, first check **Foundations → Homebrew**. All are unchecked on a first run. Setup installs or reuses Homebrew first, then installs missing choices. The apps go into `~/Applications`, Space Mono goes into `~/Library/Fonts`, and formula commands go into Homebrew's `bin` directory. See [Homebrew choices](docs/apps.md#homebrew-choices).
 
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 

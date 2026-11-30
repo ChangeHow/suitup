@@ -249,29 +249,23 @@ SCENARIOS = [
         ],
     },
     {
-        "name": "setup_blocked_conflict_80x24",
-        "purpose": "a saved conflict reaches blocked review, where Enter cannot apply and Esc exits 2",
+        "name": "setup_retired_oh_my_zsh_80x24",
+        "purpose": "dry-run ignores the retired Oh My Zsh selection without changing the saved file",
         "size": "80x24",
-        "argv": ["$REPO/src/cli.js"],
-        "exit_code": 2,
+        "argv": ["$REPO/src/cli.js", "setup", "--dry-run"],
+        "exit_code": 0,
         "pre": [
             {"op": "write_file", "path": "$HOME/.local/state/suitup/state.json", "mode": "w",
              "bytes": '{"selectedIds":["zsh-config","zinit","oh-my-zsh"]}\n'},
         ],
         "steps": [
-            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "expect", "pattern": r"3 selected", "timeout": 10},
+            {"op": "expect", "pattern": r"Select components to preview", "timeout": 40},
+            {"op": "expect", "pattern": r"2 selected", "timeout": 10},
+            {"op": "assert_absent", "pattern": r"Oh My Zsh"},
             {"op": "send", "keys": "enter"},
-            {"op": "expect", "pattern": r"Blocked", "timeout": 20},
-            {"op": "expect", "pattern": r"Conflicting selections", "timeout": 10},
-            {"op": "send", "keys": "enter"},               # must be a no-op while blocked
-            {"op": "sleep", "ms": 600},
-            # route replacement: Esc on a blocked review exits 2 with the blocker
-            # summary (official prior code), no writes. Enter already proved
-            # no-op: had it applied, the run would install instead of exiting 2.
-            {"op": "send", "keys": "esc"},
-            {"op": "expect", "pattern": r"blockers and was not applied", "timeout": 20},
-            {"op": "expect", "pattern": r"Conflicting selections: zinit and oh-my-zsh", "timeout": 10},
+            {"op": "expect", "pattern": r"enter confirm preview", "timeout": 20},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"No changes applied", "timeout": 20},
             {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json",
              "contains": '["zsh-config","zinit","oh-my-zsh"]'},
             {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
@@ -314,20 +308,18 @@ SCENARIOS = [
     },
     {
         "name": "setup_success_summary_80x24",
-        "purpose": "reselect on empty state: zsh-config+aliases+manual Postman run to a complete summary",
+        "purpose": "reselect on empty state: zsh-config and aliases run to a complete summary",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
         "keep": True,
         "reuse": "setup_all_clear_save",
-        "steps": _RESELECT + _select([("zsh-config", 1), ("aliases", 2), ("postman", 3)]) + [
+        "steps": _RESELECT + _select([("zsh-config", 1), ("aliases", 2)]) + [
             {"op": "send", "keys": "enter"},
-            {"op": "expect", "pattern": r"3 tasks", "timeout": 20},
+            {"op": "expect", "pattern": r"2 tasks", "timeout": 20},
             {"op": "send", "keys": "enter"},
             {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 60},
-            # zsh-config and aliases run; Postman is manual-only, so it is skipped
-            {"op": "expect", "pattern": r"Tasks: 2 succeeded, 1 skipped, 0 failed\.", "timeout": 10},
-            {"op": "expect", "pattern": r"Manual install required: Postman", "timeout": 10},
+            {"op": "expect", "pattern": r"Tasks: 2 succeeded, 0 skipped, 0 failed\.", "timeout": 10},
             {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
             {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
             {"op": "assert_file", "path": "$HOME/.config/zsh/local/aliases.zsh", "exists": True},
@@ -595,13 +587,9 @@ SCENARIOS = [
             {"op": "send", "keys": "enter"},
             {"op": "mark"},
             {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
-            {"op": "expect", "pattern": r"3 selected", "timeout": 10},  # saved selection reused
-            # elect OFF aliases and Postman;
-            # keep only zsh-config selected for the rebuild
+            {"op": "expect", "pattern": r"2 selected", "timeout": 10},  # saved selection reused
+            # Deselect aliases; keep only zsh-config selected for the rebuild.
             {"op": "send", "keys": "down", "repeat": idx("aliases")},
-            {"op": "send", "keys": "space"},
-            {"op": "expect", "pattern": r"2 selected", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("postman") - idx("aliases")},
             {"op": "send", "keys": "space"},
             {"op": "expect", "pattern": r"1 selected", "timeout": 10},
             {"op": "send", "keys": "enter"},

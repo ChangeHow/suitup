@@ -603,11 +603,10 @@ describe("Ghostty configuration plan", () => {
       const pending = reviewPlan({ plan, stdin, stdout });
 
       await vi.waitFor(() => expect(frame()).toContain("enter apply"));
-      expect(frame()).toContain("keys: super+d");
-      expect(frame()).toContain("enter apply");
+      expect(frame()).toContain("Configure · Peer install · Ghostty configuration");
+      expect(frame()).not.toContain("keys: super+d");
 
-      await press("\u001b[B");
-      await press("\u001b[B");
+      for (let index = 0; index < 3; index += 1) await press("\u001b[B");
       await press("d");
       await vi.waitFor(() => expect(frame()).toContain("Keybindings"));
       expect(frame()).toContain("super+d \u2192 new_split:right");
@@ -627,7 +626,7 @@ describe("Ghostty configuration plan", () => {
 
       await press("d");
       await vi.waitFor(() => expect(frame()).not.toContain("Keybindings"));
-      expect(frame()).toContain("+ Ghostty configuration");
+      expect(frame()).toContain("Configure · Peer install · Ghostty configuration");
       expect(frame()).toContain("d expand");
 
       await press("d");

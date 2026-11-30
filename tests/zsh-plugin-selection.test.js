@@ -100,7 +100,7 @@ describe("zsh plugin selection at startup", () => {
     sandbox.cleanup();
   });
 
-  test("fresh Zinit selection loads only the baseline prompt plugin", async () => {
+  test("Zinit alone never fetches Powerlevel10k; a reviewed checkout loads once", async () => {
     const bin = join(sandbox.path, "bin");
     createGitStub(bin);
     const env = processEnv(sandbox.path, bin);
@@ -108,10 +108,16 @@ describe("zsh plugin selection at startup", () => {
     await setupHome(sandbox.path, context);
     await zshAdapters.zinit.apply({ id: "zinit", resources: [] }, { ...context, log: () => {} });
 
-    const output = await runZsh(env);
+    const before = await runZsh(env);
+    expect(before).toContain("ZINIT_LOADED");
+    expect(before).not.toContain("ZINIT_PLUGIN romkatv/powerlevel10k");
+    const checkout = join(env.XDG_DATA_HOME, "zinit/plugins/romkatv---powerlevel10k");
+    mkdirSync(checkout, { recursive: true });
+    writeFileSync(join(checkout, "powerlevel10k.zsh-theme"), "# installed theme fixture\n");
 
+    const output = await runZsh(env);
     expect(output).toContain("ZINIT_LOADED");
-    expect(output).toContain("ZINIT_PLUGIN romkatv/powerlevel10k");
+    expect(output.match(/ZINIT_PLUGIN romkatv\/powerlevel10k/g)).toHaveLength(1);
     expect(output).not.toContain("ZINIT_PLUGIN zsh-users/zsh-autosuggestions");
     expect(output).not.toContain("ZINIT_PLUGIN zsh-users/zsh-syntax-highlighting");
   }, 30000);

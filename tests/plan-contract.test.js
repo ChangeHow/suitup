@@ -204,15 +204,15 @@ describe("installation plan", () => {
 
   test("does not invent Zinit or a conflict when reopening an incomplete saved selection", async () => {
     const catalog = loadCatalog({ platform: "darwin" });
-    const plan = await createPlan(catalog, ["zsh-config", "oh-my-zsh", "zsh-autosuggestions"]);
+    const plan = await createPlan(catalog, ["zsh-config", "p10k"]);
 
     expect(plan.canApply).toBe(false);
-    expect(plan.selectedIds).toEqual(["zsh-config", "oh-my-zsh", "zsh-autosuggestions"]);
+    expect(plan.selectedIds).toEqual(["zsh-config", "p10k"]);
     expect(plan.blockers).toEqual([
-      expect.objectContaining({ kind: "unselected-dependency", ids: ["zsh-autosuggestions", "zinit"] }),
+      expect.objectContaining({ kind: "unselected-dependency", ids: ["p10k", "zinit"] }),
     ]);
     expect(plan.rows.some(({ id }) => id === "zinit")).toBe(false);
-    expect(plan.rows.find(({ id }) => id === "zsh-autosuggestions")).toMatchObject({
+    expect(plan.rows.find(({ id }) => id === "p10k")).toMatchObject({
       displayParentId: "zinit",
       decision: { action: "skip", reason: "missing-dependency" },
     });

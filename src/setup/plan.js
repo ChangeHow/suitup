@@ -332,6 +332,7 @@ export async function createPlan(
     const row = {
       id,
       title: entry.label,
+      description: entry.description,
       group: entry.group,
       displayParentId: visibleParents.get(id) ?? null,
       requiredDependencies: [...new Set(entry.dependsOn)],
@@ -363,6 +364,7 @@ export async function createPlan(
             }))
         : [],
       ...(inspection.zshStartup && { zshStartup: inspection.zshStartup }),
+      ...(inspection.zshStartupSnapshot && { zshStartupSnapshot: inspection.zshStartupSnapshot }),
       decision: {
         action,
         reason,

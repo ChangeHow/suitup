@@ -22,69 +22,6 @@ export function rowsWithDepth(rows) {
   return rows.map((row) => ({ ...row, depth: visit(row) }));
 }
 
-export const REVIEW_GROUPS = Object.freeze([
-  { action: "configure", label: "Configuration" },
-  { action: "install", label: "Install" },
-  { action: "reuse", label: "Reuse" },
-  { action: "account", label: "Optional account actions" },
-  { action: "skip", label: "Skipped" },
-]);
-
-/**
- * Group roots by action and keep each child directly after its display parent.
- * `displayParentId` is optional so existing plans without it stay flat.
- */
-export function reviewGroups(rows) {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const parentById = new Map();
-  const children = new Map();
-
-  for (const row of rows) {
-    const parentId =
-      typeof row.displayParentId === "string" &&
-      row.displayParentId !== row.id &&
-      byId.has(row.displayParentId)
-        ? row.displayParentId
-        : null;
-    parentById.set(row.id, parentId);
-    if (parentId) {
-      if (!children.has(parentId)) children.set(parentId, []);
-      children.get(parentId).push(row);
-    }
-  }
-
-  const entries = [];
-  const visited = new Set();
-  const walk = (row, depth, rootAction) => {
-    if (visited.has(row.id)) return;
-    visited.add(row.id);
-    entries.push({ row, depth, rootAction });
-    for (const child of children.get(row.id) ?? []) {
-      walk(child, depth + 1, rootAction);
-    }
-  };
-
-  for (const row of rows) {
-    if (parentById.get(row.id) === null) walk(row, 0, row.decision?.action);
-  }
-  // A malformed parent cycle has no root; show each remaining row once.
-  for (const row of rows) {
-    if (!visited.has(row.id)) walk(row, 0, row.decision?.action);
-  }
-
-  return REVIEW_GROUPS.map((group) => ({
-    ...group,
-    rows: entries
-      .filter((entry) => entry.rootAction === group.action)
-      .map((entry) => ({ ...entry.row, depth: entry.depth })),
-  })).filter((group) => group.rows.length > 0);
-}
-
-/** The focus order of grouped review rows. */
-export function reviewRows(rows) {
-  return reviewGroups(rows).flatMap((group) => group.rows);
-}
-
 export function visibleRows(rows, focusIndex, maxRows) {
   if (rows.length === 0) return [];
   const limit = Math.max(1, maxRows);
@@ -252,15 +189,6 @@ export function targetLines(row, width = 76) {
   const sections = detailSectionLines(row, width);
   const body = sections.length > 0 ? [...sections, "", ...paths] : paths;
   return [...body, ...fontDetailLines(row)];
-}
-
-export function hasRowDetails(row) {
-  return (
-    Boolean(row?.extension) ||
-    (row?.decision?.targets?.length ?? 0) > 0 ||
-    (row?.focus?.length ?? 0) > 0 ||
-    (row?.details?.length ?? 0) > 0
-  );
 }
 
 export const DETAIL_PAGE_SIZE = 4;

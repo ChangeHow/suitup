@@ -23,7 +23,7 @@
 - 个人 alias、机器覆盖、密钥和无关配置不会进入重建
 - Ghostty 配置和主题可以分别选择；选任一项时，setup 会安装或复用 Ghostty 应用。Suitup 不会覆盖已有 Ghostty 配置，也不会启动 GUI
 - 可选的 macOS 系统设置：Dock、指针大小和触控板
-- Powerlevel10k 安装成功后询问 Now/Later，不打断安装流程
+- Powerlevel10k 以 Zinit 主题安装，新开 Zsh 终端即可加载
 - 可选的 `Accounts & access` 阶段：即使无关安装任务失败，也会为已就绪的工具提供后续操作，包括补全 Git 身份、GitHub CLI 登录、只读统计 SSH 公钥和 Shuttle 权限手动说明
 - curl 引导使用已有的 Node.js 22+，或校验过 SHA-256 的固定版本私有 Node.js；引导过程不需要 Homebrew、fnm、Nix 或 sudo
 - 幂等执行，可安全重复运行
@@ -154,9 +154,9 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | `Installing` | `↑`/`↓` 选择任务并显示其日志，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 切换到运行中任务的日志，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选某个选项前，先勾齐列表提示的前置项，即使对应的软件已经装过。要取消某个前置项，先取消仍依赖它的选项。Zinit 和 Oh My Zsh 不能同时选；要从首次运行的默认选择切换到 Oh My Zsh，先取消 Zinit 下的两个插件，再取消 Zinit。
+选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选某个选项前，先勾齐列表提示的前置项，即使对应的软件已经装过。要取消某个前置项，先取消仍依赖它的选项。Powerlevel10k 需要 Zinit。下次确认安装时，Suitup 会从已保存的选择中移除已退役的 Oh My Zsh 选项；已有的 Oh My Zsh 文件和启动配置保持原样。
 
-`Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。
+`Review configuration` 默认将自动处理的任务显示为折叠条目。标题显示动作和名称：要新安装的项目标记为绿色 `Install`，有必需依赖的项目还会标记为黄色 `Peer install`。下一行显示简短说明。需要手动设置的选项合并成一条数量提示，操作指引在设置完成后显示。其他跳过的项目集中在列表底部的 `Skip` 分组，每项注明原因。选中带 `+` 的条目后按 `d`，可查看依赖名称、捆绑任务、计划设置、文件或扩展详情；展开后标记变为 `-`。用 `tab`/`shift+tab` 滚动列表时，数量、阻止项和底部提示保持可见。
 
 `Installing` 顶部始终显示整体进度和正在运行的任务名。「已处理」包括成功、失败和跳过。任务较多时，列表和日志窗格大致平分空间。列表默认跟随运行中的任务，可以手动浏览等待中、已完成和失败的任务。即使安装继续推进，日志窗格也会保留所选任务的输出，以及失败或跳过的原因。
 
@@ -189,12 +189,13 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上面的截图不是同一次运行。Suitup 恢复终端，在摘要旁打印品牌像素图——`Suitup: setup complete.` 标题下有一条分隔线把它和任务统计隔开，过长的行自动换行——然后立即退出、不等待按键；终端较窄时像素图在摘要上方。`[CLI exit 0 · 100 columns × 32 rows]` 一行是截图用的测试驱动在 Suitup 进程自动退出后打印的，既不是用户命令，也不是提示符。`Accounts & access:` 一行只报告后续状态。
 
 - 只有首次运行会预选默认项；已保存的选择会原样复用，包括空列表。
-- AltTab 应用这类隐藏的捆绑依赖会出现在 Review 中，无需额外勾选，也不会改变保存的选择。
+- AltTab 应用这类隐藏的捆绑依赖会出现在 Review 的展开详情中，无需额外勾选，也不会改变保存的选择。
 - 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
 - 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
 - 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
-- 在 macOS 上，Review 找到 Homebrew 的启动器和核心文件后会将其列为复用，无需运行 `brew`。可识别但不完整的安装会列在 Install 下；现有安装路径无法安全使用时，Review 会说明原因。确认后，Suitup 会在其他任务开始前下载官方脚本，下载限时 30 秒。安装器随后在前台运行，可能请求管理员授权并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
+- 在 macOS 上，Review 找到 Homebrew 的启动器和核心文件后会将其列为复用，无需运行 `brew`。可识别但不完整的安装会标记为 `Install`；现有安装路径无法安全使用时，Review 会说明原因。确认后，Suitup 会在其他任务开始前下载官方脚本，下载限时 30 秒。安装器随后在前台运行，可能请求管理员授权并要求再次确认。复用已有 Homebrew、未选择 Homebrew 或 dry-run 时都不会运行安装器。
 - 已安装的软件包会被复用，不会静默升级或卸载。
+- 已选但没有自动安装器的工具会列在最终的 **Manual setup guide** 中。
 
 **Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。
 
@@ -222,7 +223,7 @@ Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上�
 
 选择 Alfred 或 Raycast 时，Review 会列出 macOS 的「聚焦搜索」快捷键。如果 macOS 提供可写的快捷键设置，Suitup 会在所选启动器全部安装或复用后关闭它。注销并重新登录后，快捷键变更生效。
 
-如果该设置缺失、无法读取或受管理，Review 会显示 **Skipped**。要手动关闭，请前往 **系统设置 → 键盘 → 键盘快捷键 → 聚焦**。聚焦搜索本身和其他快捷键仍然可用；Suitup 不会为启动器指定快捷键。
+如果该设置缺失、无法读取或受管理，Review 会显示 **Skip**。要手动关闭，请前往 **系统设置 → 键盘 → 键盘快捷键 → 聚焦**。聚焦搜索本身和其他快捷键仍然可用；Suitup 不会为启动器指定快捷键。
 
 ### Clean & Install
 
@@ -238,21 +239,21 @@ Clean & Install 会：
 4. 只删除这些文件，然后执行已确认的计划
 5. 如果重建或安装失败或被中断，在输出摘要前恢复已校验的备份
 
-审阅中，如果已选行拥有的文件会被 Clean & Install 删除，该行会归入 Configuration 而不是 Reuse；未选中其所属行的被删除文件保持删除状态。
+审阅中，如果已选配置项拥有的文件会被 Clean & Install 删除，该行会标记为 `Configure` 而不是 `Reuse`；未选中其所属行的被删除文件保持删除状态。
 
 它绝不会重建 `~/.config/zsh/local/` 个人文件、`~/.p10k.zsh`、密钥或无关配置，也绝不会卸载软件包。
 
 ### Zsh 启动和命令别名
 
-选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中选中 **Zsh configuration**，按 `d` 查看具体改动。对于普通的个人 `~/.zshrc`，确认后只会在末尾加一段加载代码，原有内容保留。Suitup 设置会在你原有的启动命令之后加载；如果别名重名，以你原有的为准。这个文件仍归你管理，不会被 Clean & Install 重建。个人 `~/.zprofile` 和 `~/.zshenv` 也会保留。
+选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中选中 **Zsh configuration**，按 `d` 查看本次备份路径。确认后，Suitup 会在同目录备份普通个人 `~/.zshrc`，验证备份后再用[受管入口模板](setup/dotfiles/zsh/zshrc.template)替换原文件。完成摘要会显示备份位置；把备份复制回 `~/.zshrc` 即可恢复。个人 `~/.zprofile` 和 `~/.zshenv` 保持不变。
 
-新开一个 Zsh 标签页即可加载配置。Setup 写入并保留了启动配置或别名的变更后，完成摘要会提示你这样做。Review 检测到自定义且已导出的 `$ZDOTDIR`、符号链接形式的 `.zshrc` 或旧版 Suitup 加载代码时，会显示手动加载命令。如果前面的启动文件改变了读取路径，或 `.zshrc` 在执行加载代码之前就 `return`，请把加载代码放进 Zsh 实际读取的 `.zshrc`，并放在 `return` 之前。也可把它移到你希望覆盖预设的设置之前。接入后，自带的 `reload-zsh` 会重新启动 Zsh，保留登录或非登录模式；如果你已定义同名别名，仍以你的定义为准。
+带标记的 Suitup 区块会加载 `~/.config/zsh/` 下的配置模块。个人设置可写在该目录下的 `local/machine.zsh`，别名可写在 `local/aliases.zsh`。若启动文件不可安全替换（例如符号链接、硬链接、文件不可读或已导出自定义 `$ZDOTDIR`），Suitup 会保持原样并给出手动操作指引。新开一个 Zsh 标签页即可加载保留下来的改动。
 
 ### Powerlevel10k
 
-如果选择了 Powerlevel10k 且运行成功，并且 `~/.p10k.zsh` 不存在，也没有待完成的 Zsh 手动接入步骤，Suitup 会在最终摘要前询问 Now 或 Later。Now 会在 zsh 中运行真正的 `p10k configure` 向导；Later 保留已安装的 prompt，由你之后自行创建 `~/.p10k.zsh`。已有的个人 `~/.p10k.zsh` 始终会被尊重。
+Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题。`~/.zshrc` 仍是统一入口，主题最后由 `~/.config/zsh/shared/prompt.zsh` 加载。新配置可显示 Git 状态，首次启动时无需下载可选的 gitstatus 守护程序。
 
-如果 Powerlevel10k 已成功安装或复用，但向导没有打开，先按 Review 的提示完成任何手动接入步骤，再新开一个 Zsh 标签页，运行 `p10k configure`。这是 Powerlevel10k 自带的命令，由它的向导生成 `~/.p10k.zsh`。
+新开一个 Zsh 标签页即可加载主题。Suitup 保留 `~/.p10k.zsh` 和 `~/.config/zsh/local/p10k.zsh`；两个文件同时存在时，优先使用旧路径 `~/.p10k.zsh`。
 
 ### Accounts & access
 
@@ -281,10 +282,10 @@ Clean & Install 会：
   backups/<timestamp>/                 # 已校验的 Clean & Install 备份
   backups/dock-*/com.apple.dock.plist    # 私有 Dock 偏好快照（需要修改时创建）
 
-~/.zshrc                               # 生成的入口，或附加在个人文件里的加载代码
+~/.zshrc                               # 受管入口；替换个人文件时在同目录保留备份
 ~/.zprofile                            # 登录 Shell 环境
 ~/.zshenv                              # 非交互式 shell 的最小环境入口
-~/.p10k.zsh                            # Powerlevel10k 主题；由 `p10k configure` 创建，Suitup 从不写入
+~/.p10k.zsh                            # 旧位置的个人 Powerlevel10k 配置（如果存在则保留）
 ~/.gitconfig                           # Git 常用的全局配置文件；Suitup 通过 Git 保存缺失的身份字段
 ~/.czrc                                # git-cz 配置（选择时）
 ~/.config/zsh/
@@ -299,7 +300,6 @@ Clean & Install 会：
     tools/                             # fzf、runtime、atuin、bun 和 loader 模块
     plugins.zsh                        # 插件声明
     plugin-manager.zsh                 # 选中的插件管理器
-    omz.zsh                            # Oh My Zsh 设置（选择时）
     plugins-standalone.zsh             # Zinit 历史命令建议插件加载（选择时）
     syntax-highlighting.zsh            # Zinit 语法高亮插件加载（选择时）
     highlighting.zsh                   # 语法高亮样式
@@ -309,6 +309,7 @@ Clean & Install 会：
   local/
     machine.zsh                        # 机器本地覆盖
     aliases.zsh                        # 用户 alias，更新时保留
+    p10k.zsh                           # 可选的个人 Powerlevel10k 配置
     secrets.zsh                        # 个人密钥（手动创建）
 
 ~/.config/ghostty/
@@ -329,7 +330,7 @@ Clean & Install 会：
 
 GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中结构完整的应用包会被复用，不会升级。如果只剩损坏的用户副本，Review 可以列出重装计划；Suitup 会先验证新包并核对应用身份，再移动旧副本。共享目录始终只读。参见[应用指南](docs/apps.zh-CN.md)。
 
-要在 Apps 中勾选 Itsycal，请先勾选 **Foundations → Homebrew**。两项首次运行都默认不勾选。没有可用副本时，官方 Homebrew Cask 会安装到 `~/Applications/Itsycal.app`。参见 [Itsycal 指南](docs/apps.zh-CN.md#itsycal)。
+要勾选 Itsycal、Postman、Space Mono、`eza`、`htop`、`tree` 或 `jq`，请先勾选 **Foundations → Homebrew**。这些选项首次运行都默认不勾选。Setup 先安装或复用 Homebrew，再安装缺少的选项。应用放在 `~/Applications`，Space Mono 放在 `~/Library/Fonts`，formula 命令放在 Homebrew 的 `bin` 目录。参见 [Homebrew 选项](docs/apps.zh-CN.md#homebrew-选项)。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 

@@ -131,7 +131,7 @@ export async function showInstall({ plan, run, stdin, stdout, signal }) {
 }
 
 /**
- * Normal-screen confirmation used for P10k and Ghostty follow-up actions.
+ * Normal-screen confirmation for a standalone Ghostty action.
  * `details` is long material the dialog pages through while
  * the description stays visible; such a dialog is drawn from the top of the
  * screen so nothing of it is scrolled away under the previous screen.
@@ -155,7 +155,7 @@ export async function confirmAction({
       details,
       preview,
       confirmLabel,
-      cancelLabel: cancelLabel ?? (confirmLabel === "Now" ? "Later" : "Cancel"),
+      cancelLabel: cancelLabel ?? "Cancel",
     },
     { stdin, stdout }
   );

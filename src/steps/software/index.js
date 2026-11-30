@@ -22,7 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { createFontAdapters } from "./fonts.js";
+import { createFontAdapters, spaceMonoFontAdapter } from "./fonts.js";
 import { SETUP_DIR } from "../../constants.js";
 import { downloadFile, runProcess as runProcessDefault } from "./process.js";
 
@@ -129,9 +129,10 @@ function pathExists(path) {
   }
 }
 
-function isExecutable(path) {
+function isExecutable(path, { nonEmpty = false } = {}) {
   try {
-    return statSync(path).isFile() && (statSync(path).mode & 0o111) !== 0;
+    const entry = statSync(path);
+    return entry.isFile() && (entry.mode & 0o111) !== 0 && (!nonEmpty || entry.size > 0);
   } catch {
     return false;
   }
@@ -155,14 +156,14 @@ function withPath(context, extra = []) {
   return [...new Set([...extra.filter(Boolean), ...pathEntries(context)])].join(delimiter);
 }
 
-function findCommand(context, name, candidates = []) {
+function findCommand(context, name, candidates = [], usable = isExecutable) {
   for (const candidate of candidates) {
-    if (isExecutable(candidate)) return candidate;
+    if (usable(candidate)) return candidate;
   }
 
   for (const directory of pathEntries(context)) {
     const candidate = join(directory, name);
-    if (isExecutable(candidate)) return candidate;
+    if (usable(candidate)) return candidate;
   }
 
   return null;
@@ -578,8 +579,25 @@ function homebrewAdapter(deps) {
 
   return {
     lane: "homebrew",
-    command(context) {
-      return inspectBrew(context).command;
+    binDirectory(context) {
+      const { command } = inspectBrew(context);
+      return command ? dirname(command) : null;
+    },
+    async installPackage(context, label, args) {
+      const { command } = inspectBrew(context);
+      if (!command) throw new Error(`Homebrew is unavailable. Repair Homebrew before installing ${label}.`);
+      const env = {
+        ...context.env,
+        HOMEBREW_NO_INSTALL_UPGRADE: "1",
+        HOMEBREW_NO_INSTALL_CLEANUP: "1",
+      };
+      delete env.HOMEBREW_CASK_OPTS;
+      try {
+        await deps.runProcess(command, ["install", ...args], { env, signal: context.signal, log: context.log });
+      } catch (error) {
+        if (context.signal?.aborted) throw error;
+        throw new Error(`Homebrew could not install ${label}. Check the Homebrew output and retry.`, { cause: error });
+      }
     },
     inspect(entry, context) {
       const { command, incomplete, blockReason } = inspectBrew(context);
@@ -646,6 +664,39 @@ function homebrewAdapter(deps) {
 
       if (!reuseExisting()) {
         throw new Error("Homebrew installation finished without creating its launcher and core files");
+      }
+    },
+  };
+}
+
+function brewFormulaAdapter(homebrew, name) {
+  const usable = (path) => isExecutable(path, { nonEmpty: true });
+
+  function installedCommand(context) {
+    const onPath = findCommand(context, name, [], usable);
+    if (onPath) return onPath;
+    const directory = homebrew.binDirectory(context);
+    if (directory) {
+      const candidate = join(directory, name);
+      if (usable(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  return {
+    lane: "homebrew",
+    inspect(_entry, context) {
+      const command = installedCommand(context);
+      return command ? { installed: true, targets: [command] } : {
+        installed: false,
+        preview: `Installs ${name} into Homebrew's bin directory.`,
+      };
+    },
+    async apply(_row, context) {
+      if (installedCommand(context)) return;
+      await homebrew.installPackage(context, name, ["--formula", `homebrew/core/${name}`]);
+      if (!installedCommand(context)) {
+        throw new Error(`Homebrew finished without providing an executable ${name}. Check the Homebrew output and retry.`);
       }
     },
   };
@@ -933,7 +984,7 @@ function zipAppAdapter(deps, name, urlFor) {
 }
 
 function managedApp(deps, {
-  name, prepare, installAtTarget, resolveBlock, matchesName, roots = applicationsDirs, executableName, bundleId,
+  name, prepare, installAtTarget, resolveBlock, matchesName, roots = applicationsDirs, executableName, bundleId, lanes,
 }) {
   const label = name.slice(0, -".app".length);
 
@@ -1046,6 +1097,7 @@ function managedApp(deps, {
 
   return {
     lane: "applications",
+    lanes,
     inspectLocation: inspection,
     async inspect(_entry, context) {
       const { installed, blocked, preview } = await inspection(context);
@@ -1136,31 +1188,15 @@ function managedApp(deps, {
   };
 }
 
-function itsycalAppAdapter(deps, homebrew) {
+function brewAppAdapter(deps, homebrew, cask, { executableName, bundleId }) {
   return managedApp(deps, {
-    name: "Itsycal.app",
-    executableName: "Itsycal",
-    bundleId: "com.mowglii.ItsycalApp",
+    name: `${executableName}.app`,
+    executableName,
+    bundleId,
+    lanes: ["homebrew"],
     async installAtTarget(context, appdir) {
-      const command = homebrew.command(context);
-      if (!command) throw new Error("Homebrew is unavailable. Repair Homebrew before installing Itsycal.");
       accessSync(appdir, constants.W_OK | constants.X_OK);
-      const env = {
-        ...context.env,
-        HOMEBREW_NO_INSTALL_UPGRADE: "1",
-        HOMEBREW_NO_INSTALL_CLEANUP: "1",
-      };
-      delete env.HOMEBREW_CASK_OPTS;
-      try {
-        await deps.runProcess(command, ["install", "--cask", `--appdir=${appdir}`, "homebrew/cask/itsycal"], {
-          env, signal: context.signal, log: context.log,
-        });
-      } catch (error) {
-        if (context.signal?.aborted) throw error;
-        throw new Error("Homebrew could not install Itsycal. Check the Homebrew output for the cask error and retry.", {
-          cause: error,
-        });
-      }
+      await homebrew.installPackage(context, executableName, ["--cask", `--appdir=${appdir}`, `homebrew/cask/${cask}`]);
     },
   });
 }
@@ -1724,10 +1760,15 @@ export function createSoftwareAdapters({
 
   return {
     ...createFontAdapters(deps),
+    "font-space-mono": spaceMonoFontAdapter(homebrew),
     homebrew,
     "fnm-node": fnmNodeAdapter(deps),
     bun: bunAdapter(deps),
     bat: directToolAdapter("bat", deps),
+    eza: brewFormulaAdapter(homebrew, "eza"),
+    htop: brewFormulaAdapter(homebrew, "htop"),
+    tree: brewFormulaAdapter(homebrew, "tree"),
+    jq: brewFormulaAdapter(homebrew, "jq"),
     fzf: directToolAdapter("fzf", deps),
     fd: directToolAdapter("fd", deps),
     atuin: directToolAdapter("atuin", deps),
@@ -1742,7 +1783,14 @@ export function createSoftwareAdapters({
     "vscode-app": vscode,
     "vscode-code": vscodeCodeAdapter(vscode),
     "alttab-app": zipAppAdapter(deps, ALTTAB_APP, () => ALTTAB_ZIP_URL),
-    "itsycal-app": itsycalAppAdapter(deps, homebrew),
+    "itsycal-app": brewAppAdapter(deps, homebrew, "itsycal", {
+      executableName: "Itsycal",
+      bundleId: "com.mowglii.ItsycalApp",
+    }),
+    "postman-app": brewAppAdapter(deps, homebrew, "postman", {
+      executableName: "Postman",
+      bundleId: "com.postmanlabs.mac",
+    }),
     "alttab-preferences": alttabPreferencesAdapter(),
     "chrome-app": chromeAppAdapter(deps),
     "obsidian-app": obsidianAppAdapter(deps),

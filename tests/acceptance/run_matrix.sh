@@ -54,7 +54,7 @@ run new_options_default_states_80x24
 run ghostty_header_unselectable_80x24
 run setup_all_clear_save_80x24            # keeps sandbox
 run setup_rerun_reentry_80x24             # reuses all_clear
-run setup_blocked_conflict_80x24
+run setup_retired_oh_my_zsh_80x24
 run setup_success_summary_80x24           # keeps sandbox (owned fixture)
 run setup_fail_summary_exit1_80x24        # reuses all_clear
 run clean_install_cancel_80x24            # reuses success
@@ -71,7 +71,7 @@ run setup_all_clear_save_80x24 100x32
 run setup_rerun_reentry_80x24 100x32
 run setup_toggle_space_80x24 100x32
 run ghostty_header_unselectable_80x24 100x32
-run setup_blocked_conflict_80x24 100x32
+run setup_retired_oh_my_zsh_80x24 100x32
 run setup_success_summary_80x24 100x32
 run clean_install_cancel_80x24 100x32
 run clean_install_restore_on_failure_80x24 100x32

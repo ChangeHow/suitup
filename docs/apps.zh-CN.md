@@ -12,31 +12,37 @@
 
 | 分组 | 首次运行预选 | 可选（不勾选） | 仅手动安装 |
 |------|-------------|---------------|-----------|
-| Foundations | — | Homebrew（Itsycal 依赖它） | — |
-| Shell | Zsh 配置、aliases、Powerlevel10k、Zinit 及其插件 zsh-autosuggestions 和 zsh-syntax-highlighting | Oh My Zsh | — |
+| Foundations | — | Homebrew | — |
+| Shell | Zsh 配置、aliases、Zinit 及其主题 Powerlevel10k 和插件 zsh-autosuggestions、zsh-syntax-highlighting | — | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Pap.er、Snipaste、Bitwarden | Postman |
-| Fonts | — | Maple Mono NF CN、Monaspace Neon / Argon | Space Mono |
-| Developer tools | fnm + Node.js、Bun、pnpm、Commitizen、git-cz | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI | eza、htop、tree、jq |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Postman、Pap.er、Snipaste、Bitwarden | — |
+| Fonts | — | Maple Mono NF CN、Monaspace Neon / Argon、Space Mono | — |
+| Developer tools | fnm + Node.js、Bun、pnpm、Commitizen、git-cz | bat、eza、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI、htop、tree、jq | — |
 | Agents | — | OpenCode TUI、Codex CLI | — |
 | Integrations | VS Code 命令 | — | — |
 | System（macOS） | — | [Dock 配置、指针大小、轻点来点按、三指拖移](../README.zh-CN.md#macos-系统设置) | — |
 
-新安装的 GUI 应用会放在当前用户的 `~/Applications`。用户或共享 Applications 目录中的应用包，只要 `Info.plist` 可读且指向 `Contents/MacOS` 下非空的可执行文件，就会被复用。共享 `/Applications` 始终只读：如果共享副本损坏且用户目标路径空闲，Suitup 会安装一份用户副本。Shuttle 保持 `~/Applications/Loomhand` 位置；CLI 工具仍在 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的沙箱或覆盖路径，不是共享目录的自动回退。
+新安装的 GUI 应用会放在当前用户的 `~/Applications`。用户或共享 Applications 目录中的应用包，只要 `Info.plist` 可读且指向 `Contents/MacOS` 下非空的可执行文件，就会被复用。共享 `/Applications` 始终只读：如果共享副本损坏且用户目标路径空闲，Suitup 会安装一份用户副本。Shuttle 保持 `~/Applications/Loomhand` 位置；除 Homebrew formula 外，Suitup 管理的 CLI 工具使用 `~/.local/bin`。`SUITUP_APPLICATIONS_DIR` 是显式的沙箱或覆盖路径，不是共享目录的自动回退。
 
-如果没有可用副本，Review 会列出用户目标路径中损坏应用包的重装计划。Suitup 会在同一磁盘的暂存目录里验证下载的新包；只有旧包的 bundle ID 与新包一致，或目标 `.app` 目录为空，才会替换。最终移入失败时，Suitup 会恢复旧包，或报告旧包的保留路径。无关文件、损坏的软链接等无法确认的项目会保留原样。检查不会验证签名或启动应用。
+如果没有可用副本，Review 会列出用户目标路径中损坏应用包的重装计划。Suitup 在同一磁盘的暂存目录里验证直接下载的应用，并在用户目标目录验证 Homebrew Cask 装出的应用。只有可识别的应用包或空的 `.app` 目录可以替换。如果备份旧包之后安装失败，Suitup 会恢复旧包，或报告旧包的保留路径。无关文件、损坏的软链接等无法确认的项目会保留原样。检查不会验证签名或启动应用。
 
 Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle 和 GitHub CLI 仅支持 macOS；在其他平台上选择它们会阻止计划。Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本，在 macOS Tahoe 或更高版本的 Apple Silicon 上使用 Raycast 2。Raycast 要求 macOS 13 或更高，更旧的系统会跳过。IINA 在 Apple Silicon 上要求 macOS 12，在 Intel 上要求 macOS 11。AltTab 要求 macOS 12 或更高，支持 Apple Silicon 与 Intel。Shuttle 要求 macOS 13.5 或更高；更旧的系统上该行会列为 Skipped 并注明原因。Keka 通过其免费官方网页下载，不使用付费 App Store 版本。Mole 通过官方脚本安装，Suitup 不会运行其清理功能。
 
-两个 Zsh 插件都需要 Zinit。Zinit 和 Oh My Zsh 都需要 Zsh 配置，两者互斥；aliases 和 Powerlevel10k 也需要 Zsh 配置。pnpm、OpenCode TUI、Codex CLI 和 Commitizen 需要 fnm + Node.js；git-cz 会设置 Commitizen，并需要 Commitizen 及其 Node.js 运行环境。VS Code 命令需要 VS Code，AltTab 会一并安装或复用 AltTab 应用。
+Powerlevel10k 和两个 Zsh 插件都需要 Zinit。Zinit 和 aliases 需要 Zsh 配置。pnpm、OpenCode TUI、Codex CLI 和 Commitizen 需要 fnm + Node.js；git-cz 会设置 Commitizen，并需要 Commitizen 及其 Node.js 运行环境。VS Code 命令需要 VS Code，AltTab 会一并安装或复用 AltTab 应用。
 
 全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
-最后一列的选项在本版本中没有自动安装器。它们仍然可见，review 中列为 Skipped 并注明原因 `manual install required`，但不会阻止计划中的其余部分。
+对于标为仅手动安装的选项，Review 会在手动操作指引中计数，它们不会阻止计划中的其余部分。
+
+## Homebrew 选项
+
+在 macOS 上，先选 **Foundations → Homebrew**，才能勾选 Itsycal、Postman、Space Mono 或四个 formula：[`eza`](https://formulae.brew.sh/formula/eza)、[`htop`](https://formulae.brew.sh/formula/htop)、[`tree`](https://formulae.brew.sh/formula/tree) 和 [`jq`](https://formulae.brew.sh/formula/jq)。Homebrew 失败时，依赖它的安装会跳过。已在 `PATH` 或 Homebrew `bin` 中可用的命令会被复用，包括 macOS 15 及更新版本自带的 `/usr/bin/jq`。新装的 formula 命令留在 Homebrew 的 `bin` 中（通常是 Apple Silicon 的 `/opt/homebrew/bin`，或 Intel 的 `/usr/local/bin`）；Setup 不为它们额外添加链接或 PATH 条目。
+
+没有可用副本时，[Postman Cask](https://formulae.brew.sh/cask/postman) 会安装到 `~/Applications/Postman.app`。[Space Mono Cask](https://formulae.brew.sh/cask/font-space-mono) 把四个字重安装到 `~/Library/Fonts`。已有完整的一套会复用；如果用户字体目录已有同名文件，但整套还不齐，就跳过安装并保留原文件。安装成功或复用后，Setup 会打印 `font-family = "Space Mono"`；要在 Ghostty 中启用，需手动添加。
 
 ## Itsycal
 
-[Itsycal](https://www.mowglii.com/itsycal/) 是可选的菜单栏日历，也是唯一依赖 Homebrew 的应用。先勾选 Homebrew，再勾选 Itsycal。Review 会显示 Homebrew 将会安装还是复用；如果 Homebrew 失败，Itsycal 会跳过。在 Homebrew 支持的系统上，[官方 Cask](https://formulae.brew.sh/cask/itsycal) 会选择并校验兼容版本。Suitup 只让此次 Cask 安装写入用户应用目录（默认 `~/Applications/Itsycal.app`），复用可用副本时不升级，也不启动应用或配置日历访问权限。
+[Itsycal](https://www.mowglii.com/itsycal/) 是可选的菜单栏日历。在 Homebrew 支持的系统上，[官方 Cask](https://formulae.brew.sh/cask/itsycal) 会选择并校验兼容版本。Suitup 只让此次 Cask 安装写入用户应用目录（默认 `~/Applications/Itsycal.app`），复用可用副本时不升级，也不启动应用或配置日历访问权限。
 
 ## Snipaste 和 Bitwarden
 

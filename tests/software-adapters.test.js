@@ -115,10 +115,9 @@ describe("software catalog", () => {
     expect(byId.get("codex").defaultOnFresh).toBe(false);
     expect(byId.get("alttab-app").selectable).toBe(false);
     expect(byId.has("nix")).toBe(false);
-    expect(catalog.entries.filter((entry) => entry.dependsOn.includes("homebrew")).map(({ id }) => id)).toEqual(["itsycal"]);
   });
 
-  test("keeps the previous manual software list visible without pretending it is installed", () => {
+  test("offers the formerly manual choices as macOS Homebrew opt-ins", () => {
     const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
     const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
 
@@ -131,10 +130,9 @@ describe("software catalog", () => {
       "font-space-mono",
     ]) {
       expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id).installer).toBe("manual");
-      expect(byId.get(id).source).toBe("manual");
-      expect(byId.get(id).description).toMatch(/manual/i);
-      expect(byId.get(id).defaultOnFresh).toBe(false);
+      expect(byId.get(id)).toMatchObject({
+        source: "homebrew", platforms: ["darwin"], dependsOn: ["homebrew"], defaultOnFresh: false,
+      });
     }
 
     expect(byId.get("raycast").installer).toBe("raycast-app");
@@ -166,7 +164,7 @@ describe("software catalog", () => {
       "Monaspace Argon",
     ]);
     expect(byId.get("font-maple-mono-nf-cn").fontFamily).toBe("Maple Mono NF CN");
-    expect(byId.get("font-space-mono").installer).toBe("manual");
+    expect(byId.get("font-space-mono").fontFamily).toBe("Space Mono");
 
     for (const [id, packageInfo] of Object.entries(FONT_PACKAGES)) {
       expect(byId.get(id).targets, id).toEqual(
@@ -1081,7 +1079,7 @@ esac
     }
   });
 
-  test("installs Homebrew non-interactively and never uses brew for other software", async () => {
+  test("installs Homebrew non-interactively without installing unselected packages", async () => {
     const calls = [];
     const runProcess = vi.fn(async (command, args, options) => {
       calls.push({ command, args, env: options.env });
@@ -1426,24 +1424,80 @@ esac
     expect(existsSync(join(sandbox, "Applications"))).toBe(false);
   });
 
-  test("Itsycal reuses a matching shared bundle but leaves an unrelated user bundle intact", async () => {
+  test.each([
+    ["itsycal-app", "Itsycal", "com.mowglii.ItsycalApp"],
+    ["postman-app", "Postman", "com.postmanlabs.mac"],
+  ])("%s reuses a matching shared bundle and protects an unrelated user bundle", async (installer, name, id) => {
     const shared = join(sandbox, "shared");
     const context = userApplicationsContext(sandbox, shared);
-    const app = join(sandbox, "Applications", "Itsycal.app");
-    makeAppBundle(app, { id: "test.other.bundle", executable: "Itsycal" });
+    const app = join(sandbox, "Applications", `${name}.app`);
+    makeAppBundle(app, { id: "test.other.bundle", executable: name });
     const before = readFileSync(join(app, "Contents", "Info.plist"), "utf8");
     const download = vi.fn();
-    const { "itsycal-app": adapter } = createSoftwareAdapters({ download, runProcess: readFixturePlist });
-    expect(await adapter.inspect({}, context)).toMatchObject({ blocked: true });
+    const adapter = createSoftwareAdapters({ download, runProcess: readFixturePlist })[installer];
+    await expect(adapter.apply({}, context)).rejects.toThrow(`Cannot safely replace ${name}`);
 
-    const sharedApp = join(shared, "Itsycal.app");
-    makeAppBundle(sharedApp, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
-    const executable = join(sharedApp, "Contents", "MacOS", "Itsycal");
+    const sharedApp = join(shared, `${name}.app`);
+    makeAppBundle(sharedApp, { id, executable: name });
+    const executable = join(sharedApp, "Contents", "MacOS", name);
     expect(await adapter.inspect({}, context)).toEqual({ installed: true, targets: [sharedApp] });
     await adapter.apply({}, context);
     expect(download).not.toHaveBeenCalled();
     expect(readFileSync(executable, "utf8")).toBe("fixture executable");
     expect(readFileSync(join(app, "Contents", "Info.plist"), "utf8")).toBe(before);
+  });
+
+  test("Space Mono reuses complete faces and refuses a partial Cask collision without touching fonts", async () => {
+    const context = makeContext(sandbox);
+    const fonts = join(sandbox, "Library", "Fonts");
+    const regular = join(fonts, "SpaceMono-Regular.ttf");
+    mkdirSync(fonts, { recursive: true });
+    writeFileSync(regular, "my own font");
+    const runProcess = vi.fn();
+    const { "font-space-mono": adapter } = createSoftwareAdapters({ runProcess });
+
+    expect(adapter.inspect({}, context)).toMatchObject({
+      blocked: true,
+      blockReason: expect.stringContaining("installs all four faces together"),
+    });
+    await expect(adapter.apply({}, context)).rejects.toThrow("SpaceMono-Regular.ttf");
+    expect(readdirSync(fonts)).toEqual(["SpaceMono-Regular.ttf"]);
+
+    const [shared] = context.sharedFontDirs;
+    mkdirSync(shared);
+    for (const face of ["Bold", "BoldItalic", "Italic", "Regular"]) {
+      writeFileSync(join(shared, `SpaceMono-${face}.ttf`), "shared copy");
+    }
+    expect(adapter.inspect({}, context)).toEqual({ installed: true });
+    await adapter.apply({}, context);
+    expect(readFileSync(regular, "utf8")).toBe("my own font");
+    expect(runProcess).not.toHaveBeenCalled();
+  });
+
+  test("Space Mono refuses a symlinked font directory and rejects a Cask missing an expected face", async () => {
+    const context = makeContext(sandbox);
+    const prefix = join(sandbox, "brew");
+    context.env.HOMEBREW_PREFIX = prefix;
+    makeHomebrewFixture(prefix);
+    const fonts = join(sandbox, "Library", "Fonts");
+    const external = join(sandbox, "other-fonts");
+    mkdirSync(dirname(fonts));
+    mkdirSync(external);
+    symlinkSync(external, fonts);
+    const runProcess = vi.fn(async () => {
+      for (const face of ["Regular", "Bold", "Italic"]) {
+        writeFileSync(join(fonts, `SpaceMono-${face}.ttf`), "fixture font");
+      }
+    });
+    const { "font-space-mono": adapter } = createSoftwareAdapters({ runProcess });
+
+    await expect(adapter.apply({}, context)).rejects.toThrow("needs a real user font directory");
+    expect(readdirSync(external)).toEqual([]);
+    expect(runProcess).not.toHaveBeenCalled();
+
+    rmSync(fonts);
+    await expect(adapter.apply({}, context)).rejects.toThrow("SpaceMono-BoldItalic.ttf");
+    expect(runProcess).toHaveBeenCalledOnce();
   });
 
   test.each([false, true])("Itsycal uses the confirmed Homebrew dependency (Homebrew failure: %s)", async (brewFails) => {

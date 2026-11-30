@@ -2,16 +2,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ZSH_DOTFILES_DIR } from "../src/constants.js";
-import { managedZshFiles, zshAdapters } from "../setup/dotfiles/zsh/init.js";
+import { managedZshFiles, restoreZshStartup, zshAdapters } from "../setup/dotfiles/zsh/init.js";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { createEngine } from "../src/setup/engine.js";
 import { createPlan } from "../src/setup/plan.js";
-import { statePath } from "../src/setup/state.js";
+import { statePath, writeState } from "../src/setup/state.js";
 import { runSetupFlow } from "../src/setup-flow.js";
 import { exitCodeForResult } from "../src/cli.js";
 import { brandArtLines } from "../src/setup/shared/brand-art.js";
@@ -21,6 +21,18 @@ import { makeAppBundle, readFixturePlist, visibleScreen } from "./helpers.js";
 
 const sandboxes = [];
 const [firstArtLine] = brandArtLines();
+const manualFixture = {
+  id: "manual-fixture",
+  label: "Manual fixture",
+  description: "Fixture for an entry with no installer.",
+  group: "developer-tools",
+  available: true,
+  source: "manual",
+  installer: "manual",
+  kind: "software",
+  dependsOn: [],
+  targets: [],
+};
 
 /**
  * Emulate the UI seam: accept one selection, resolve the plan the flow would
@@ -115,6 +127,7 @@ async function run(fixture, overrides = {}) {
     engine: fixture.engine,
     ui: fixture.ui,
     managedZshFiles: fixture.managedZshFiles,
+    restoreZshStartup,
     stdin: fixture.stdin,
     stdout: fixture.stdout,
     ...overrides,
@@ -199,6 +212,21 @@ describe("setup flow", () => {
     expect(f.ui.runSetupSession.mock.calls[0][0].previous).toEqual(previous);
   });
 
+  test("drops a retired Oh My Zsh choice only when the remaining choices are accepted", async () => {
+    const f = await fixture();
+    const previous = { selectedIds: ["oh-my-zsh", "zsh-config"] };
+    const { writeState } = await import("../src/setup/state.js");
+    await writeState(previous.selectedIds, f.context);
+
+    await run(f);
+    expect(f.ui.runSetupSession.mock.calls[0][0].previous).toEqual({ selectedIds: ["zsh-config"] });
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual(previous.selectedIds);
+
+    const ui = makeUi({ selection: { selectedIds: ["zsh-config"] } });
+    expect((await run(f, { ui })).status).toBe("applied");
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual(["zsh-config"]);
+  });
+
   test("saves the accepted explicit ids exactly, including duplicates", async () => {
     const selectedIds = ["ghostty-app", "ghostty-theme", "ghostty-theme"];
     const f = await fixture({
@@ -216,7 +244,7 @@ describe("setup flow", () => {
 
   test("a blocked plan is reported and never executed", async () => {
     const f = await fixture({
-      ui: makeUi({ selection: { selectedIds: ["zsh-config", "zinit", "oh-my-zsh"], clean: false } }),
+      ui: makeUi({ selection: { selectedIds: ["zsh-config", "p10k"], clean: false } }),
     });
 
     const result = await run(f);
@@ -373,7 +401,7 @@ describe("Clean & Install with the real engine", () => {
     return makeUi({ selection: { selectedIds, clean: true } });
   }
 
-  test("an approved setup activates aliases and Powerlevel10k without replacing a personal startup file", async () => {
+  test("an approved setup backs up a personal startup file and loads aliases and Powerlevel10k from the managed replacement", async () => {
     const { home, context, files } = await ownedHome();
     const personal = "# My zshrc\nexport PERSONAL_FLAG=kept\nalias mine='print personal'\nalias ll='print personal-ll'\nmy_function() { print personal; }";
     await writeFile(files.zshrc, personal);
@@ -381,19 +409,17 @@ describe("Clean & Install with the real engine", () => {
     await writeFile(join(home, ".zprofile"), "# personal login settings\n");
     await writeFile(join(home, ".zshenv"), "# personal environment settings\n");
     const cache = join(home, "cache");
-    const bin = join(home, "bin");
-    await mkdir(bin);
-    await writeFile(join(home, "mock-p10k-theme"), "print MOCK_THEME_LOADED\np10k() { print \"mock p10k $*\"; }\n");
-    await writeFile(join(bin, "git"), `#!/bin/sh
-[ "$1" = clone ] || exit 1
-for dest in "$@"; do :; done
-case "$dest" in
-  "$HOME"/*/powerlevel10k) mkdir -p "$dest" && cp "$HOME/mock-p10k-theme" "$dest/powerlevel10k.zsh-theme" ;;
-  *) exit 1 ;;
-esac
-`, { mode: 0o755 });
-    await writeFile(join(bin, "zsh"), '#!/bin/sh\nprintf "restart:%s\\n" "$*"\n', { mode: 0o755 });
-    context.env.PATH = `${bin}:/usr/bin:/bin`;
+    const zinit = join(home, ".local/share/zinit");
+    const p10k = join(zinit, "plugins/romkatv---powerlevel10k");
+    await mkdir(p10k, { recursive: true });
+    await writeFile(join(p10k, "powerlevel10k.zsh-theme"), "print MOCK_THEME_LOADED\np10k() { :; }\n");
+    await mkdir(join(zinit, "zinit.git"), { recursive: true });
+    await writeFile(join(zinit, "zinit.git/zinit.zsh"), `zinit() {
+  [[ $1 == light && $2 == romkatv/powerlevel10k ]] &&
+    source "$HOME/.local/share/zinit/plugins/romkatv---powerlevel10k/powerlevel10k.zsh-theme"
+}
+`);
+    context.env.PATH = "/usr/bin:/bin";
     const shell = (flags, commands) => execFileSync("/bin/zsh", [flags, "-c", commands], {
       env: { HOME: home, ZDOTDIR: home, XDG_CACHE_HOME: cache, PATH: context.env.PATH, TERM: "dumb", _SUITUP_BREW_ENV_CHECKED: "1" },
       encoding: "utf8",
@@ -403,76 +429,65 @@ esac
       "cursor-size": { inspect: () => ({}), apply() { throw new Error("fixture pointer failure"); } },
     } });
     const runEngine = vi.spyOn(engine, "run");
-    const selection = { selectedIds: ["zsh-config", "aliases", "p10k"] };
+    const selection = { selectedIds: ["zsh-config", "aliases", "zinit", "p10k"] };
     const stdout = { text: "", write(chunk) { this.text += chunk; } };
     const input = { context, catalog, engine, managedZshFiles, stdout };
     const ui = makeUi({ selection });
-    const dispatcher = join(home, ".config", "zsh", "shared", "startup.zsh");
-
     const accounts = { plan: vi.fn() };
     await run({ ...input, ui }, { dryRun: true, accountsOverride: accounts });
     expect(ui.runSetupSession.mock.calls[0][0].accounts).toBeUndefined();
     const reviewed = ui.lastResolved.plan.rows.find((row) => row.id === "zsh-config");
     expect(reviewed).toMatchObject({ decision: { action: "configure" } });
-    expect(reviewed.details[0].lines.join("\n")).toContain('\\builtin source "$HOME/.config/zsh/shared/startup.zsh"');
-    expect(reviewed.decision.targets).toEqual(expect.arrayContaining(["~/.zshrc", "~/.config/zsh/shared/startup.zsh"]));
+    expect(reviewed.details[0].lines.join("\n")).toContain(reviewed.zshStartupSnapshot.backup);
+    expect(reviewed.decision.targets).toEqual(expect.arrayContaining(["~/.zshrc", expect.stringContaining(".zshrc.suitup-backup-")]));
     expect((await run({ ...input, ui: makeUi({ selection, action: "cancel" }) })).status).toBe("cancelled");
     expect(runEngine).not.toHaveBeenCalled();
-    expect(existsSync(dispatcher)).toBe(false);
+    expect((await readdir(home)).filter((name) => name.startsWith(".zshrc.suitup-backup-"))).toEqual([]);
     expect(existsSync(statePath(context))).toBe(false);
     expect(await readFile(files.zshrc, "utf8")).toBe(personal);
 
     const result = await run({ ...input, ui });
     expect(result.status).toBe("applied");
-    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("install");
+    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("reuse");
     expect(runEngine.mock.calls[0][0]).toBe(ui.lastResolved.plan);
-    expect(stdout.text).toContain("Open a new Zsh tab and run `p10k configure`");
     expect(stdout.text.match(/Open a new Zsh tab/g)).toHaveLength(1);
     expect(existsSync(files.p10k)).toBe(false);
-    const saved = await readFile(files.zshrc, "utf8");
-    expect(saved.startsWith(`${personal}\n`)).toBe(true);
-    expect(saved.match(/# Suitup Zsh startup \(integration only\)/g)).toHaveLength(1);
+    const backup = result.plan.rows.find(({ id }) => id === "zsh-config").zshStartupSnapshot.backup;
+    expect(stdout.text).toContain(backup);
+    expect(await readFile(backup, "utf8")).toBe(personal);
+    expect(await readFile(files.zshrc, "utf8")).toBe(shippedZshrc);
     for (const flags of ["-di", "-dil"]) {
       const output = shell(flags, [
-        "alias reload-zsh mine ll gco",
-        "my_function; print $PERSONAL_FLAG",
+        "alias reload-zsh ll gco",
+        '[[ -z $PERSONAL_FLAG ]] && print PERSONAL_RC_NOT_LOADED',
         "bindkey -M emacs '^I'",
-        'source "$HOME/.config/zsh/shared/startup.zsh"',
-        "p10k configure",
+        "whence -w p10k",
       ].join("; "));
       expect(output).toContain("reload-zsh=");
-      expect(output).toContain("then exec zsh -il; else exec zsh -i");
-      expect(output).toContain("mine='print personal'");
-      expect(output).toContain("ll='print personal-ll'");
       expect(output).toContain("gco='git checkout'");
-      expect(output).toContain("personal\nkept\n");
+      expect(output).toContain("PERSONAL_RC_NOT_LOADED");
       expect(output).toContain("expand-or-complete");
-      expect(output).toContain("mock p10k configure");
+      expect(output).toContain("p10k: function");
       expect(output.match(/MOCK_THEME_LOADED/g)).toHaveLength(1);
-      expect(shell(flags, "reload-zsh")).toContain(flags === "-dil" ? "restart:-il" : "restart:-i");
     }
 
-    await writeFile(files.zshrc, `alias reload-zsh='print my-reload'\n${saved}`);
-    expect(shell("-di", "reload-zsh")).toContain("my-reload");
-    const updated = await readFile(files.zshrc, "utf8");
     const repeatUi = makeUi({ selection: { selectedIds: [...selection.selectedIds, "cursor-size"] } });
     stdout.text = "";
     const repeat = await run({ ...input, ui: repeatUi });
     expect(repeat.status).toBe("failed");
     expect(repeat.plan.rows.filter(({ id }) => selection.selectedIds.includes(id)).map(({ decision }) => decision.action))
-      .toEqual(["reuse", "reuse", "reuse"]);
-    expect(repeatUi.confirmAction).not.toHaveBeenCalled();
+      .toEqual(["reuse", "reuse", "reuse", "reuse"]);
     expect(stdout.text).toContain("fixture pointer failure");
-    expect(stdout.text).toContain("Open a new Zsh tab and run `p10k configure`");
-    expect(await readFile(files.zshrc, "utf8")).toBe(updated);
+    expect(stdout.text).not.toContain("Open a new Zsh tab");
+    expect(await readFile(files.zshrc, "utf8")).toBe(shippedZshrc);
     expect(await readFile(join(home, ".zprofile"), "utf8")).toBe("# personal login settings\n");
     expect(await readFile(join(home, ".zshenv"), "utf8")).toBe("# personal environment settings\n");
 
     const clean = await run({ ...input, ui: selecting(selection.selectedIds) });
     expect(clean.status).toBe("applied");
-    expect(clean.rebuild.backup.files).toContain(dispatcher);
-    expect(clean.rebuild.backup.files).not.toContain(files.zshrc);
-    expect(await readFile(files.zshrc, "utf8")).toBe(updated);
+    expect(clean.rebuild.backup.files).toContain(files.zshrc);
+    expect(clean.rebuild.backup.files).not.toContain(backup);
+    expect(await readFile(backup, "utf8")).toBe(personal);
   });
 
   function ttyCapture() {
@@ -530,7 +545,7 @@ esac
     expect(exitCodeForResult(result)).toBe(1);
     expect(summary).toContain("Fixture Pointer failure.");
     expect(summary).toContain(cue);
-    expect(await readFile(files.zshrc, "utf8")).toContain("# Suitup Zsh startup (integration only)");
+    expect(await readFile(files.zshrc, "utf8")).toBe(shippedZshrc);
 
     const repeatUi = makeUi({ selection: { selectedIds: ["zsh-config", "aliases"] } });
     const repeatOut = { text: "", write(chunk) { this.text += chunk; } };
@@ -543,6 +558,28 @@ esac
     const aliasesOnly = await run({ context, catalog: choices, engine, ui: repeatUi, managedZshFiles, stdout: repeatOut });
     expect(aliasesOnly.plan.rows.map((row) => row.decision.action)).toEqual(["reuse", "configure"]);
     expect(repeatOut.text).toContain(cue);
+  });
+
+  test("a failed Clean & Install restores a replaced personal startup and retains its sibling backup", async () => {
+    const { home, context, files } = await ownedHome();
+    const personal = "#!/bin/zsh\r\nalias my-alias=ls";
+    await writeFile(files.zshrc, personal);
+    const engine = createEngine({ context, adapters: {
+      ...zshAdapters,
+      "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+    } });
+    const stdout = { text: "", write(chunk) { this.text += chunk; } };
+    const ui = selecting(["zsh-config", "aliases", "cursor-size"]);
+
+    const result = await run({ context, catalog, engine, ui, managedZshFiles, stdout });
+
+    expect(result.status).toBe("failed");
+    expect(result.restored).toBe(true);
+    const { backup } = result.plan.rows.find(({ id }) => id === "zsh-config").zshStartupSnapshot;
+    expect(await readFile(files.zshrc, "utf8")).toBe(personal);
+    expect(await readFile(backup, "utf8")).toBe(personal);
+    expect((await readdir(home)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect(stdout.text).not.toContain("Open a new Zsh tab");
   });
 
   /** A software task that only ends when the run is aborted, like a cancelled download. */
@@ -730,13 +767,18 @@ esac
 });
 
 describe("final outcome summary", () => {
-  test.each([false, true])("Itsycal selection waits for reviewed Homebrew (dependency fails: %s)", async (brewFails) => {
+  test.each(["install", "brew failure", "saved preview"])("Homebrew choices through Picker and Review: %s", async (scenario) => {
     const f = await fixture();
     const home = join(f.home, "Mac User");
     const apps = join(home, "Applications");
-    const app = join(apps, "Itsycal.app");
+    const fonts = join(home, "Library", "Fonts");
     const prefix = join(home, "brew");
     const brew = join(prefix, "bin", "brew");
+    const formulae = ["eza", "htop", "tree", "jq"];
+    const dependents = ["itsycal", "postman", "font-space-mono", ...formulae];
+    const allIds = ["homebrew", ...dependents];
+    const labels = ["Itsycal", "Postman", "Space Mono", ...formulae];
+    const fontFiles = ["Bold", "BoldItalic", "Italic", "Regular"].map((face) => `SpaceMono-${face}.ttf`);
     const context = {
       ...f.context,
       home,
@@ -745,58 +787,94 @@ describe("final outcome summary", () => {
         PATH: join(home, "bin"),
         XDG_STATE_HOME: join(home, "state"),
         HOMEBREW_PREFIX: prefix,
-        HOMEBREW_CASK_OPTS: "--force --appdir=/Applications",
+        HOMEBREW_CASK_OPTS: "--force --appdir=/Applications --fontdir=/Library/Fonts",
       },
     };
+    const startup = join(home, ".zshrc");
+    if (scenario !== "install") {
+      await writeState(scenario === "saved preview" ? allIds : dependents, context);
+      await writeFile(startup, readFileSync(join(ZSH_DOTFILES_DIR, "zshrc.template")));
+    }
+
+    let active = 0;
+    let brewReady = false;
     const runProcess = vi.fn(async (command, args, options) => {
       if (command === "/usr/bin/plutil") return readFixturePlist(command, args);
       if (command === "/bin/bash") {
-        if (brewFails) throw new Error("Fixture Homebrew failure");
+        if (scenario === "brew failure") throw new Error("Fixture Homebrew failure");
         await mkdir(join(prefix, "bin"), { recursive: true });
         await mkdir(join(prefix, "Library", "Homebrew"), { recursive: true });
         await writeFile(brew, "#!/bin/sh\n# Homebrew/brew.sh\n", { mode: 0o755 });
         for (const file of ["brew.sh", "brew.rb"]) await writeFile(join(prefix, "Library", "Homebrew", file), "fixture\n");
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        brewReady = true;
         return {};
       }
       expect(command).toBe(brew);
-      expect(args).toEqual(["install", "--cask", `--appdir=${apps}`, "homebrew/cask/itsycal"]);
+      expect(brewReady).toBe(true);
+      expect(active).toBe(0);
       expect(options.env.HOMEBREW_CASK_OPTS).toBeUndefined();
       expect(options.env.HOMEBREW_NO_INSTALL_UPGRADE).toBe("1");
       expect(options.env.HOMEBREW_NO_INSTALL_CLEANUP).toBe("1");
-      makeAppBundle(app, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
+      active++;
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        const name = basename(args.at(-1));
+        if (formulae.includes(name)) {
+          expect(args).toEqual(["install", "--formula", `homebrew/core/${name}`]);
+          await writeFile(join(dirname(brew), name), "#!/bin/sh\n", { mode: 0o755 });
+        } else if (name === "font-space-mono") {
+          expect(args).toEqual(["install", "--cask", `--fontdir=${fonts}`, "homebrew/cask/font-space-mono"]);
+          for (const file of fontFiles) await writeFile(join(fonts, file), "fixture font");
+        } else {
+          const [executable, id] = {
+            itsycal: ["Itsycal", "com.mowglii.ItsycalApp"],
+            postman: ["Postman", "com.postmanlabs.mac"],
+          }[name];
+          expect(args).toEqual(["install", "--cask", `--appdir=${apps}`, `homebrew/cask/${name}`]);
+          makeAppBundle(join(apps, `${executable}.app`), { executable, id });
+        }
+      } finally {
+        active--;
+      }
       return {};
     });
     const download = vi.fn(async (_url, path) => writeFile(path, "fixture Homebrew script\n"));
     const adapters = createSoftwareAdapters({ runProcess, download });
-    const itsycal = adapters["itsycal-app"];
-    const sandboxed = (runtime) => ({ ...runtime, sharedApplicationsDirs: [join(home, "shared")] });
-    const engine = createEngine({
-      context,
-      adapters: {
-        homebrew: adapters.homebrew,
-        "itsycal-app": {
-          ...itsycal,
-          inspect: (entry, runtime) => itsycal.inspect(entry, sandboxed(runtime)),
-          apply: (row, runtime) => itsycal.apply(row, sandboxed(runtime)),
-        },
-      },
+    const sandboxed = (runtime) => ({
+      ...runtime,
+      sharedApplicationsDirs: [join(home, "shared-apps")],
+      sharedFontDirs: [join(home, "shared-fonts")],
     });
+    for (const id of ["itsycal-app", "postman-app", "font-space-mono"]) {
+      const adapter = adapters[id];
+      adapters[id] = {
+        ...adapter,
+        inspect: (entry, runtime) => adapter.inspect(entry, sandboxed(runtime)),
+        apply: (row, runtime) => adapter.apply(row, sandboxed(runtime)),
+      };
+    }
+    const engine = createEngine({ context, adapters });
     const catalog = {
       ...f.catalog,
-      entries: f.catalog.entries.filter(({ id }) => ["homebrew", "itsycal"].includes(id)),
+      entries: f.catalog.entries.filter(({ id }) => allIds.includes(id)),
     };
     const stdout = new PassThrough();
     stdout.isTTY = true;
     stdout.columns = 100;
-    stdout.rows = 32;
+    stdout.rows = 42;
     let output = "";
     stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
     const stdin = new PassThrough();
     stdin.isTTY = true;
     stdin.setRawMode = () => {};
     const controller = new AbortController();
-    const setup = run(f, { context, engine, catalog, ui: realUi, stdin, stdout, signal: controller.signal });
-    const frame = () => visibleScreen(output, 100, 32).join("\n");
+    const setup = run(f, {
+      context, engine, catalog, ui: realUi, stdin, stdout, signal: controller.signal,
+      dryRun: scenario === "saved preview",
+      managedZshFiles: () => scenario === "install" ? [] : [startup],
+    });
+    const frame = () => visibleScreen(output, 100, 42).join("\n");
     const printed = (text) => vi.waitFor(() => expect(frame()).toContain(text));
     const press = async (key) => {
       stdin.write(key);
@@ -804,35 +882,46 @@ describe("final outcome summary", () => {
     };
     let result;
     try {
-      await printed("□ Itsycal");
-      await printed("□ Homebrew");
-      await press("\u001b[B");
-      await printed("Select Homebrew first.");
-      await press(" ");
-      expect(frame()).toContain("□ Itsycal");
-      expect(frame()).toContain("□ Homebrew");
-      await press("\u001b[A");
-      await press(" ");
-      await printed("■ Homebrew");
-      await press("\u001b[B");
-      await press(" ");
-      await printed("■ Itsycal");
-      await printed("2 selected");
-      await press("\u001b[A");
-      await printed("Required by Itsycal. Uncheck it first.");
-      await press(" ");
-      expect(frame()).toContain("■ Homebrew");
-      expect(frame()).toContain("■ Itsycal");
-      await press("\r");
-      await printed("enter apply");
-      await press("\u001b[B");
-      await press("d");
-      await printed("~/Applications/Itsycal.app");
-      await printed("requires Homebrew");
+      if (scenario !== "install") {
+        await printed("Previous selections");
+        await press("\r");
+      }
+      if (scenario !== "saved preview") {
+        await printed("□ Homebrew");
+        if (scenario === "install") {
+          for (const label of labels) {
+            await press("\u001b[B");
+            await printed("Select Homebrew first.");
+            await press(" ");
+            expect(frame()).toContain(`□ ${label}`);
+          }
+          for (const _ of labels) await press("\u001b[A");
+        } else {
+          for (const label of labels) expect(frame()).toContain(`■ ${label}`);
+        }
+        await press(" ");
+        await printed("■ Homebrew");
+        if (scenario === "install") {
+          for (const label of labels) {
+            await press("\u001b[B");
+            await press(" ");
+            await printed(`■ ${label}`);
+          }
+          for (const _ of labels) await press("\u001b[A");
+          await printed("Required by Itsycal");
+          await press(" ");
+          expect(frame()).toContain("■ Homebrew");
+        }
+        await printed(`${allIds.length} selected`);
+        await press("\r");
+      }
+      await printed("Install · Peer install · Postman");
+      for (const label of labels) expect(frame()).toContain(`Peer install · ${label}`);
+      expect(frame()).not.toContain("Manual setup guides");
       expect(runProcess).not.toHaveBeenCalled();
       expect(download).not.toHaveBeenCalled();
       expect(existsSync(apps)).toBe(false);
-      expect(existsSync(statePath(context))).toBe(false);
+      if (scenario === "install") expect(existsSync(statePath(context))).toBe(false);
       stdin.write("\r");
       result = await setup;
     } finally {
@@ -840,28 +929,39 @@ describe("final outcome summary", () => {
       controller.abort();
       await setup.catch(() => {});
     }
-    expect(result.plan.selectedIds).toEqual(["homebrew", "itsycal"]);
-    expect(JSON.parse(await readFile(statePath(context), "utf8")).selectedIds).toEqual(["homebrew", "itsycal"]);
+    expect(result.plan.selectedIds).toEqual(expect.arrayContaining(allIds));
+    expect(JSON.parse(await readFile(statePath(context), "utf8")).selectedIds).toEqual(result.plan.selectedIds);
     expect(result.plan.rows.map(({ id, implied, decision }) => [id, implied, decision.action]))
-      .toEqual([["homebrew", false, "install"], ["itsycal", false, "install"]]);
-    if (brewFails) {
+      .toEqual(allIds.map((id) => [id, false, "install"]));
+    if (scenario === "saved preview") {
+      expect(result.status).toBe("previewed");
+      expect(runProcess).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+    } else if (scenario === "brew failure") {
       expect(result.summary.tasks).toMatchObject([
         { id: "homebrew", status: "failed" },
-        { id: "itsycal", status: "skipped", reason: "dependency-failed" },
+        ...dependents.map((id) => ({ id, status: "skipped", reason: "dependency-failed" })),
       ]);
       expect(stripVTControlCharacters(output)).toContain("Itsycal: Skipped because Homebrew failed.");
       expect(runProcess.mock.calls.map(([command]) => command)).toEqual(["/bin/bash"]);
-      expect(existsSync(app)).toBe(false);
+      expect(existsSync(apps)).toBe(false);
     } else {
       expect(result.status).toBe("applied");
-      expect(existsSync(app)).toBe(true);
+      expect(await readdir(apps)).toEqual(["Itsycal.app", "Postman.app"]);
+      expect(await readdir(fonts)).toEqual(fontFiles);
+      expect(existsSync(join(home, ".config", "ghostty"))).toBe(false);
+      expect(existsSync(join(home, ".local", "bin"))).toBe(false);
+      // A macOS-provided jq on PATH is just as reusable as a formula.
+      await rm(join(dirname(brew), "jq"));
+      await mkdir(context.env.PATH);
+      await writeFile(join(context.env.PATH, "jq"), "#!/bin/sh\n", { mode: 0o755 });
       const retry = await createPlan(catalog, result.plan.selectedIds, { inspect: engine.inspect });
       expect(retry.rows.map(({ id, decision }) => [id, decision.action]))
-        .toEqual([["homebrew", "reuse"], ["itsycal", "reuse"]]);
+        .toEqual(allIds.map((id) => [id, "reuse"]));
       await engine.run(retry);
-      expect(runProcess.mock.calls.filter(([command]) => command === brew)).toHaveLength(1);
+      expect(runProcess.mock.calls.filter(([command]) => command === brew)).toHaveLength(dependents.length);
     }
-  });
+  }, 12_000);
 
   test("offers Git identity after a reused tool and an unrelated Pointer failure, then preserves the failure", async () => {
     const f = await fixture();
@@ -1039,28 +1139,46 @@ esac
     },
   );
 
-  test("reports failed tasks and manual-install choices after the install screen", async () => {
+  test("puts manual choices in their own completion guide after actual failures", async () => {
     const f = await fixture({
       ui: makeUi({
-        selection: { selectedIds: ["postman", "fnm-node"], clean: false },
+        selection: { selectedIds: ["manual-fixture", "fnm-node"], clean: false },
         summary: {
           status: "failed",
-          failed: ["postman", "fnm-node"],
+          failed: ["fnm-node"],
           tasks: [
-            { id: "postman", status: "skipped" },
+            { id: "manual-fixture", status: "skipped" },
             { id: "fnm-node", status: "failed" },
           ],
         },
       }),
     });
+    f.catalog = { ...f.catalog, entries: [...f.catalog.entries, manualFixture] };
 
     const result = await run(f);
 
     expect(result.status).toBe("failed");
     expect(f.stdout.text).toContain("Suitup: setup finished with failures.");
-    expect(f.stdout.text).toContain("Manual install required: Postman");
-    expect(f.stdout.text).toContain("failed: fnm and Node.js");
+    expect(f.stdout.text).toContain("Tasks: 0 succeeded, 0 skipped, 1 failed.");
+    expect(f.stdout.text).toMatch(/Installation errors:[\s\S]+failed: fnm and Node\.js[\s\S]+Manual setup guide:\nManual fixture: Follow the tool's official installation instructions\./);
     expect(f.stdout.text).toContain(firstArtLine);
+  });
+
+  test("a manual-only run completes successfully and only prints guidance for the selected items", async () => {
+    const f = await fixture({ ui: makeUi({ selection: { selectedIds: ["manual-fixture"] } }) });
+    f.catalog = { ...f.catalog, entries: [
+      ...f.catalog.entries, manualFixture, { ...manualFixture, id: "unselected-manual", label: "Unselected manual fixture" },
+    ] };
+    f.engine = createEngine({ context: f.context });
+
+    const result = await run(f);
+
+    expect(exitCodeForResult(result)).toBe(0);
+    expect(f.stdout.text).toContain("Tasks: 0 succeeded, 0 skipped, 0 failed.");
+    expect(f.stdout.text).toContain("Manual setup guide:");
+    expect(f.stdout.text).toContain("Manual fixture: Follow the tool's official installation instructions.");
+    expect(f.stdout.text).not.toContain("Installation errors:");
+    expect(f.stdout.text).not.toContain("Unselected manual fixture");
   });
 
   test("optional accounts outcome never overwrites a successful install", async () => {
@@ -1114,123 +1232,21 @@ esac
   });
 });
 
-describe("Powerlevel10k follow-up", () => {
-  const selection = { selectedIds: ["zsh-config", "p10k"], clean: false };
-
-  test("offers Now/Later only after a successful selected run without a personal config", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: ["-ic", "p10k configure"] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({ selection, confirm: true }),
-    });
-
-    const result = await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(result.status).toBe("applied");
-    expect(p10kConfigureResource).toHaveBeenCalledWith({
-      home: f.home,
-      env: f.context.env,
-      selectedIds: selection.selectedIds,
-      interactive: true,
-    });
-    expect(runP10kWizard).toHaveBeenCalledTimes(1);
-    expect(f.ui.confirmAction.mock.calls[0][0].confirmLabel).toBe("Now");
+test("a new Powerlevel10k install prompts one terminal reopening when Zsh and Zinit are reused", async () => {
+  const selectedIds = ["zsh-config", "zinit", "p10k"];
+  const f = await fixture({
+    ui: makeUi({
+      selection: { selectedIds },
+      summary: { status: "succeeded", tasks: selectedIds.map((id) => ({
+        id, status: "succeeded", changed: id === "p10k",
+      })) },
+    }),
   });
+  f.engine.inspect.mockImplementation(async (entry) => ({
+    configured: entry.id === "zsh-config",
+    installed: entry.id === "zinit",
+  }));
 
-  test("Later never launches the wizard", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({ selection }),
-    });
-
-    const result = await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(result.p10k).toEqual({ ran: false });
-    expect(runP10kWizard).not.toHaveBeenCalled();
-    expect(f.stdout.text).toContain("p10k configure");
-    expect(f.stdout.text.indexOf("Powerlevel10k")).toBeLessThan(
-      f.stdout.text.indexOf("Suitup: setup complete.")
-    );
-  });
-
-  test("reused P10k still offers the follow-up", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: ["-ic", "p10k configure"] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({ selection }),
-    });
-    f.engine.inspect.mockImplementation(async (entry) =>
-      entry.id === "p10k" ? { installed: true } : {}
-    );
-
-    const result = await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("reuse");
-    expect(f.ui.confirmAction).toHaveBeenCalledTimes(1);
-  });
-
-  test("failed P10k never offers the wizard", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({
-        selection,
-        summary: {
-          status: "failed",
-          failed: ["p10k"],
-          tasks: [{ id: "p10k", status: "failed" }],
-        },
-        confirm: true,
-      }),
-    });
-
-    const result = await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(result.status).toBe("failed");
-    expect(f.ui.confirmAction).not.toHaveBeenCalled();
-    expect(runP10kWizard).not.toHaveBeenCalled();
-    expect(f.stdout.text).not.toContain("p10k configure");
-  });
-
-  test("does not guess a wizard when zsh is unavailable", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({ selection, confirm: true }),
-    });
-    f.context.env = { ...f.context.env, PATH: "" };
-
-    const result = await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(result.status).toBe("applied");
-    expect(f.ui.confirmAction).not.toHaveBeenCalled();
-    expect(runP10kWizard).not.toHaveBeenCalled();
-  });
-
-  test("does not prompt when a personal ~/.p10k.zsh exists", async () => {
-    const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: [] }));
-    const runP10kWizard = vi.fn(async () => {});
-    const f = await fixture({
-      p10kConfigureResource,
-      runP10kWizard,
-      ui: makeUi({ selection, confirm: true }),
-    });
-    await writeFile(join(f.home, ".p10k.zsh"), "# mine\n", "utf8");
-
-    await run(f, { p10kConfigureResource, runP10kWizard });
-
-    expect(f.ui.confirmAction).not.toHaveBeenCalled();
-    expect(runP10kWizard).not.toHaveBeenCalled();
-  });
+  expect((await run(f)).status).toBe("applied");
+  expect(f.stdout.text.match(/Open a new Zsh tab/g)).toHaveLength(1);
 });

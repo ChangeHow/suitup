@@ -115,26 +115,6 @@ describe("confirmation screen", () => {
     expect(output).toContain("Write theme");
   });
 
-  test("P10k uses Now/Later rather than Now/Cancel", async () => {
-    const { stdin, stdout } = ttyStreams();
-    let text = "";
-    stdout.on("data", (chunk) => {
-      text += chunk;
-    });
-    sendAfter(stdin, "\r", 100);
-
-    expect(
-      await confirmAction({
-        title: "Powerlevel10k",
-        description: "Run p10k configure now?",
-        confirmLabel: "Now",
-        stdin,
-        stdout,
-      })
-    ).toBe(false);
-    expect(text).toContain("Later");
-  });
-
   test("choosing the confirm label returns true", async () => {
     const { stdin, stdout } = ttyStreams();
     sendAfter(stdin, "\u001b[B", 100);

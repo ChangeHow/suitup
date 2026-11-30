@@ -71,8 +71,6 @@ describe("public setup flow integration", () => {
       engine: runtime.engine,
       ui: runtime.ui,
       managedZshFiles: async () => [{ target: managed }],
-      p10kConfigureResource: runtime.p10kConfigureResource,
-      runP10kWizard: runtime.runP10kWizard,
       stdin,
       stdout,
     });
@@ -153,7 +151,7 @@ describe("public setup flow integration", () => {
       await vi.waitFor(() => expect(frame()).toContain("space toggle"));
       stdin.write("\r");
       await vi.waitFor(() => expect(frame()).toContain("enter confirm"));
-      expect(frame()).toMatch(/Ghostty App[^\n]*\n.*Ghostty theme.*configure/);
+      expect(frame()).toMatch(/Install · Ghostty App\n[^\n]+\n  \+ Configure · Peer install · Ghostty theme/);
       if (useExtension) expect(frame()).toContain("Workspace preferences");
       stdin.write("\r");
       const result = await pending;
