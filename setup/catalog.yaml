@@ -45,12 +45,12 @@ groups:
 entries:
   - id: homebrew
     label: Homebrew
-    description: Optional package manager; Suitup does not use it to install other tools.
+    description: Optional package manager; also required by Itsycal.
     group: foundations
     source: homebrew
     installer: homebrew
     kind: software
-    defaultOnFresh: true
+    defaultOnFresh: false
 
   - id: zsh-config
     label: Zsh configuration
@@ -343,14 +343,16 @@ entries:
 
   - id: itsycal
     label: Itsycal
-    description: Menu bar calendar. Install manually.
+    description: Menu bar calendar installed through Homebrew Cask.
     group: apps
-    source: manual
-    installer: manual
+    source: homebrew
+    installer: itsycal-app
     kind: software
+    platforms: [darwin]
+    dependsOn: [homebrew]
     defaultOnFresh: false
     targets:
-      - /Applications/Itsycal.app
+      - ~/Applications/Itsycal.app
 
   - id: postman
     label: Postman

@@ -1,6 +1,5 @@
 import { createElement as h, useEffect, useMemo, useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { resolveRequiredEntries } from "../../dependencies.js";
 import { isSpotlightLauncher, SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
 import { wrapLine } from "../../shared/text.js";
 import { theme } from "../../shared/theme.js";
@@ -8,6 +7,7 @@ import {
   LABEL_OFFSET,
   padSelectionLine,
   pickerStatus,
+  selectionRequirementNotice,
   selectionTree,
   toggleSelection,
   visibleSelection,
@@ -27,18 +27,17 @@ export function SelectionView({
 }) {
   const width = Math.max(24, columns);
   const status = notice || pickerStatus(tree, selectedIds, tree.entries[focusIndex]?.entry);
+  const guidance = status ? wrapLine(status, width - 4) : [];
   const launchers = selectedIds.filter(isSpotlightLauncher)
     .map((id) => tree.entryById.get(id)?.label).filter(Boolean);
   const shortcutWarning = launchers.length > 0 && tree.entryById.get(SPOTLIGHT_SHORTCUT_ID)?.available
     ? wrapLine(`${launchers.join(" + ")}: plan to disable the Spotlight Search shortcut.`, width - 4)
     : [];
   // Reserve title, subtitle, footer, padding and any guidance.
-  const visibleLines = rows - (status ? 9 : 8) - shortcutWarning.length;
+  const visibleLines = rows - 8 - guidance.length - shortcutWarning.length;
   const { items } = visibleSelection(catalog, focusIndex, visibleLines, width, tree);
-  const effective = resolveRequiredEntries(tree.entryById, selectedIds).ids;
-  const checkedRows = tree.entries.filter(({ entry }) => effective.has(entry.id));
-  const count = checkedRows.length;
-  const impliedCount = checkedRows.filter(({ entry }) => !selectedIds.includes(entry.id)).length;
+  const explicit = new Set(selectedIds);
+  const count = tree.entries.filter(({ entry }) => explicit.has(entry.id)).length;
 
   return h(
     Box,
@@ -61,7 +60,7 @@ export function SelectionView({
 
         const entry = item.entry;
         const focused = item.index === focusIndex;
-        const checked = effective.has(entry.id);
+        const checked = explicit.has(entry.id);
         const rowWidth = item.width;
         const first = `${checked ? "\u25a0" : "\u25a1"} ${entry.label}`;
         const pad = (line) => focused ? padSelectionLine(line, rowWidth) : line;
@@ -91,7 +90,9 @@ export function SelectionView({
     h(
       Box,
       { marginTop: 1, flexDirection: "column" },
-      status ? h(Text, { color: theme.yellow, wrap: "truncate" }, status) : null,
+      ...guidance.map((line, index) =>
+        h(Text, { key: `selection-guidance:${index}`, color: theme.yellow }, line)
+      ),
       ...shortcutWarning.map((line, index) =>
         h(Text, { key: `spotlight-warning:${index}`, color: theme.yellow }, line)
       ),
@@ -100,7 +101,7 @@ export function SelectionView({
         { color: count === 0 ? theme.yellow : theme.green },
         count === 0
           ? "Nothing selected \u00b7 enter continues with an empty setup"
-          : `${count} selected${impliedCount ? ` \u00b7 ${impliedCount} required` : ""}`
+          : `${count} selected`
       ),
       h(
         Text,
@@ -153,6 +154,11 @@ export function SelectionApp({
     }
 
     if (key.return) {
+      const reason = selectionRequirementNotice(tree.entryById, selectedIds);
+      if (reason) {
+        setSelection({ selectedIds, notice: reason });
+        return;
+      }
       onDone({ selectedIds: [...selectedIds], clean });
     }
   });

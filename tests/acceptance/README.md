@@ -46,11 +46,11 @@ preserves the sandbox; `setup_rerun_empty_80x24` reuses the sandbox saved by
 ## Status (independent acceptance pass, 2026-11-29, integrated tree)
 
 Contract facts the scenarios encode (verified against the integrated tree):
-- Fresh first run preselects 15 `defaultOnFresh` entries (five-choice wave:
-  Chrome default ON; Obsidian/Alfred/Raycast/Mole optional OFF; Raycast a
-  real installer; Itsycal is the manual-skip fixture). Counts are ID-derived
-  from the live catalog, and the all-clear scenario untoggles all 15 to reach
-  "Nothing selected" (select-all-off is valid and saved).
+- Fresh first run preselects 16 entries, with Homebrew and Itsycal unchecked.
+  Counts and focus positions come from the live catalog and picker. The
+  all-clear scenario unchecks the dependents before their prerequisites to
+  reach "Nothing selected" (select-all-off is valid and saved). Postman is
+  the manual-skip fixture.
 - A rerun with saved state but no managed files goes straight to the selector
   (saved selection reused exactly); the reentry screen appears only once
   Suitup-managed files exist.

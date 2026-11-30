@@ -12,10 +12,10 @@
 
 | 分组 | 首次运行预选 | 可选（不勾选） | 仅手动安装 |
 |------|-------------|---------------|-----------|
-| Foundations | Homebrew（仅安装 Homebrew 本身） | — | — |
+| Foundations | — | Homebrew（Itsycal 依赖它） | — |
 | Shell | Zsh 配置、aliases、Powerlevel10k、Zinit 及其插件 zsh-autosuggestions 和 zsh-syntax-highlighting | Oh My Zsh | — |
 | Ghostty | Ghostty 应用 | Ghostty 配置、Ghostty 主题 | — |
-| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Pap.er、Snipaste、Bitwarden | Itsycal、Postman |
+| Apps | OpenChamber Desktop、VS Code、Google Chrome | Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Pap.er、Snipaste、Bitwarden | Postman |
 | Fonts | — | Maple Mono NF CN、Monaspace Neon / Argon | Space Mono |
 | Developer tools | fnm + Node.js、Bun、pnpm、Commitizen、git-cz | bat、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI | eza、htop、tree、jq |
 | Agents | — | OpenCode TUI、Codex CLI | — |
@@ -32,7 +32,11 @@ Ghostty、Apps 和 Fonts 中可安装的选项，以及 bat、fzf、fd、atuin�
 
 全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
-最后一列的选项在本版本中没有已验证的非 Homebrew 安装方式。它们仍然可见，review 中列为 Skipped 并注明原因 `manual install required`，但不会阻止计划中的其余部分。
+最后一列的选项在本版本中没有自动安装器。它们仍然可见，review 中列为 Skipped 并注明原因 `manual install required`，但不会阻止计划中的其余部分。
+
+## Itsycal
+
+[Itsycal](https://www.mowglii.com/itsycal/) 是可选的菜单栏日历，也是唯一依赖 Homebrew 的应用。先勾选 Homebrew，再勾选 Itsycal。Review 会显示 Homebrew 将会安装还是复用；如果 Homebrew 失败，Itsycal 会跳过。在 Homebrew 支持的系统上，[官方 Cask](https://formulae.brew.sh/cask/itsycal) 会选择并校验兼容版本。Suitup 只让此次 Cask 安装写入用户应用目录（默认 `~/Applications/Itsycal.app`），复用可用副本时不升级，也不启动应用或配置日历访问权限。
 
 ## Snipaste 和 Bitwarden
 

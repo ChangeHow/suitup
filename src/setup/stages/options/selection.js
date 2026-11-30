@@ -2,8 +2,10 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
   displayParents,
+  requiredChoices,
   resolveRequiredEntries,
   selectionConflicts,
+  uncheckedChoices,
 } from "../../dependencies.js";
 
 // Use the same cell widths and wrapping as the pinned Ink renderer itself.
@@ -66,44 +68,63 @@ export function resolveInitialSelection({ catalog, previous = null }) {
   };
 }
 
-function requiredBy(entryById, selectedIds, id) {
-  const ownRequirements = resolveRequiredEntries(entryById, [id]).ids;
-  return selectedIds.find((other) =>
-    !ownRequirements.has(other) && resolveRequiredEntries(entryById, [other]).ids.has(id)
+function removalNotice(entryById, selectedIds, id) {
+  const ownRequirements = requiredChoices(entryById, id);
+  const dependent = selectedIds.find((other) =>
+    !ownRequirements.includes(other) && requiredChoices(entryById, other).includes(id)
   );
+  return dependent ? `Required by ${entryById.get(dependent).label}. Uncheck it first.` : "";
 }
 
-export function pickerStatus({ entryById, parents }, selectedIds, entry) {
+function choiceLabels(entryById, ids) {
+  return ids.map((id) => entryById.get(id).label);
+}
+
+function conflictNotice(entryById, ids) {
+  return `${choiceLabels(entryById, ids).join(" conflicts with ")}. Uncheck one choice.`;
+}
+
+export function selectionRequirementNotice(entryById, selectedIds) {
+  const explicit = new Set(selectedIds);
+  for (const id of explicit) {
+    const missing = uncheckedChoices(entryById, explicit, id);
+    if (missing.length) {
+      return `${entryById.get(id).label}: select ${choiceLabels(entryById, missing).join(", ")} first, or uncheck it.`;
+    }
+  }
+  return "";
+}
+
+export function pickerStatus({ entryById }, selectedIds, entry) {
+  const notice = selectionRequirementNotice(entryById, selectedIds);
+  if (notice) return notice;
+
+  if (entry) {
+    if (selectedIds.includes(entry.id)) {
+      const blocked = removalNotice(entryById, selectedIds, entry.id);
+      if (blocked) return blocked;
+    } else {
+      const missing = uncheckedChoices(entryById, new Set(selectedIds), entry.id);
+      if (missing.length) return `Select ${choiceLabels(entryById, missing).join(", ")} first.`;
+    }
+  }
+
   const effective = resolveRequiredEntries(entryById, selectedIds).ids;
-  const label = (id) => entryById.get(id)?.label ?? id;
   const firstConflict = selectionConflicts(entryById, effective).values().next().value;
-  if (firstConflict) {
-    return `${firstConflict.map(label).join(" conflicts with ")}. Uncheck one choice.`;
-  }
-  if (!entry) return "";
-
-  const dependent = requiredBy(entryById, selectedIds, entry.id);
-  if (dependent) return `Required by ${label(dependent)}. Uncheck it first.`;
-
-  const parent = parents.get(entry.id);
-  const prerequisites = [...resolveRequiredEntries(entryById, [entry.id]).ids].filter((id) => {
-    const candidate = entryById.get(id);
-    return id !== entry.id && id !== parent && candidate.selectable !== false &&
-      (candidate.group !== entry.group || entry.dependsOn?.includes(id));
-  });
-  return prerequisites.length > 0 ? `Requires ${prerequisites.map(label).join(", ")}.` : "";
+  return firstConflict ? conflictNotice(entryById, firstConflict) : "";
 }
 
-/** Toggle explicit picks, keeping implied checks and existing independent picks intact. */
+/** A toggle updates only the focused checkbox. */
 export function toggleSelection({ entryById }, selectedIds, id) {
-  const label = (entryId) => entryById.get(entryId)?.label ?? entryId;
-  const dependent = requiredBy(entryById, selectedIds, id);
-  if (dependent) {
-    return { selectedIds, notice: `Required by ${label(dependent)}. Uncheck it first.` };
+  if (selectedIds.includes(id)) {
+    const notice = removalNotice(entryById, selectedIds, id);
+    if (notice) return { selectedIds, notice };
+    return { selectedIds: selectedIds.filter((selected) => selected !== id), notice: "" };
   }
 
-  if (selectedIds.includes(id)) {
-    return { selectedIds: selectedIds.filter((selected) => selected !== id), notice: "" };
+  const missing = uncheckedChoices(entryById, new Set(selectedIds), id);
+  if (missing.length) {
+    return { selectedIds, notice: `Select ${choiceLabels(entryById, missing).join(", ")} first.` };
   }
 
   const current = selectionConflicts(entryById, resolveRequiredEntries(entryById, selectedIds).ids);
@@ -111,7 +132,7 @@ export function toggleSelection({ entryById }, selectedIds, id) {
   const conflicts = selectionConflicts(entryById, resolveRequiredEntries(entryById, next).ids);
   for (const [key, pair] of conflicts) {
     if (!current.has(key)) {
-      return { selectedIds, notice: `${pair.map(label).join(" conflicts with ")}. Uncheck one choice.` };
+      return { selectedIds, notice: conflictNotice(entryById, pair) };
     }
   }
   return { selectedIds: next, notice: "" };

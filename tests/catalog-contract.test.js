@@ -32,8 +32,8 @@ describe("catalog contract", () => {
       "font-monaspace",
     ]);
     expect(byId.get("ghostty-theme").defaultOnFresh).toBe(false);
-    expect(byId.get("homebrew").defaultOnFresh).toBe(true);
-    expect(catalog.entries.some((entry) => entry.dependsOn.includes("homebrew"))).toBe(false);
+    expect(byId.get("homebrew").defaultOnFresh).toBe(false);
+    expect(catalog.entries.filter((entry) => entry.dependsOn.includes("homebrew")).map(({ id }) => id)).toEqual(["itsycal"]);
     expect(byId.get("aliases").defaultOnFresh).toBe(true);
     expect(byId.get("p10k").defaultOnFresh).toBe(true);
 

@@ -1,10 +1,7 @@
 """Executable PTY acceptance scenarios for the integrated suitup CLI.
 
-Catalog knowledge is read live from setup/catalog.yaml (offline file read):
-entry order, defaultOnFresh IDs, and labels resolve by ID — no magic indices.
-As of the five-choice wave: 41 entries, 15 fresh defaults (Chrome
-`chrome-app` default ON; Obsidian/Alfred/Raycast/Mole optional OFF), and
-Raycast is a real installer. Manual-skip fixtures use still-manual tools.
+Picker order and defaults are read from the actual setup catalog and picker.
+Manual-skip fixtures use still-manual tools.
 
 Keys: up/down/left/right/enter/esc/space/tab/shift-tab/ctrl-c or literal text.
 $HOME in write_file/assert_file paths resolves to the sandbox home.
@@ -12,33 +9,23 @@ Everything runs offline: PATH doubles + fetch stub; delayed 503 downloads
 keep tasks running long enough to drive the concurrent install view.
 """
 
+import json
 import os
-import re as _re
+import subprocess
 
 
 def _catalog_facts():
-    """Entry order + default IDs parsed from setup/catalog.yaml (declaration order)."""
-    here = os.path.dirname(os.path.abspath(__file__))          # tests/acceptance/scenarios
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(here)))  # repo root
-    path = os.path.join(repo, "setup", "catalog.yaml")
-    order, defaults = [], []
-    in_entries = False
-    current_id = None
-    for line in open(path):
-        if _re.match(r"^entries:", line):
-            in_entries = True
-            continue
-        if in_entries and _re.match(r"^[A-Za-z]", line):
-            in_entries = False  # a new top-level YAML key (not a # comment)
-        m = _re.match(r"\s+- id: (\S+)", line)
-        if m:
-            current_id = m.group(1)
-        if in_entries and current_id:
-            if current_id not in order:
-                order.append(current_id)
-            if _re.search(r"defaultOnFresh:\s*true", line):
-                defaults.append(current_id)
-    return order, defaults
+    """Load the real selectable order, including nested options."""
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+    return json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
+      import { loadCatalog } from "./src/setup/catalog.js";
+      import { resolveInitialSelection, selectionTree } from "./src/setup/stages/options/selection.js";
+      const catalog = loadCatalog({ platform: "darwin" });
+      console.log(JSON.stringify([
+        selectionTree(catalog).entries.map(({ entry }) => entry.id),
+        resolveInitialSelection({ catalog }).selectedIds,
+      ]));
+    """], cwd=repo, text=True))
 
 
 ENTRY_ORDER, DEFAULT_IDS = _catalog_facts()
@@ -61,19 +48,18 @@ OWNED_SHARED_INJECTION = "# acc-owned-injection elected-off probe\n"
 # flexible so a terminal wrap inside the phrase still matches.
 CLEAN_DISCLOSURE = r"selected\s+items\s+are\s+rebuilt"
 
-# defaultOnFresh indices in ascending order (derived from the catalog)
-DEFAULTS = sorted(idx(e) for e in DEFAULT_IDS)
-
-# steps: untoggle every fresh default so the selector reads "Nothing selected"
+# The shipped picker lists each default after its prerequisites. Uncheck the
+# dependents first so that every prerequisite can be removed.
 _CLEAR_DEFAULTS = [
     {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-    {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+    {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
 ]
 _pos = 0
-for _idx in DEFAULTS:
-    if _idx > _pos:
-        _CLEAR_DEFAULTS.append({"op": "send", "keys": "down", "repeat": _idx - _pos})
-        _pos = _idx
+for _idx in sorted((idx(entry) for entry in DEFAULT_IDS), reverse=True):
+    if _idx != _pos:
+        _CLEAR_DEFAULTS.append({"op": "send", "keys": "down" if _idx > _pos else "up",
+                                "repeat": abs(_idx - _pos)})
+    _pos = _idx
     _CLEAR_DEFAULTS.append({"op": "send", "keys": "space"})
 _CLEAR_DEFAULTS.append({"op": "expect", "pattern": r"Nothing selected", "timeout": 15})
 
@@ -186,24 +172,26 @@ SCENARIOS = [
     },
     {
         "name": "setup_toggle_space_80x24",
-        "purpose": "space toggles the focused entry; count reflects 15 fresh defaults +/-1",
+        "purpose": "space opts Homebrew in from its unchecked first-run state and back off",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
         "steps": [
             {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "expect", "pattern": r"\u25a1 Homebrew", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
             {"op": "send", "keys": "space"},
-            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS) + 1} selected", "timeout": 10},
+            {"op": "mark"},
             {"op": "send", "keys": "space"},
-            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
             {"op": "send", "keys": "ctrl-c", "repeat": 3},
             {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
         ],
     },
     {
         "name": "setup_all_clear_save_80x24",
-        "purpose": "select-all-off over 15 fresh defaults (incl. unchecking Chrome): empty apply is valid, saved, zero writes",
+        "purpose": "select-all-off: empty apply is valid, saved, and writes no configuration",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
@@ -234,37 +222,45 @@ SCENARIOS = [
     },
     {
         "name": "ghostty_header_unselectable_80x24",
-        "purpose": "focus crosses the Ghostty header; only the 3 nested entries toggle (13/14/15)",
+        "purpose": "Ghostty configuration requires its app to be checked and locks it while selected",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
         "steps": [
             {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "send", "keys": "down", "repeat": 8},  # focus ghostty-app, under the header
+            {"op": "send", "keys": "down", "repeat": idx("ghostty-app")},
             {"op": "expect", "pattern": r"Ghostty App", "timeout": 10},
             {"op": "send", "keys": "space"},              # ghostty-app default-on -> off
-            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS) - 1} selected", "timeout": 10},
             {"op": "send", "keys": "down"},
-            {"op": "send", "keys": "space"},              # ghostty-config -> on
-            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "expect", "pattern": r"Select Ghostty App first\.", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "assert_absent", "pattern": r"\u25a0 Ghostty configuration"},
+            {"op": "send", "keys": "up"},
+            {"op": "send", "keys": "space"},
             {"op": "send", "keys": "down"},
-            {"op": "send", "keys": "space"},              # ghostty-theme -> on
-            {"op": "expect", "pattern": r"16 selected", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"\u25a0 Ghostty configuration", "timeout": 10},
+            {"op": "send", "keys": "up"},
+            {"op": "expect", "pattern": r"Required by Ghostty configuration\. Uncheck it first\.", "timeout": 10},
+            {"op": "send", "keys": "space"},
             {"op": "send", "keys": "ctrl-c", "repeat": 3},
             {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
         ],
     },
     {
         "name": "setup_blocked_conflict_80x24",
-        "purpose": "oh-my-zsh conflicts with default zinit: review blocked, Enter no-op, Esc exits 2 with the blocker summary",
+        "purpose": "a saved conflict reaches blocked review, where Enter cannot apply and Esc exits 2",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 2,
+        "pre": [
+            {"op": "write_file", "path": "$HOME/.local/state/suitup/state.json", "mode": "w",
+             "bytes": '{"selectedIds":["zsh-config","zinit","oh-my-zsh"]}\n'},
+        ],
         "steps": [
             {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "send", "keys": "down", "repeat": 5},  # oh-my-zsh (5)
-            {"op": "send", "keys": "space"},
-            {"op": "expect", "pattern": r"16 selected", "timeout": 10},
+            {"op": "expect", "pattern": r"3 selected", "timeout": 10},
             {"op": "send", "keys": "enter"},
             {"op": "expect", "pattern": r"Blocked", "timeout": 20},
             {"op": "expect", "pattern": r"Conflicting selections", "timeout": 10},
@@ -276,26 +272,62 @@ SCENARIOS = [
             {"op": "send", "keys": "esc"},
             {"op": "expect", "pattern": r"blockers and was not applied", "timeout": 20},
             {"op": "expect", "pattern": r"Conflicting selections: zinit and oh-my-zsh", "timeout": 10},
-            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json",
+             "contains": '["zsh-config","zinit","oh-my-zsh"]'},
             {"op": "assert_file", "path": "$HOME/.config/zsh", "exists": False},
         ],
     },
     {
+        "name": "itsycal_requires_homebrew_100x32",
+        "purpose": "Itsycal needs explicit Homebrew, locks it while selected, and reviews both without writing",
+        "size": "100x32",
+        "argv": ["$REPO/src/cli.js", "setup", "--dry-run"],
+        "exit_code": 0,
+        "pre": [
+            {"op": "write_file", "path": "$HOME/.local/state/suitup/state.json", "mode": "w",
+             "bytes": '{"selectedIds":[]}\n'},
+        ],
+        "steps": [
+            {"op": "expect", "pattern": r"Select components to preview", "timeout": 20},
+            {"op": "expect", "pattern": r"Nothing selected", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("itsycal")},
+            {"op": "expect", "pattern": r"Select Homebrew first\.", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "assert_absent", "pattern": r"\u25a0 Itsycal"},
+            {"op": "send", "keys": "up", "repeat": idx("itsycal")},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"\u25a0 Homebrew", "timeout": 10},
+            {"op": "send", "keys": "down", "repeat": idx("itsycal")},
+            {"op": "send", "keys": "space"},
+            {"op": "expect", "pattern": r"\u25a0 Itsycal", "timeout": 10},
+            {"op": "send", "keys": "up", "repeat": idx("itsycal")},
+            {"op": "expect", "pattern": r"Required by Itsycal\. Uncheck it first\.", "timeout": 10},
+            {"op": "send", "keys": "space"},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"2 selected \u00b7 2 tasks", "timeout": 10},
+            {"op": "expect", "pattern": r"enter confirm", "timeout": 10},
+            {"op": "send", "keys": "enter"},
+            {"op": "expect", "pattern": r"Review confirmed\. No changes applied", "timeout": 10},
+            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "contains": '[]'},
+            {"op": "assert_file", "path": "$HOME/Applications/Itsycal.app", "exists": False},
+        ],
+    },
+    {
         "name": "setup_success_summary_80x24",
-        "purpose": "reselect on empty state: zsh-config+aliases+manual itsycal run to a complete summary",
+        "purpose": "reselect on empty state: zsh-config+aliases+manual Postman run to a complete summary",
         "size": "80x24",
         "argv": ["$REPO/src/cli.js"],
         "exit_code": 0,
         "keep": True,
         "reuse": "setup_all_clear_save",
-        "steps": _RESELECT + _select([("zsh-config", 1), ("aliases", 2), ("itsycal", 3)]) + [
+        "steps": _RESELECT + _select([("zsh-config", 1), ("aliases", 2), ("postman", 3)]) + [
             {"op": "send", "keys": "enter"},
             {"op": "expect", "pattern": r"3 tasks", "timeout": 20},
             {"op": "send", "keys": "enter"},
             {"op": "expect", "pattern": r"Suitup: setup complete\.", "timeout": 60},
-            # zsh-config and aliases run; Itsycal is manual-only, so it is skipped
+            # zsh-config and aliases run; Postman is manual-only, so it is skipped
             {"op": "expect", "pattern": r"Tasks: 2 succeeded, 1 skipped, 0 failed\.", "timeout": 10},
-            {"op": "expect", "pattern": r"Manual install required: Itsycal", "timeout": 10},
+            {"op": "expect", "pattern": r"Manual install required: Postman", "timeout": 10},
             {"op": "assert_file", "path": "$HOME/.zshrc", "exists": True},
             {"op": "assert_file", "path": "$HOME/.config/zsh/core/env.zsh", "exists": True},
             {"op": "assert_file", "path": "$HOME/.config/zsh/local/aliases.zsh", "exists": True},
@@ -510,16 +542,16 @@ SCENARIOS = [
         "exit_code": 0,
         "steps": [
             {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
             {"op": "send", "keys": "down", "repeat": idx("chrome-app")},
             {"op": "expect", "pattern": r"\u25a0 Google Chrome", "timeout": 10},
             {"op": "expect", "pattern": r"\u25a1 Obsidian", "timeout": 10},
             {"op": "expect", "pattern": r"\u25a1 Alfred", "timeout": 10},
             {"op": "send", "keys": "space"},               # uncheck the default-selected Chrome
-            {"op": "expect", "pattern": r"14 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS) - 1} selected", "timeout": 10},
             {"op": "expect", "pattern": r"\u25a1 Google Chrome", "timeout": 10},
             {"op": "send", "keys": "space"},               # back on
-            {"op": "expect", "pattern": r"15 selected", "timeout": 10},
+            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
             {"op": "send", "keys": "down", "repeat": idx("raycast") - idx("chrome-app")},
             {"op": "expect", "pattern": r"\u25a1 Raycast", "timeout": 10},
             {"op": "send", "keys": "down", "repeat": idx("iina-app") - idx("raycast")},
@@ -564,12 +596,12 @@ SCENARIOS = [
             {"op": "mark"},
             {"op": "expect", "pattern": r"Select what Suitup should install after the rebuild", "timeout": 20},
             {"op": "expect", "pattern": r"3 selected", "timeout": 10},  # saved selection reused
-            # elect OFF aliases and itsycal (both manual-adjacent optional);
+            # elect OFF aliases and Postman;
             # keep only zsh-config selected for the rebuild
             {"op": "send", "keys": "down", "repeat": idx("aliases")},
             {"op": "send", "keys": "space"},
             {"op": "expect", "pattern": r"2 selected", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("itsycal") - idx("aliases")},
+            {"op": "send", "keys": "down", "repeat": idx("postman") - idx("aliases")},
             {"op": "send", "keys": "space"},
             {"op": "expect", "pattern": r"1 selected", "timeout": 10},
             {"op": "send", "keys": "enter"},

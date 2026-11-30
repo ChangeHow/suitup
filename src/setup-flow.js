@@ -335,7 +335,12 @@ export async function runSetupFlow({
       ? { files: rebuildable.map((file) => file.target), backupDirectory }
       : false;
 
+  const assertApplicable = () => {
+    if (!plan?.canApply) throw new Error("Cannot apply a blocked or unresolved setup plan.");
+  };
+
   const run = async ({ onEvent, signal: runSignal, foreground, onTasksStart } = {}) => {
+    assertApplicable();
     const engineOptions = { onEvent, signal: runSignal ?? signal, concurrency: 2 };
     let backup = null;
 
@@ -417,8 +422,9 @@ export async function runSetupFlow({
     },
     ...(dryRun ? {} : {
       // Save only after the user explicitly confirms the resolved plan.
-      async persistSelection({ selectedIds: ids }) {
-        const persisted = [...ids];
+      async persistSelection() {
+        assertApplicable();
+        const persisted = [...plan.selectedIds];
         for (const { id, index } of dormant) persisted.splice(index, 0, id);
         await writeState(persisted, context);
       },

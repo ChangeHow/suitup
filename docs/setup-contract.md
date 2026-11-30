@@ -49,7 +49,7 @@ Returns a frozen catalog in declaration order:
       id, label, description, group, source,
       installer,          // opaque installer key, or null
       kind,               // "software" | "config" | "account"
-      dependsOn,          // IDs pulled into the plan
+      dependsOn,          // required IDs: checked visible choices or hidden bundle rows
       after,              // optional IDs ordered only when also selected
       conflicts,          // IDs
       platforms,          // empty means every platform
@@ -71,11 +71,11 @@ Returns a frozen catalog in declaration order:
 
 ## `createPlan(catalog, selectedIds, { inspect, review, rebuild, applicationsDir })`
 
-`selectedIds` is the exact explicit selection, including an empty array. The returned `selectedIds` preserves it exactly; rows add implied dependencies but never change that list. Duplicate IDs are preserved in `selectedIds` and collapse in rows.
+`selectedIds` is the explicit selection, including an empty array. Duplicate IDs are preserved in `selectedIds` and collapse in rows. The resolver adds hidden requirements as implied rows. A required visible entry absent from `selectedIds` blocks the plan and is not added to its rows, even if that software could be reused. This rule also applies to prerequisites reached through a hidden entry.
 
 ```js
 {
-  selectedIds: ["aliases"],
+  selectedIds: ["zsh-config", "aliases"],
   rows: [
     {
       id,
@@ -142,7 +142,7 @@ Stable reasons:
 - `unsupported-platform`, `missing-dependency`, `conflict`, `cycle`, `dependency-blocked`
 - `manual-install`: the catalog entry has no verified automatic installer
 
-Stable blocker kinds: `missing`, `conflict`, `cycle`, `unsupported-platform`. Blockers are reported, never resolved implicitly. No row with a blocker action `skip` may be executed. Conflicts are evaluated across the explicit and implied rows in this plan; conflicts with already-installed software remain an installer concern.
+Stable blocker kinds: `missing`, `unselected-dependency`, `conflict`, `cycle`, `unsupported-platform`. `unselected-dependency` names the required visible choices that need to be selected. Blocked plans may not be saved or applied. Conflicts are evaluated across the explicit and implied rows in this plan; conflicts with already-installed software remain an installer concern.
 
 Manual-only entries remain visible in the resolved rows as `skip` / `manual-install` without adding a plan blocker, so unrelated selected software still runs. A row that depends on a manual-only entry is `skip` / `dependency-blocked`. Review must never show `install` for a manual-only entry.
 
@@ -167,7 +167,7 @@ The interactive setup session uses one alternate-screen Ink viewport. Its header
 
 `suitup setup --dry-run` resolves that same plan, including a proposed Clean & Install rebuild when owned files exist. Confirming review exits successfully without persisting the selection or entering install, Accounts & access, or the Powerlevel10k follow-up. `install.sh --dry-run` (also `install.sh setup --dry-run`) checks for a usable terminal before preparing a disposable runtime from the requested ref. It runs the same CLI against the user's actual environment and removes the runtime on exit without publishing an app or launcher.
 
-The picker computes implied checks from `dependsOn` and does not persist them. It rejects changes that introduce a conflict without removing any current pick. Entries stay in their catalog categories; dependencies within a category nest under the first visible parent, while additional prerequisites are named separately.
+The picker requires every visible prerequisite in the `dependsOn` chain to be checked before adding a dependent, and prevents unchecking a prerequisite while a checked choice depends on it. It names the options involved and also rejects changes that introduce a conflict. Entries stay in their catalog categories; dependencies within a category nest under the first visible parent. Older saved lists with missing prerequisites open in the picker with their existing checks intact, even when the user picks Previous selections. The user can check the required options or remove dependents; Review is available once the visible prerequisites are satisfied, and cancellation leaves the saved file untouched.
 
 Review uses the same nesting in one top-anchored visual-line scroll viewport. Root rows are grouped by action, and children with different actions show them inline. This display order does not change the engine's plan. Configuration rows show a short `preview` when present; `d` toggles the focused row's prerequisites, settings, paths, or extension details. `↑`/`↓` move focus, and `tab`/`shift+tab` or `PgUp`/`PgDn` scroll the viewport. The stage header, blockers, rebuild cues, and footer stay fixed. Displayed settings come from the templates and resources the adapters write.
 

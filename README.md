@@ -106,7 +106,7 @@ Setup shows the catalog choices, resolves them into one plan, and shows that exa
 
 Setup runs in one alternate-screen Ink viewport with the fixed stage labels `Setup options`, `Review configuration`, and `Installing`. Only the current stage is accented; each stage replaces the body, and there is no path back to an earlier stage. Re-entry, selection, and the Clean & Install confirmation are bodies of the first stage; review and install replace them. On `Review configuration`, Esc cancels without writing. A blocked plan exits with its blocker summary and status `2` instead of reopening selection. The terminal is restored before the final summary is printed. When the optional `Accounts & access` stage applies, the header gains that fourth label while the stage is shown. That stage and the Powerlevel10k question both come before the final summary. A completed run, including one with failures, prints the Suitup brand figure from `suitup.mini.png` beside the summary when the terminal is wide enough and above it otherwise, as ASCII when the terminal has no color. An interrupted run prints a plain summary that retains any errors already recorded. Neither waits for another key. The colored figure has been verified natively in Terminal.app only; the inline-image output for Ghostty and Kitty has been checked for the bytes it sends, not in those terminals.
 
-When no Suitup-managed files exist yet, the first stage opens the selection list directly. When they do exist, it opens with the re-entry menu instead: Previous selections goes straight to review with the saved selection, Reselect opens the list with that selection checked, and Clean & Install… opens the confirmation described below.
+When no Suitup-managed files exist yet, the first stage opens the selection list directly. When they do exist, it opens with the re-entry menu instead: Previous selections reviews the saved choices when their prerequisites are checked; otherwise it opens the picker so you can keep or change those choices. Reselect always opens the list with the saved choices checked, and Clean & Install… opens the confirmation described below.
 
 ### Preview setup without changes
 
@@ -154,7 +154,7 @@ In Review, focus an extension row and press `d` to inspect its source, planned n
 | `Installing` | `↑`/`↓` select a task and show its log, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch to a running task's log, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
 
-The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Choosing a child checks its required entries automatically. Uncheck the child before removing a parent it needs; parents you checked independently stay selected when their children are removed. Zinit and Oh My Zsh cannot be selected together. To switch to Oh My Zsh from the fresh defaults, first uncheck the Zinit plugins and then Zinit.
+The picker has separate **Fonts** and **Agents** groups. Each option shows up to two lines of description. Check every prerequisite named by the picker before checking the option that needs it, even when that software is already installed. To uncheck a prerequisite, first uncheck the options that need it. Zinit and Oh My Zsh cannot be selected together. To switch to Oh My Zsh from the fresh defaults, first uncheck the Zinit plugins and then Zinit.
 
 `Review configuration` keeps the same nesting for dependencies in a group. Top-level rows are grouped by action; a child with a different action shows it inline. `d` expands the focused row to show prerequisites, planned settings, files, or extension details. `tab`/`shift+tab` scrolls the same viewport while blockers and the footer stay visible. Skipped rows show the reason.
 
@@ -189,7 +189,7 @@ The optional fourth stage, captured in a different sandbox run than the review s
 A successful run in Terminal.app at 100×32, captured in a separate batch and not the same run as the screens above. Suitup restores the terminal, prints the brand figure beside the summary — a divider line separates the `Suitup: setup complete.` title from the task counts, and long lines wrap — and exits without waiting for a key; on a narrower terminal the figure comes above the summary. The `[CLI exit 0 · 100 columns × 32 rows]` line is written by the capture's test driver after the Suitup process exited on its own; it is neither a command nor a prompt. The `Accounts & access:` line reports follow-up status only.
 
 - Defaults are prechecked only on a first run. A saved selection is reused exactly, including an empty list.
-- Dependencies are shown as implied rows but are never added to the saved explicit selection.
+- Hidden bundle dependencies, such as the app in the AltTab choice, appear in Review without adding a checkbox or changing the saved selection.
 - Conflicts, cycles, unsupported platforms, and missing dependencies block the plan and are reported before execution.
 - An empty selection is valid. Suitup saves the empty choice and writes no user configuration.
 - Accepted choices are stored atomically at `~/.local/state/suitup/state.json`.
@@ -328,6 +328,8 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 ```
 
 GUI apps install under `~/Applications`. Suitup reuses structurally valid bundles in the user or shared `/Applications` folder without upgrading them. If only a damaged user bundle exists, Review can offer a reinstall. Suitup validates the replacement and checks bundle identity before moving the old copy. The shared folder stays read-only. See the [app guide](docs/apps.md).
+
+To select Itsycal in Apps, first check **Foundations → Homebrew**. Both are unchecked on a first run. The official Homebrew Cask installs to `~/Applications/Itsycal.app` when no usable copy exists. See the [Itsycal guide](docs/apps.md#itsycal).
 
 Optional font presets install only into `~/Library/Fonts` and print the exact `font-family` line for your Ghostty config; selecting `Ghostty configuration` too adds it to the fresh managed appearance. Suitup never edits an existing unowned config or overwrites a font file, and the font preset does not change your font size.
 

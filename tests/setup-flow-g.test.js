@@ -10,11 +10,14 @@ import { ZSH_DOTFILES_DIR } from "../src/constants.js";
 import { managedZshFiles, zshAdapters } from "../setup/dotfiles/zsh/init.js";
 import { loadCatalog } from "../src/setup/catalog.js";
 import { createEngine } from "../src/setup/engine.js";
+import { createPlan } from "../src/setup/plan.js";
 import { statePath } from "../src/setup/state.js";
 import { runSetupFlow } from "../src/setup-flow.js";
 import { exitCodeForResult } from "../src/cli.js";
 import { brandArtLines } from "../src/setup/shared/brand-art.js";
 import * as realUi from "../src/setup/stages/session.js";
+import { createSoftwareAdapters } from "../src/steps/software/index.js";
+import { makeAppBundle, readFixturePlist, visibleScreen } from "./helpers.js";
 
 const sandboxes = [];
 const [firstArtLine] = brandArtLines();
@@ -174,7 +177,7 @@ describe("setup flow", () => {
 
   test("review cancel never writes state and never reopens the picker", async () => {
     const f = await fixture({
-      ui: makeUi({ selection: { selectedIds: ["zinit"], clean: false }, action: "cancel" }),
+      ui: makeUi({ selection: { selectedIds: ["zsh-config", "zinit"], clean: false }, action: "cancel" }),
     });
 
     const result = await run(f);
@@ -197,25 +200,23 @@ describe("setup flow", () => {
   });
 
   test("saves the accepted explicit ids exactly, including duplicates", async () => {
+    const selectedIds = ["ghostty-app", "ghostty-theme", "ghostty-theme"];
     const f = await fixture({
       ui: makeUi({
-        selection: { selectedIds: ["ghostty-theme", "ghostty-theme"], clean: false },
+        selection: { selectedIds, clean: false },
       }),
     });
 
     const result = await run(f);
 
     expect(result.status).toBe("applied");
-    expect(result.selectedIds).toEqual(["ghostty-theme", "ghostty-theme"]);
-    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual([
-      "ghostty-theme",
-      "ghostty-theme",
-    ]);
+    expect(result.selectedIds).toEqual(selectedIds);
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual(selectedIds);
   });
 
   test("a blocked plan is reported and never executed", async () => {
     const f = await fixture({
-      ui: makeUi({ selection: { selectedIds: ["zinit", "oh-my-zsh"], clean: false } }),
+      ui: makeUi({ selection: { selectedIds: ["zsh-config", "zinit", "oh-my-zsh"], clean: false } }),
     });
 
     const result = await run(f);
@@ -224,6 +225,32 @@ describe("setup flow", () => {
     expect(result.plan.canApply).toBe(false);
     expect(f.engine.run).not.toHaveBeenCalled();
     await expect(readFile(statePath(f.context), "utf8")).rejects.toThrow();
+  });
+
+  test("bypassing the picker and review cannot save or run an incomplete rebuild", async () => {
+    const f = await managedFixture();
+    const state = statePath(f.context);
+    await mkdir(join(f.context.env.XDG_STATE_HOME, "suitup"), { recursive: true });
+    const previous = '{"selectedIds":["aliases"]}\n';
+    await writeFile(state, previous);
+    const original = await readFile(f.path);
+    const ui = {
+      async runSetupSession({ resolvePlan, persistSelection, run: apply }) {
+        const { plan } = await resolvePlan({ selectedIds: ["aliases"], clean: true });
+        expect(plan.canApply).toBe(false);
+        await expect(persistSelection()).rejects.toThrow("Cannot apply a blocked");
+        await expect(apply()).rejects.toThrow("Cannot apply a blocked");
+        return { status: "blocked", plan };
+      },
+    };
+
+    const result = await run(f, { ui });
+    expect(result.plan.blockers).toEqual([
+      expect.objectContaining({ kind: "unselected-dependency", ids: ["aliases", "zsh-config"] }),
+    ]);
+    expect(await readFile(state, "utf8")).toBe(previous);
+    expect(await readFile(f.path)).toEqual(original);
+    expect(f.engine.run).not.toHaveBeenCalled();
   });
 });
 
@@ -649,6 +676,139 @@ esac
 });
 
 describe("final outcome summary", () => {
+  test.each([false, true])("Itsycal selection waits for reviewed Homebrew (dependency fails: %s)", async (brewFails) => {
+    const f = await fixture();
+    const home = join(f.home, "Mac User");
+    const apps = join(home, "Applications");
+    const app = join(apps, "Itsycal.app");
+    const prefix = join(home, "brew");
+    const brew = join(prefix, "bin", "brew");
+    const context = {
+      ...f.context,
+      home,
+      env: {
+        HOME: home,
+        PATH: join(home, "bin"),
+        XDG_STATE_HOME: join(home, "state"),
+        HOMEBREW_PREFIX: prefix,
+        HOMEBREW_CASK_OPTS: "--force --appdir=/Applications",
+      },
+    };
+    const runProcess = vi.fn(async (command, args, options) => {
+      if (command === "/usr/bin/plutil") return readFixturePlist(command, args);
+      if (command === "/bin/bash") {
+        if (brewFails) throw new Error("Fixture Homebrew failure");
+        await mkdir(join(prefix, "bin"), { recursive: true });
+        await mkdir(join(prefix, "Library", "Homebrew"), { recursive: true });
+        await writeFile(brew, "#!/bin/sh\n# Homebrew/brew.sh\n", { mode: 0o755 });
+        for (const file of ["brew.sh", "brew.rb"]) await writeFile(join(prefix, "Library", "Homebrew", file), "fixture\n");
+        return {};
+      }
+      expect(command).toBe(brew);
+      expect(args).toEqual(["install", "--cask", `--appdir=${apps}`, "homebrew/cask/itsycal"]);
+      expect(options.env.HOMEBREW_CASK_OPTS).toBeUndefined();
+      expect(options.env.HOMEBREW_NO_INSTALL_UPGRADE).toBe("1");
+      expect(options.env.HOMEBREW_NO_INSTALL_CLEANUP).toBe("1");
+      makeAppBundle(app, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
+      return {};
+    });
+    const download = vi.fn(async (_url, path) => writeFile(path, "fixture Homebrew script\n"));
+    const adapters = createSoftwareAdapters({ runProcess, download });
+    const itsycal = adapters["itsycal-app"];
+    const sandboxed = (runtime) => ({ ...runtime, sharedApplicationsDirs: [join(home, "shared")] });
+    const engine = createEngine({
+      context,
+      adapters: {
+        homebrew: adapters.homebrew,
+        "itsycal-app": {
+          ...itsycal,
+          inspect: (entry, runtime) => itsycal.inspect(entry, sandboxed(runtime)),
+          apply: (row, runtime) => itsycal.apply(row, sandboxed(runtime)),
+        },
+      },
+    });
+    const catalog = {
+      ...f.catalog,
+      entries: f.catalog.entries.filter(({ id }) => ["homebrew", "itsycal"].includes(id)),
+    };
+    const stdout = new PassThrough();
+    stdout.isTTY = true;
+    stdout.columns = 100;
+    stdout.rows = 32;
+    let output = "";
+    stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.setRawMode = () => {};
+    const controller = new AbortController();
+    const setup = run(f, { context, engine, catalog, ui: realUi, stdin, stdout, signal: controller.signal });
+    const frame = () => visibleScreen(output, 100, 32).join("\n");
+    const printed = (text) => vi.waitFor(() => expect(frame()).toContain(text));
+    const press = async (key) => {
+      stdin.write(key);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    let result;
+    try {
+      await printed("□ Itsycal");
+      await printed("□ Homebrew");
+      await press("\u001b[B");
+      await printed("Select Homebrew first.");
+      await press(" ");
+      expect(frame()).toContain("□ Itsycal");
+      expect(frame()).toContain("□ Homebrew");
+      await press("\u001b[A");
+      await press(" ");
+      await printed("■ Homebrew");
+      await press("\u001b[B");
+      await press(" ");
+      await printed("■ Itsycal");
+      await printed("2 selected");
+      await press("\u001b[A");
+      await printed("Required by Itsycal. Uncheck it first.");
+      await press(" ");
+      expect(frame()).toContain("■ Homebrew");
+      expect(frame()).toContain("■ Itsycal");
+      await press("\r");
+      await printed("enter apply");
+      await press("\u001b[B");
+      await press("d");
+      await printed("~/Applications/Itsycal.app");
+      await printed("requires Homebrew");
+      expect(runProcess).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+      expect(existsSync(apps)).toBe(false);
+      expect(existsSync(statePath(context))).toBe(false);
+      stdin.write("\r");
+      result = await setup;
+    } finally {
+      stdin.write("\u0003");
+      controller.abort();
+      await setup.catch(() => {});
+    }
+    expect(result.plan.selectedIds).toEqual(["homebrew", "itsycal"]);
+    expect(JSON.parse(await readFile(statePath(context), "utf8")).selectedIds).toEqual(["homebrew", "itsycal"]);
+    expect(result.plan.rows.map(({ id, implied, decision }) => [id, implied, decision.action]))
+      .toEqual([["homebrew", false, "install"], ["itsycal", false, "install"]]);
+    if (brewFails) {
+      expect(result.summary.tasks).toMatchObject([
+        { id: "homebrew", status: "failed" },
+        { id: "itsycal", status: "skipped", reason: "dependency-failed" },
+      ]);
+      expect(stripVTControlCharacters(output)).toContain("Itsycal: Skipped because Homebrew failed.");
+      expect(runProcess.mock.calls.map(([command]) => command)).toEqual(["/bin/bash"]);
+      expect(existsSync(app)).toBe(false);
+    } else {
+      expect(result.status).toBe("applied");
+      expect(existsSync(app)).toBe(true);
+      const retry = await createPlan(catalog, result.plan.selectedIds, { inspect: engine.inspect });
+      expect(retry.rows.map(({ id, decision }) => [id, decision.action]))
+        .toEqual([["homebrew", "reuse"], ["itsycal", "reuse"]]);
+      await engine.run(retry);
+      expect(runProcess.mock.calls.filter(([command]) => command === brew)).toHaveLength(1);
+    }
+  });
+
   test("offers Git identity after a reused tool and an unrelated Pointer failure, then preserves the failure", async () => {
     const f = await fixture();
     const bin = join(f.home, "bin");
@@ -828,12 +988,12 @@ esac
   test("reports failed tasks and manual-install choices after the install screen", async () => {
     const f = await fixture({
       ui: makeUi({
-        selection: { selectedIds: ["itsycal", "fnm-node"], clean: false },
+        selection: { selectedIds: ["postman", "fnm-node"], clean: false },
         summary: {
           status: "failed",
-          failed: ["itsycal", "fnm-node"],
+          failed: ["postman", "fnm-node"],
           tasks: [
-            { id: "itsycal", status: "skipped" },
+            { id: "postman", status: "skipped" },
             { id: "fnm-node", status: "failed" },
           ],
         },
@@ -844,7 +1004,7 @@ esac
 
     expect(result.status).toBe("failed");
     expect(f.stdout.text).toContain("Suitup: setup finished with failures.");
-    expect(f.stdout.text).toContain("Manual install required: Itsycal");
+    expect(f.stdout.text).toContain("Manual install required: Postman");
     expect(f.stdout.text).toContain("failed: fnm and Node.js");
     expect(f.stdout.text).toContain(firstArtLine);
   });
@@ -878,7 +1038,7 @@ esac
   test("reports an interrupted install and keeps completed task outcomes", async () => {
     const f = await fixture({
       ui: makeUi({
-        selection: { selectedIds: ["ghostty-theme"], clean: false },
+        selection: { selectedIds: ["ghostty-app", "ghostty-theme"], clean: false },
         summary: {
           status: "cancelled",
           cancelled: true,
@@ -901,13 +1061,15 @@ esac
 });
 
 describe("Powerlevel10k follow-up", () => {
+  const selection = { selectedIds: ["zsh-config", "p10k"], clean: false };
+
   test("offers Now/Later only after a successful selected run without a personal config", async () => {
     const p10kConfigureResource = vi.fn(() => ({ command: "zsh", args: ["-ic", "p10k configure"] }));
     const runP10kWizard = vi.fn(async () => {});
     const f = await fixture({
       p10kConfigureResource,
       runP10kWizard,
-      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+      ui: makeUi({ selection, confirm: true }),
     });
 
     const result = await run(f, { p10kConfigureResource, runP10kWizard });
@@ -916,7 +1078,7 @@ describe("Powerlevel10k follow-up", () => {
     expect(p10kConfigureResource).toHaveBeenCalledWith({
       home: f.home,
       env: f.context.env,
-      selectedIds: ["p10k"],
+      selectedIds: selection.selectedIds,
       interactive: true,
     });
     expect(runP10kWizard).toHaveBeenCalledTimes(1);
@@ -929,7 +1091,7 @@ describe("Powerlevel10k follow-up", () => {
     const f = await fixture({
       p10kConfigureResource,
       runP10kWizard,
-      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false } }),
+      ui: makeUi({ selection }),
     });
 
     const result = await run(f, { p10kConfigureResource, runP10kWizard });
@@ -948,7 +1110,7 @@ describe("Powerlevel10k follow-up", () => {
     const f = await fixture({
       p10kConfigureResource,
       runP10kWizard,
-      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false } }),
+      ui: makeUi({ selection }),
     });
     f.engine.inspect.mockImplementation(async (entry) =>
       entry.id === "p10k" ? { installed: true } : {}
@@ -967,7 +1129,7 @@ describe("Powerlevel10k follow-up", () => {
       p10kConfigureResource,
       runP10kWizard,
       ui: makeUi({
-        selection: { selectedIds: ["p10k"], clean: false },
+        selection,
         summary: {
           status: "failed",
           failed: ["p10k"],
@@ -991,7 +1153,7 @@ describe("Powerlevel10k follow-up", () => {
     const f = await fixture({
       p10kConfigureResource,
       runP10kWizard,
-      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+      ui: makeUi({ selection, confirm: true }),
     });
     f.context.env = { ...f.context.env, PATH: "" };
 
@@ -1008,7 +1170,7 @@ describe("Powerlevel10k follow-up", () => {
     const f = await fixture({
       p10kConfigureResource,
       runP10kWizard,
-      ui: makeUi({ selection: { selectedIds: ["p10k"], clean: false }, confirm: true }),
+      ui: makeUi({ selection, confirm: true }),
     });
     await writeFile(join(f.home, ".p10k.zsh"), "# mine\n", "utf8");
 

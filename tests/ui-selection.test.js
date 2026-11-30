@@ -3,6 +3,7 @@ import { renderToString } from "ink";
 import { createElement } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { createPlan } from "../src/setup/plan.js";
 import { fetchExtension } from "../src/setup/extension.js";
 import { chooseSetup } from "../src/setup/stages/session.js";
 import {
@@ -105,6 +106,33 @@ describe("selection state", () => {
     expect(toggleSelection(tree, withoutChild, "ghostty-app").selectedIds).toEqual([]);
   });
 
+  test("the shipped macOS defaults stay complete with Homebrew and Itsycal unchecked", async () => {
+    const catalog = loadCatalog({ platform: "darwin" });
+    const { selectedIds } = resolveInitialSelection({ catalog });
+    expect(selectedIds).toEqual([
+      "zsh-config", "aliases", "p10k", "zinit", "zsh-autosuggestions", "zsh-syntax-highlighting",
+      "ghostty-app", "openchamber-desktop", "vscode-app", "chrome-app", "fnm-node", "bun",
+      "pnpm", "commitizen", "git-cz", "vscode-code",
+    ]);
+    const plan = await createPlan(catalog, selectedIds);
+    expect(plan.canApply).toBe(true);
+    expect(plan.rows.every(({ implied }) => !implied)).toBe(true);
+  });
+
+  test("names every transitive prerequisite and locks an indirect prerequisite", () => {
+    const tree = selectionTree(loadCatalog({ platform: "darwin" }));
+    expect(toggleSelection(tree, [], "git-cz")).toEqual({
+      selectedIds: [],
+      notice: "Select Commitizen, fnm and Node.js first.",
+    });
+    const selectedIds = ["fnm-node", "commitizen", "git-cz"];
+    expect(toggleSelection(tree, selectedIds, "fnm-node")).toMatchObject({ selectedIds });
+    expect(toggleSelection(tree, ["fnm-node", "git-cz"], "fnm-node").notice)
+      .toBe("Required by git-cz. Uncheck it first.");
+    expect(toggleSelection(tree, ["git-cz"], "git-cz").selectedIds).toEqual([]);
+    expect(toggleSelection(tree, [], "alttab").selectedIds).toEqual(["alttab"]);
+  });
+
   test("reentry choices appear only with managed files, and Previous only with history", () => {
     expect(reentryChoices({ previous: { selectedIds: [] } })).toEqual([]);
     expect(
@@ -164,17 +192,14 @@ describe("selection state", () => {
 
   test("refuses new effective manager conflicts and lets a saved conflict be cleared", () => {
     const tree = selectionTree(loadCatalog({ platform: "darwin" }));
-    const alternate = ["oh-my-zsh"];
-    expect(toggleSelection(tree, alternate, "zsh-autosuggestions")).toEqual({
+    const alternate = ["zsh-config", "oh-my-zsh"];
+    expect(toggleSelection(tree, alternate, "zinit")).toEqual({
       selectedIds: alternate,
       notice: "Zinit conflicts with Oh My Zsh. Uncheck one choice.",
     });
-    expect(toggleSelection(tree, ["zsh-autosuggestions"], "oh-my-zsh").selectedIds).toEqual([
-      "zsh-autosuggestions",
-    ]);
     expect(
-      toggleSelection(tree, ["oh-my-zsh", "zsh-autosuggestions"], "oh-my-zsh").selectedIds
-    ).toEqual(["zsh-autosuggestions"]);
+      toggleSelection(tree, ["zsh-config", "zinit", "oh-my-zsh"], "oh-my-zsh").selectedIds
+    ).toEqual(["zsh-config", "zinit"]);
   });
 
   test("keeps Fonts and Agents in their own ordered groups and nests visible plugins", () => {
@@ -301,7 +326,7 @@ describe("selection screen", () => {
     }
   });
 
-  test("selection renders checked implied parents and saves only the explicit child", async () => {
+  test("keys require an explicitly checked Ghostty App before adding its configuration", async () => {
     const catalog = fixtureCatalog();
     const { stdin, stdout } = ttyStreams();
     let text = "";
@@ -312,7 +337,14 @@ describe("selection screen", () => {
       await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
       await press(stdin, "\u001b[B");
       await press(stdin, " ");
-      await vi.waitFor(() => expect(screen()).toContain("2 selected · 1 required"));
+      expect(screen()).toContain("Select Ghostty App first.");
+      expect(screen()).toContain("   □ Ghostty App\n");
+      expect(screen()).toContain("     □ Ghostty configuration\n");
+      await press(stdin, "\u001b[A");
+      await press(stdin, " ");
+      await press(stdin, "\u001b[B");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(screen()).toContain("2 selected"));
       expect(screen()).toContain("   ■ Ghostty App\n");
       expect(screen()).toContain("     ■ Ghostty configuration\n");
       expect(screen()).toContain("     □ Ghostty theme\n");
@@ -320,18 +352,18 @@ describe("selection screen", () => {
       await press(stdin, "\u001b[A");
       await vi.waitFor(() => expect(screen()).toContain("Required by Ghostty configuration"));
       await press(stdin, " ");
-      expect(screen()).toContain("2 selected · 1 required");
+      expect(screen()).toContain("2 selected");
 
       await press(stdin, "\u001b[B");
       await vi.waitFor(() => expect(screen()).not.toContain("Required by Ghostty configuration"));
       stdin.write(" ");
-      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
-      expect(screen()).toContain("   □ Ghostty App\n");
+      await vi.waitFor(() => expect(screen()).toContain("1 selected"));
+      expect(screen()).toContain("   ■ Ghostty App\n");
 
       stdin.write(" ");
-      await vi.waitFor(() => expect(screen()).toContain("2 selected · 1 required"));
+      await vi.waitFor(() => expect(screen()).toContain("2 selected"));
       stdin.write("\r");
-      await expect(pending).resolves.toEqual({ selectedIds: ["ghostty-config"], clean: false });
+      await expect(pending).resolves.toEqual({ selectedIds: ["ghostty-app", "ghostty-config"], clean: false });
     } finally {
       stdin.write("\u0003");
     }
@@ -348,11 +380,11 @@ describe("selection screen", () => {
     let text = "";
     stdout.on("data", (chunk) => { text += chunk; });
     const screen = () => visibleScreen(text, 100, 32).join("\n");
-    const previous = { selectedIds: ["oh-my-zsh"] };
+    const previous = { selectedIds: ["zsh-config", "oh-my-zsh"] };
     const pending = chooseSetup({ catalog, previous, stdin, stdout });
     try {
       await vi.waitFor(() => expect(screen()).toContain("■ Oh My Zsh"));
-      const index = selectionTree(catalog).entries.findIndex(({ entry }) => entry.id === "zsh-autosuggestions");
+      const index = selectionTree(catalog).entries.findIndex(({ entry }) => entry.id === "zinit");
       for (let step = 0; step < index; step += 1) await press(stdin, "\u001b[B");
       stdin.write(" ");
       await vi.waitFor(() => expect(screen()).toContain("Zinit conflicts with Oh My Zsh"));
@@ -360,7 +392,7 @@ describe("selection screen", () => {
       expect(screen()).toContain("□ Zinit");
       expect(screen()).toContain("□ zsh-autosuggestions");
       stdin.write("\r");
-      await expect(pending).resolves.toEqual({ selectedIds: ["oh-my-zsh"], clean: false });
+      await expect(pending).resolves.toEqual({ selectedIds: previous.selectedIds, clean: false });
     } finally {
       stdin.write("\u0003");
     }

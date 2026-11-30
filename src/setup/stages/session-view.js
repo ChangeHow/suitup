@@ -8,7 +8,7 @@ import { InstallScreen } from "./install/install-view.js";
 import { createInstallSession } from "./install/install-session.js";
 import { AccountsApp } from "./accounts/accounts-view.js";
 import { cleanConfirmation } from "./options/clean-confirm.js";
-import { reentryChoices, resolveInitialSelection } from "./options/selection.js";
+import { reentryChoices, resolveInitialSelection, selectionRequirementNotice } from "./options/selection.js";
 
 /** Fixed, read-only stage labels. Header rows stay reserved while the body changes. */
 export const WIZARD_STAGES = Object.freeze([
@@ -98,7 +98,12 @@ export function OptionsStep({
           return;
         }
         if (choice === "previous") {
-          onDone({ selectedIds: [...previous.selectedIds], clean: false });
+          const entryById = new Map(catalog.entries.map((entry) => [entry.id, entry]));
+          if (selectionRequirementNotice(entryById, previous.selectedIds)) {
+            setView(selectionView(catalog, previous));
+          } else {
+            onDone({ selectedIds: [...previous.selectedIds], clean: false });
+          }
           return;
         }
         if (choice === "reselect") {

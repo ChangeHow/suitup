@@ -52,7 +52,7 @@ describe("installation plan", () => {
   test("keeps explicit selections exact and shows hidden dependencies in execution order", async () => {
     const catalog = makeCatalog([
       { id: "aliases", dependsOn: ["zsh-config"] },
-      { id: "zsh-config", kind: "config" },
+      { id: "zsh-config", kind: "config", selectable: false },
     ]);
     const plan = await createPlan(catalog, ["aliases"]);
 
@@ -69,6 +69,38 @@ describe("installation plan", () => {
       implied: false,
       dependencies: ["zsh-config"],
     });
+  });
+
+  test("blocks an unchecked visible prerequisite reached through a hidden bundle", async () => {
+    const inspect = vi.fn(async () => ({ installed: true }));
+    const catalog = makeCatalog([
+      { id: "option", dependsOn: ["bundle"], after: ["extra"] },
+      { id: "bundle", selectable: false, dependsOn: ["base"] },
+      { id: "base", label: "Base app" },
+      { id: "extra" },
+    ]);
+
+    const blocked = await createPlan(catalog, ["option"], { inspect });
+    expect(blocked.blockers).toEqual([{
+      kind: "unselected-dependency",
+      ids: ["option", "base"],
+      message: "option: select Base app first.",
+    }]);
+    expect(blocked.canApply).toBe(false);
+    expect(blocked.selectedIds).toEqual(["option"]);
+    expect(blocked.rows.map(({ id, decision }) => [id, decision.reason])).toEqual([
+      ["bundle", "missing-dependency"],
+      ["option", "dependency-blocked"],
+    ]);
+    expect(inspect).not.toHaveBeenCalled();
+
+    const ready = await createPlan(catalog, ["option", "base"], { inspect });
+    expect(ready.canApply).toBe(true);
+    expect(ready.selectedIds).toEqual(["option", "base"]);
+    expect(ready.rows.map(({ id, implied }) => [id, implied])).toEqual([
+      ["base", false], ["bundle", true], ["option", false],
+    ]);
+    expect(ready.rows.at(-1).dependencies).toEqual(["bundle"]);
   });
 
   test("bundles the AltTab app before its preferences from one visible choice", async () => {
@@ -170,21 +202,19 @@ describe("installation plan", () => {
     expect(inspect).not.toHaveBeenCalled();
   });
 
-  test("reports a saved plugin's implied Zinit conflict and blocks the dependent", async () => {
+  test("does not invent Zinit or a conflict when reopening an incomplete saved selection", async () => {
     const catalog = loadCatalog({ platform: "darwin" });
-    const plan = await createPlan(catalog, ["oh-my-zsh", "zsh-autosuggestions"]);
+    const plan = await createPlan(catalog, ["zsh-config", "oh-my-zsh", "zsh-autosuggestions"]);
 
-    expect(plan.selectedIds).toEqual(["oh-my-zsh", "zsh-autosuggestions"]);
+    expect(plan.canApply).toBe(false);
+    expect(plan.selectedIds).toEqual(["zsh-config", "oh-my-zsh", "zsh-autosuggestions"]);
     expect(plan.blockers).toEqual([
-      expect.objectContaining({ kind: "conflict", ids: ["zinit", "oh-my-zsh"] }),
+      expect.objectContaining({ kind: "unselected-dependency", ids: ["zsh-autosuggestions", "zinit"] }),
     ]);
-    expect(plan.rows.find(({ id }) => id === "zinit")).toMatchObject({
-      implied: true,
-      decision: { action: "skip", reason: "conflict" },
-    });
+    expect(plan.rows.some(({ id }) => id === "zinit")).toBe(false);
     expect(plan.rows.find(({ id }) => id === "zsh-autosuggestions")).toMatchObject({
       displayParentId: "zinit",
-      decision: { action: "skip", reason: "dependency-blocked" },
+      decision: { action: "skip", reason: "missing-dependency" },
     });
   });
 
@@ -196,8 +226,9 @@ describe("installation plan", () => {
       { id: "second" },
       { id: "parent" },
     ]);
-    const plan = await createPlan(catalog, ["child", "child"]);
-    expect(plan.selectedIds).toEqual(["child", "child"]);
+    const selected = ["child", "child", "other-group", "parent", "second"];
+    const plan = await createPlan(catalog, selected);
+    expect(plan.selectedIds).toEqual(selected);
     expect(plan.rows.map(({ id }) => id)).toEqual(["hidden", "other-group", "second", "parent", "child"]);
     expect(plan.rows.at(-1)).toMatchObject({
       displayParentId: "parent",
@@ -212,7 +243,7 @@ describe("installation plan", () => {
       { id: "b", dependsOn: ["a"] },
       { id: "c", dependsOn: ["a"] },
     ]);
-    const plan = await createPlan(catalog, ["c"]);
+    const plan = await createPlan(catalog, ["c", "a", "b"]);
 
     expect(plan.canApply).toBe(false);
     expect(plan.blockers.map((item) => item.kind)).toEqual(["cycle"]);
@@ -352,11 +383,6 @@ describe("installation plan", () => {
       expect.any(Object)
     );
 
-    const implied = await createPlan(catalog, ["dependent"], { inspect });
-    expect(implied.rows.map((row) => [row.id, row.implied, row.decision.reason])).toEqual([
-      ["manual-tool", true, "manual-install"],
-      ["dependent", false, "dependency-blocked"],
-    ]);
   });
 
   test("does not mutate or expose mutable selections", async () => {

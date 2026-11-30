@@ -1,5 +1,10 @@
 import { isAbsolute, join, resolve } from "node:path";
-import { displayParents, resolveRequiredEntries, selectionConflicts } from "./dependencies.js";
+import {
+  displayParents,
+  resolveRequiredEntries,
+  selectionConflicts,
+  uncheckedChoices,
+} from "./dependencies.js";
 import { deepFreeze } from "./immutable.js";
 
 const DEFAULT_INSPECT = async () => ({});
@@ -66,8 +71,8 @@ function isRebuilt(entry, removed, home) {
  * The only external reads are the injected `inspect(entry, context)` and
  * `review(entry, context)` functions. `review` is read-only for rebuilt rows
  * and receives the targets that will be absent. The plan
- * never adds explicit selections, never resolves conflicts, and never
- * authorizes a missing dependency.
+ * bundles hidden requirements, and blocks if a visible prerequisite wasn't
+ * selected.
  *
  * @param {object} catalog result of loadCatalog()
  * @param {string[]} selectedIds exact explicit user selections (including empty)
@@ -94,7 +99,7 @@ export async function createPlan(
   const removed = removedTargets(rebuild);
   const blockers = [];
   const blockerKeys = new Set();
-  const { ids: candidateIds, missing } = resolveRequiredEntries(entryById, explicitIds);
+  const { ids: candidateIds, missing, unchecked } = resolveRequiredEntries(entryById, explicitIds);
   const spotlight = entryById.get(SPOTLIGHT_SHORTCUT_ID);
   if (spotlight?.available && explicitIds.some((id) => isSpotlightLauncher(id) && entryById.has(id))) {
     candidateIds.add(SPOTLIGHT_SHORTCUT_ID);
@@ -114,6 +119,18 @@ export async function createPlan(
         blockerKeys,
         blocker("missing", [id, dependency], `${id} requires missing entry ${dependency}`)
       );
+    }
+  }
+  if (unchecked.size) {
+    for (const id of explicit) {
+      const prerequisites = uncheckedChoices(entryById, explicit, id);
+      if (!prerequisites.length) continue;
+      const labels = prerequisites.map((dependency) => entryById.get(dependency).label);
+      blockers.push(blocker(
+        "unselected-dependency",
+        [id, ...prerequisites],
+        `${entryById.get(id).label}: select ${labels.join(", ")} first.`
+      ));
     }
   }
 
@@ -197,6 +214,7 @@ export async function createPlan(
     ...conflictIds,
     ...unavailableIds,
     ...missing.keys(),
+    ...unchecked,
     ...manualIds,
   ]);
   let changed = true;
@@ -261,7 +279,7 @@ export async function createPlan(
     } else if (conflictIds.has(id)) {
       action = "skip";
       reason = "conflict";
-    } else if (missing.has(id)) {
+    } else if (missing.has(id) || unchecked.has(id)) {
       action = "skip";
       reason = "missing-dependency";
     } else if (manualIds.has(id)) {

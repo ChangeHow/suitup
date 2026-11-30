@@ -399,6 +399,7 @@ paper|com.w.paper|pap.er.app
 snipaste-app|com.Snipaste|Snipaste.app
 bitwarden-app|com.bitwarden.desktop|Bitwarden.app
 alttab alttab-app|com.lwouis.alt-tab-macos|AltTab.app
+itsycal|com.mowglii.ItsycalApp|Itsycal.app
 APPS
   for path in "$apps" /Applications; do
     [[ "$path" == /Applications ]] || home_path_is_safe "$path" || continue

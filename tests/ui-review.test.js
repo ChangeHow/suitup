@@ -69,7 +69,7 @@ async function planFor(ids, inspect = async () => ({}), options = {}) {
 
 function mixedPlan() {
   return {
-    selectedIds: ["zsh-config", "aliases", "zinit", "homebrew", "itsycal"],
+    selectedIds: ["zsh-config", "aliases", "zinit", "homebrew", "postman"],
     rows: [
       {
         id: "zsh-config",
@@ -120,8 +120,8 @@ function mixedPlan() {
         decision: { action: "reuse", reason: "already-installed", targets: [] },
       },
       {
-        id: "itsycal",
-        title: "Itsycal",
+        id: "postman",
+        title: "Postman",
         dependencies: [],
         implied: false,
         installer: "manual",
@@ -129,7 +129,7 @@ function mixedPlan() {
         decision: {
           action: "skip",
           reason: "manual-install",
-          targets: ["/Applications/Itsycal.app"],
+          targets: ["/Applications/Postman.app"],
         },
       },
     ],
@@ -140,7 +140,7 @@ function mixedPlan() {
 
 function nestedPlan(nodeAction = "reuse") {
   const catalog = loadCatalog({ platform: "darwin" });
-  return createPlan(catalog, ["zinit", "git-cz", "codex"], {
+  return createPlan(catalog, ["zsh-config", "zinit", "fnm-node", "commitizen", "git-cz", "codex"], {
     inspect: async (entry) => ({ installed: nodeAction === "reuse" && entry.id === "fnm-node" }),
   });
 }
@@ -318,7 +318,7 @@ describe("review screen", () => {
       expect(aliases.indexOf("~/.config/zsh/shared/aliases.zsh")).toBe(expectedPathColumn);
       expect(output).toContain("Reuse");
       expect(output).toContain("Skipped");
-      expect(output).toMatch(/Itsycal\s+manual install required/);
+      expect(output).toMatch(/Postman\s+manual install required/);
       expect(output).not.toContain("Write configuration");
       expect(output).not.toContain("0 blockers");
       expect(output).toContain("enter apply");
@@ -558,23 +558,23 @@ describe("review screen", () => {
   });
 
   test("shows the manual-install reason in the Skipped row and detail", async () => {
-    const plan = await planFor(["itsycal"]);
+    const plan = await planFor(["postman"]);
     const output = plain(
       renderToString(
         createElement(ReviewView, {
           plan,
           columns: 80,
           rows: 24,
-          expanded: new Set(["itsycal"]),
+          expanded: new Set(["postman"]),
         }),
         { columns: 80 }
       )
     );
 
     expect(output).toContain("Skipped");
-    expect(output).toMatch(/Itsycal\s+manual install required/);
+    expect(output).toMatch(/Postman\s+manual install required/);
     expect(output).toContain("manual install required \u2014 Suitup does not install this");
-    expect(output).toContain("1. /Applications/Itsycal.app");
+    expect(output).toContain("1. /Applications/Postman.app");
   });
 
   test("shows the clean rebuild warning without repeating per-row actions", async () => {
@@ -695,7 +695,7 @@ describe("review screen", () => {
     sendAfter(stdin, "\r");
     sendAfter(stdin, "\u001b", 160);
 
-    const plan = await planFor(["zinit", "oh-my-zsh"], async () => ({}));
+    const plan = await planFor(["zsh-config", "zinit", "oh-my-zsh"], async () => ({}));
     const output = plain(
       renderToString(
         createElement(ReviewView, { plan, columns: 80, rows: 24 }),

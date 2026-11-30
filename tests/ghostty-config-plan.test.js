@@ -111,7 +111,7 @@ afterEach(() => {
 describe("Ghostty configuration plan", () => {
   test("writes the portable baseline and exact keybindings without a theme or font", async () => {
     const home = sandbox();
-    const { engine, plan } = await planFor(home, ["ghostty-config"]);
+    const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-config"]);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
     const keySection = row.details.find((section) => section.title === "Keybindings");
 
@@ -152,6 +152,7 @@ describe("Ghostty configuration plan", () => {
     const home = sandbox();
     writeFonts(home, "font-maple-mono-nf-cn");
     const { engine, plan } = await planFor(home, [
+      "ghostty-app",
       "ghostty-config",
       "ghostty-theme",
       "font-maple-mono-nf-cn",
@@ -192,7 +193,7 @@ describe("Ghostty configuration plan", () => {
   test("Monaspace-only selects Neon, while both font presets prefer Maple", async () => {
     const monaspaceHome = sandbox();
     writeFonts(monaspaceHome, "font-monaspace");
-    const monaspace = await planFor(monaspaceHome, ["ghostty-config", "font-monaspace"]);
+    const monaspace = await planFor(monaspaceHome, ["ghostty-app", "ghostty-config", "font-monaspace"]);
     await monaspace.engine.run(monaspace.plan);
     const monaspaceAppearance = readGhostty(monaspaceHome, "conf.d/appearance.conf");
     expect(monaspaceAppearance).toMatch(/^font-family = "Monaspace Neon"$/m);
@@ -202,6 +203,7 @@ describe("Ghostty configuration plan", () => {
     writeFonts(bothHome, "font-monaspace");
     writeFonts(bothHome, "font-maple-mono-nf-cn");
     const both = await planFor(bothHome, [
+      "ghostty-app",
       "ghostty-config",
       "font-maple-mono-nf-cn",
       "font-monaspace",
@@ -214,7 +216,7 @@ describe("Ghostty configuration plan", () => {
 
   test("config + theme without a font leaves the font unchanged", async () => {
     const home = sandbox();
-    const { engine, plan } = await planFor(home, ["ghostty-config", "ghostty-theme"]);
+    const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-config", "ghostty-theme"]);
     await engine.run(plan);
     const appearance = readGhostty(home, "conf.d/appearance.conf");
 
@@ -229,6 +231,7 @@ describe("Ghostty configuration plan", () => {
     writeFileSync(join(home, ".config", "ghostty", "config"), "# personal\nfont-size = 13\n");
     writeFonts(home, "font-maple-mono-nf-cn");
     const { engine, plan } = await planFor(home, [
+      "ghostty-app",
       "ghostty-config",
       "ghostty-theme",
       "font-maple-mono-nf-cn",
@@ -259,6 +262,7 @@ describe("Ghostty configuration plan", () => {
     writeFileSync(ghosttyPath(home, "themes/suitup"), "# personal theme\n");
     writeFonts(home, "font-maple-mono-nf-cn");
     const { engine, plan } = await planFor(home, [
+      "ghostty-app",
       "ghostty-config",
       "ghostty-theme",
       "font-maple-mono-nf-cn",
@@ -289,7 +293,7 @@ describe("Ghostty configuration plan", () => {
     };
     const { engine, plan } = await planFor(
       home,
-      ["ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"],
+      ["ghostty-app", "ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"],
       failing
     );
 
@@ -308,10 +312,10 @@ describe("Ghostty configuration plan", () => {
 
   test("config ordering does not pull theme or font presets into the selection", async () => {
     const home = sandbox();
-    const configOnly = await planFor(home, ["ghostty-config"]);
+    const configOnly = await planFor(home, ["ghostty-app", "ghostty-config"]);
     expect(configOnly.plan.rows.map((row) => row.id)).toEqual(["ghostty-app", "ghostty-config"]);
 
-    const withTheme = await planFor(home, ["ghostty-config", "ghostty-theme"]);
+    const withTheme = await planFor(home, ["ghostty-app", "ghostty-config", "ghostty-theme"]);
     expect(withTheme.plan.rows.map((row) => row.id)).toEqual([
       "ghostty-app",
       "ghostty-theme",
@@ -322,7 +326,7 @@ describe("Ghostty configuration plan", () => {
     ).toContain("ghostty-theme");
 
     writeFonts(home, "font-maple-mono-nf-cn");
-    const withFont = await planFor(home, ["ghostty-config", "font-maple-mono-nf-cn"]);
+    const withFont = await planFor(home, ["ghostty-app", "ghostty-config", "font-maple-mono-nf-cn"]);
     expect(withFont.plan.rows.map((row) => row.id)).toEqual([
       "ghostty-app",
       "font-maple-mono-nf-cn",
@@ -340,7 +344,7 @@ describe("Ghostty configuration plan", () => {
     mkdirSync(app, { recursive: true });
     const ghostty = createSoftwareAdapters()["ghostty-app"];
     const download = vi.fn();
-    const { engine, plan } = await planFor(home, ["ghostty-theme"], {
+    const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-theme"], {
       "ghostty-app": {
         inspect: (entry, runtime) => ghostty.inspect(entry, {
           ...runtime,
@@ -352,7 +356,7 @@ describe("Ghostty configuration plan", () => {
 
     expect(plan.rows.map(({ id }) => id)).toEqual(["ghostty-app", "ghostty-theme"]);
     expect(plan.rows[0]).toMatchObject({
-      implied: true,
+      implied: false,
       decision: { action: "reuse", targets: [app] },
     });
     expect(plan.rows[1]).toMatchObject({
@@ -402,7 +406,8 @@ describe("Ghostty configuration plan", () => {
 
   test("other known configuration rows expose actual shipped settings and preserve reuse", async () => {
     const home = sandbox();
-    const { plan } = await planFor(home, ["zsh-config", "aliases", "alttab", "git-cz"]);
+    const selectedIds = ["zsh-config", "aliases", "alttab", "fnm-node", "commitizen", "git-cz"];
+    const { plan } = await planFor(home, selectedIds);
     const byId = new Map(plan.rows.map((row) => [row.id, row]));
 
     expect(byId.get("zsh-config").preview).toContain("BAT_THEME");
@@ -446,7 +451,7 @@ describe("Ghostty configuration plan", () => {
       "personal plist\n"
     );
 
-    const reused = await planFor(home, ["aliases", "alttab", "git-cz"]);
+    const reused = await planFor(home, selectedIds);
     const reusedById = new Map(reused.plan.rows.map((row) => [row.id, row]));
     expect(reusedById.get("aliases").decision.action).toBe("reuse");
     expect(reusedById.get("aliases").preview).toContain("already present");
@@ -460,7 +465,7 @@ describe("Ghostty configuration plan", () => {
 
   test("review expands known configuration summaries with their actual shipped values", async () => {
     const home = sandbox();
-    const { plan } = await planFor(home, ["zsh-config", "aliases", "alttab", "git-cz"]);
+    const { plan } = await planFor(home, ["zsh-config", "aliases", "alttab", "fnm-node", "commitizen", "git-cz"]);
     const byId = new Map(plan.rows.map((row) => [row.id, row]));
 
     const zsh = plain(
@@ -524,6 +529,7 @@ describe("Ghostty configuration plan", () => {
 
   test("the final summary names the same Ghostty activation that was written", async () => {
     const home = sandbox();
+    const selectedIds = ["ghostty-app", "ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"];
     writeFonts(home, "font-maple-mono-nf-cn");
     const engine = engineFor(home);
     const stdout = {
@@ -535,18 +541,16 @@ describe("Ghostty configuration plan", () => {
     const ui = {
       async runSetupSession(options) {
         const resolved = await options.resolvePlan({
-          selectedIds: ["ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"],
+          selectedIds,
           clean: false,
         });
-        await options.persistSelection({
-          selectedIds: ["ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"],
-        });
+        await options.persistSelection();
         const summary = await options.run({ onEvent: () => {} });
         return {
           status: "install",
           plan: resolved.plan,
           rebuild: resolved.rebuild,
-          selectedIds: ["ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"],
+          selectedIds,
           summary,
         };
       },
@@ -582,6 +586,7 @@ describe("Ghostty configuration plan", () => {
       const home = sandbox();
       writeFonts(home, "font-maple-mono-nf-cn");
       const { plan } = await planFor(home, [
+        "ghostty-app",
         "ghostty-config",
         "ghostty-theme",
         "font-maple-mono-nf-cn",

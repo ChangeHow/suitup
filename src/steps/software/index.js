@@ -578,6 +578,9 @@ function homebrewAdapter(deps) {
 
   return {
     lane: "homebrew",
+    command(context) {
+      return inspectBrew(context).command;
+    },
     inspect(entry, context) {
       const { command, incomplete, blockReason } = inspectBrew(context);
       if (command) {
@@ -929,7 +932,9 @@ function zipAppAdapter(deps, name, urlFor) {
   });
 }
 
-function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = applicationsDirs, executableName }) {
+function managedApp(deps, {
+  name, prepare, installAtTarget, resolveBlock, matchesName, roots = applicationsDirs, executableName, bundleId,
+}) {
   const label = name.slice(0, -".app".length);
 
   async function plistValue(path, key, context) {
@@ -957,6 +962,7 @@ function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = ap
       accessSync(plist, constants.R_OK);
       const id = await plistValue(plist, "CFBundleIdentifier", context);
       if (!id || /\s/.test(id)) return {};
+      if (bundleId && id !== bundleId) return { unreadable: true };
       const binary = await plistValue(plist, "CFBundleExecutable", context);
       if (!binary || basename(binary) !== binary || (executableName && binary !== executableName)) {
         return { id };
@@ -1063,13 +1069,17 @@ function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = ap
       const backup = join(workDirectory, `previous-${name}`);
       let keepBackup = false;
       try {
-        const extracted = join(workDirectory, "extracted");
-        await prepare(context, workDirectory, extracted);
-        const staged = bundleCandidates(extracted, name, matchesName)
-          .find((app) => lstatSync(app, { throwIfNoEntry: false })?.isDirectory());
-        const candidate = staged && await bundleInfo(staged, context, true);
-        if (!candidate?.executable) {
-          throw new Error(`The downloaded package contains a missing or incomplete ${name} bundle.`);
+        let staged;
+        let candidate;
+        if (prepare) {
+          const extracted = join(workDirectory, "extracted");
+          await prepare(context, workDirectory, extracted);
+          staged = bundleCandidates(extracted, name, matchesName)
+            .find((app) => lstatSync(app, { throwIfNoEntry: false })?.isDirectory());
+          candidate = staged && await bundleInfo(staged, context, true);
+          if (!candidate?.executable) {
+            throw new Error(`The downloaded package contains a missing or incomplete ${name} bundle.`);
+          }
         }
 
         const current = await inspectLocation(context);
@@ -1079,15 +1089,25 @@ function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = ap
         const existing = lstatSync(target, { throwIfNoEntry: false });
         const replace = sameEntry(initial.incomplete, current.incomplete) && sameEntry(current.incomplete, existing);
         if (existing && !replace) throw new Error(occupiedMessage(target));
-        if (replace && current.id && current.id !== candidate.id) {
+        if (replace && current.id && current.id !== (candidate?.id ?? bundleId)) {
           throw new Error(occupiedMessage(target, "its bundle identifier does not match the downloaded app"));
         }
         if (replace) renameSync(target, backup);
         try {
           if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(occupiedMessage(target));
+          if (installAtTarget) {
+            await installAtTarget(context, root);
+            const installed = lstatSync(target, { throwIfNoEntry: false })?.isDirectory()
+              && await bundleInfo(target, context, true);
+            if (!installed?.executable) {
+              throw new Error(`Homebrew did not create a valid ${name} at ${target}. Check the cask and retry.`);
+            }
+            return { installed: target, executable: installed.executable };
+          }
           renameSync(staged, target);
         } catch (error) {
           if (!replace) {
+            if (installAtTarget) throw error;
             const { executable } = await bundleInfo(target, context);
             if (executable) return { installed: target, executable };
             throw error;
@@ -1114,6 +1134,35 @@ function managedApp(deps, { name, prepare, resolveBlock, matchesName, roots = ap
       }
     },
   };
+}
+
+function itsycalAppAdapter(deps, homebrew) {
+  return managedApp(deps, {
+    name: "Itsycal.app",
+    executableName: "Itsycal",
+    bundleId: "com.mowglii.ItsycalApp",
+    async installAtTarget(context, appdir) {
+      const command = homebrew.command(context);
+      if (!command) throw new Error("Homebrew is unavailable. Repair Homebrew before installing Itsycal.");
+      accessSync(appdir, constants.W_OK | constants.X_OK);
+      const env = {
+        ...context.env,
+        HOMEBREW_NO_INSTALL_UPGRADE: "1",
+        HOMEBREW_NO_INSTALL_CLEANUP: "1",
+      };
+      delete env.HOMEBREW_CASK_OPTS;
+      try {
+        await deps.runProcess(command, ["install", "--cask", `--appdir=${appdir}`, "homebrew/cask/itsycal"], {
+          env, signal: context.signal, log: context.log,
+        });
+      } catch (error) {
+        if (context.signal?.aborted) throw error;
+        throw new Error("Homebrew could not install Itsycal. Check the Homebrew output for the cask error and retry.", {
+          cause: error,
+        });
+      }
+    },
+  });
 }
 
 function alttabPreferencesPath(context) {
@@ -1671,10 +1720,11 @@ export function createSoftwareAdapters({
     const architecture = context.arch === "arm64" ? "darwin-arm64" : "darwin";
     return `https://update.code.visualstudio.com/latest/${architecture}/stable`;
   });
+  const homebrew = homebrewAdapter(deps);
 
   return {
     ...createFontAdapters(deps),
-    homebrew: homebrewAdapter(deps),
+    homebrew,
     "fnm-node": fnmNodeAdapter(deps),
     bun: bunAdapter(deps),
     bat: directToolAdapter("bat", deps),
@@ -1692,6 +1742,7 @@ export function createSoftwareAdapters({
     "vscode-app": vscode,
     "vscode-code": vscodeCodeAdapter(vscode),
     "alttab-app": zipAppAdapter(deps, ALTTAB_APP, () => ALTTAB_ZIP_URL),
+    "itsycal-app": itsycalAppAdapter(deps, homebrew),
     "alttab-preferences": alttabPreferencesAdapter(),
     "chrome-app": chromeAppAdapter(deps),
     "obsidian-app": obsidianAppAdapter(deps),

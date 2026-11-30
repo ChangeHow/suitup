@@ -12,10 +12,10 @@ Current catalog groups, in list order:
 
 | Group | Prechecked on a first run | Opt-in | Manual install only |
 |-------|---------------------------|--------|---------------------|
-| Foundations | Homebrew (installs Homebrew only) | — | — |
+| Foundations | — | Homebrew (required by Itsycal) | — |
 | Shell | Zsh configuration, Shell aliases, Powerlevel10k, Zinit and its zsh-autosuggestions and zsh-syntax-highlighting plugins | Oh My Zsh | — |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Pap.er, Snipaste, Bitwarden | Itsycal, Postman |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Pap.er, Snipaste, Bitwarden | Postman |
 | Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon | Space Mono |
 | Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI | eza, htop, tree, jq |
 | Agents | — | OpenCode TUI, Codex CLI | — |
@@ -32,7 +32,11 @@ The two Zsh plugins require Zinit. Zinit and Oh My Zsh require Zsh configuration
 
 On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
-Choices in the last column have no verified non-Homebrew installer in this release. They stay visible, review lists them as Skipped with the reason `manual install required`, and they do not block the rest of the plan.
+Choices in the last column have no automatic installer in this release. They stay visible, review lists them as Skipped with the reason `manual install required`, and they do not block the rest of the plan.
+
+## Itsycal
+
+[Itsycal](https://www.mowglii.com/itsycal/) is an optional menu bar calendar and the only app that requires Homebrew. Select Homebrew before selecting Itsycal. Review shows whether Homebrew will be installed or reused. If Homebrew fails, Itsycal is skipped. The [official cask](https://formulae.brew.sh/cask/itsycal) selects and verifies the compatible release on systems supported by Homebrew. Suitup limits the cask install to the user Applications folder (`~/Applications/Itsycal.app` by default), reuses usable copies without upgrading them, and does not launch the app or configure Calendar access.
 
 ## Snipaste and Bitwarden
 

@@ -81,13 +81,19 @@ function makeAltTabBundle(app) {
   makeAppBundle(app, { executable: "AltTab" });
 }
 
+function makeHomebrewFixture(prefix) {
+  makeExecutable(join(prefix, "bin", "brew"), "#!/bin/sh\n# Homebrew/brew.sh\n");
+  const library = join(prefix, "Library", "Homebrew");
+  mkdirSync(library, { recursive: true });
+  for (const file of ["brew.sh", "brew.rb"]) writeFileSync(join(library, file), "fixture\n");
+}
+
 describe("software catalog", () => {
   test("prechecks the agreed first-run software and keeps opt-ins unchecked", () => {
     const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
     const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
 
     for (const id of [
-      "homebrew",
       "fnm-node",
       "bun",
       "pnpm",
@@ -101,7 +107,7 @@ describe("software catalog", () => {
     ]) {
       expect(byId.get(id).defaultOnFresh, id).toBe(true);
     }
-    for (const id of ["obsidian-app", "alfred-app", "raycast", "mole", "alttab"]) {
+    for (const id of ["homebrew", "obsidian-app", "alfred-app", "raycast", "mole", "alttab", "itsycal"]) {
       expect(byId.get(id), id).toBeDefined();
       expect(byId.get(id).defaultOnFresh, id).toBe(false);
     }
@@ -109,7 +115,7 @@ describe("software catalog", () => {
     expect(byId.get("codex").defaultOnFresh).toBe(false);
     expect(byId.get("alttab-app").selectable).toBe(false);
     expect(byId.has("nix")).toBe(false);
-    expect(catalog.entries.some((entry) => entry.dependsOn.includes("homebrew"))).toBe(false);
+    expect(catalog.entries.filter((entry) => entry.dependsOn.includes("homebrew")).map(({ id }) => id)).toEqual(["itsycal"]);
   });
 
   test("keeps the previous manual software list visible without pretending it is installed", () => {
@@ -121,7 +127,6 @@ describe("software catalog", () => {
       "htop",
       "tree",
       "jq",
-      "itsycal",
       "postman",
       "font-space-mono",
     ]) {
@@ -449,7 +454,7 @@ describe("software adapters", () => {
     expect(existsSync(join(sandbox, ".local", "bin", "git-cz"))).toBe(true);
   });
 
-  test("git-cz alone installs the fnm runtime, uses its npm for Commitizen, and writes configuration", async () => {
+  test("selected fnm, Commitizen, and git-cz install in dependency order and write configuration", async () => {
     const fixture = join(sandbox, "runtime-fixture");
     makeExecutable(
       join(fixture, "node"),
@@ -485,10 +490,10 @@ esac
     const context = makeContext(sandbox);
     const adapters = createSoftwareAdapters();
     const engine = createEngine({ context, adapters });
-    const plan = await createPlan(loadCatalog({ platform: "darwin" }), ["git-cz"], { inspect: engine.inspect });
+    const plan = await createPlan(loadCatalog({ platform: "darwin" }), ["fnm-node", "commitizen", "git-cz"], { inspect: engine.inspect });
     expect(plan.rows.map(({ id, implied, decision }) => [id, implied, decision.action])).toEqual([
-      ["fnm-node", true, "install"],
-      ["commitizen", true, "install"],
+      ["fnm-node", false, "install"],
+      ["commitizen", false, "install"],
       ["git-cz", false, "configure"],
     ]);
     const result = await engine.run(plan);
@@ -1419,6 +1424,114 @@ esac
     expect(runProcess.mock.calls.every(([command]) => command === "/usr/bin/plutil")).toBe(true);
     expect(existsSync(join(sharedDir, "Google Chrome.app"))).toBe(true);
     expect(existsSync(join(sandbox, "Applications"))).toBe(false);
+  });
+
+  test("Itsycal reuses a matching shared bundle but leaves an unrelated user bundle intact", async () => {
+    const shared = join(sandbox, "shared");
+    const context = userApplicationsContext(sandbox, shared);
+    const app = join(sandbox, "Applications", "Itsycal.app");
+    makeAppBundle(app, { id: "test.other.bundle", executable: "Itsycal" });
+    const before = readFileSync(join(app, "Contents", "Info.plist"), "utf8");
+    const download = vi.fn();
+    const { "itsycal-app": adapter } = createSoftwareAdapters({ download, runProcess: readFixturePlist });
+    expect(await adapter.inspect({}, context)).toMatchObject({ blocked: true });
+
+    const sharedApp = join(shared, "Itsycal.app");
+    makeAppBundle(sharedApp, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
+    const executable = join(sharedApp, "Contents", "MacOS", "Itsycal");
+    expect(await adapter.inspect({}, context)).toEqual({ installed: true, targets: [sharedApp] });
+    await adapter.apply({}, context);
+    expect(download).not.toHaveBeenCalled();
+    expect(readFileSync(executable, "utf8")).toBe("fixture executable");
+    expect(readFileSync(join(app, "Contents", "Info.plist"), "utf8")).toBe(before);
+  });
+
+  test.each([false, true])("Itsycal uses the confirmed Homebrew dependency (Homebrew failure: %s)", async (brewFails) => {
+    const home = join(sandbox, "Test User");
+    const appdir = join(home, "Applications");
+    const app = join(appdir, "Itsycal.app");
+    const prefix = join(home, "brew");
+    const brew = join(prefix, "bin", "brew");
+    const context = userApplicationsContext(home, join(home, "shared"));
+    context.env.HOMEBREW_PREFIX = prefix;
+    context.env.HOMEBREW_CASK_OPTS = "--force --appdir=/Applications";
+    const download = vi.fn(async (_url, destination) => writeFileSync(destination, "fixture installer\n"));
+    const runProcess = vi.fn(async (command, args, { env }) => {
+      if (command === "/usr/bin/plutil") return readFixturePlist(command, args);
+      if (command === "/bin/bash") {
+        if (brewFails) throw new Error("Fixture Homebrew failure");
+        makeHomebrewFixture(prefix);
+        return {};
+      }
+      expect(command).toBe(brew);
+      expect(args).toEqual(["install", "--cask", `--appdir=${appdir}`, "homebrew/cask/itsycal"]);
+      expect(env).not.toHaveProperty("HOMEBREW_CASK_OPTS");
+      expect(env).toMatchObject({ HOMEBREW_NO_INSTALL_UPGRADE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" });
+      makeAppBundle(app, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
+      return {};
+    });
+    const adapters = createSoftwareAdapters({ download, runProcess });
+    const itsycal = adapters["itsycal-app"];
+    const sandboxed = (runtime) => ({ ...runtime, sharedApplicationsDirs: context.sharedApplicationsDirs });
+    const engine = createEngine({
+      context,
+      adapters: {
+        ...adapters,
+        "itsycal-app": {
+          ...itsycal,
+          inspect: (entry, runtime) => itsycal.inspect(entry, sandboxed(runtime)),
+          apply: (row, runtime) => itsycal.apply(row, sandboxed(runtime)),
+        },
+      },
+    });
+    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
+    const review = (ids) => createPlan(catalog, ids, { inspect: engine.inspect });
+    expect((await review([])).rows).toEqual([]);
+    const plan = await review(["homebrew", "itsycal"]);
+    expect(plan.rows.map(({ id, selected, decision }) => [id, selected, decision.action]))
+      .toEqual([["homebrew", true, "install"], ["itsycal", true, "install"]]);
+    expect(plan.rows[1].decision.targets).toEqual(["~/Applications/Itsycal.app"]);
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(existsSync(appdir)).toBe(false);
+    const result = await engine.run(plan);
+    if (brewFails) {
+      expect(result.rows.map(({ status }) => status)).toEqual(["failed", "skipped"]);
+      expect(result.rows[1].reason).toBe("dependency-failed");
+      expect(runProcess.mock.calls.map(([command]) => command)).toEqual(["/bin/bash"]);
+      expect(existsSync(appdir)).toBe(false);
+    } else {
+      expect(result.rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
+      expect(readdirSync(appdir)).toEqual(["Itsycal.app"]);
+      const reused = await review(plan.selectedIds);
+      expect(reused.rows.map(({ decision }) => decision.action)).toEqual(["reuse", "reuse"]);
+      await engine.run(reused);
+      expect(runProcess.mock.calls.filter(([command]) => command === brew)).toHaveLength(1);
+    }
+  });
+
+  test("Itsycal rejects a broken Cask result and restores a recognized damaged user app", async () => {
+    const context = userApplicationsContext(sandbox, join(sandbox, "shared"));
+    const prefix = join(sandbox, "brew");
+    context.env.HOMEBREW_PREFIX = prefix;
+    const brew = join(prefix, "bin", "brew");
+    makeHomebrewFixture(prefix);
+    const runProcess = vi.fn(async (command, args) => {
+      if (command === brew) return { stdout: "" };
+      return readFixturePlist(command, args);
+    });
+    const { "itsycal-app": adapter } = createSoftwareAdapters({ runProcess });
+    const app = join(sandbox, "Applications", "Itsycal.app");
+    makeAppBundle(app, { id: "com.mowglii.ItsycalApp", executable: "Itsycal" });
+    rmSync(join(app, "Contents", "MacOS", "Itsycal"));
+    const info = join(app, "Contents", "Info.plist");
+    const original = readFileSync(info, "utf8");
+    expect(await adapter.inspect({}, context)).toMatchObject({ preview: expect.stringContaining("Reinstall incomplete Itsycal") });
+
+    await expect(adapter.apply({}, context)).rejects.toThrow("Homebrew did not create a valid Itsycal.app");
+    expect(runProcess.mock.calls.some(([command]) => command === brew)).toBe(true);
+    expect(readFileSync(info, "utf8")).toBe(original);
+    expect(readdirSync(dirname(app))).toEqual(["Itsycal.app"]);
   });
 
   test("honors explicit SUITUP_APPLICATIONS_DIR without falling back to shared", async () => {

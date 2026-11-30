@@ -106,7 +106,7 @@ Setup 展示目录选项，将选择解析成一份计划，并在执行前展�
 
 Setup 在单个备用屏幕（alternate screen）的 Ink 视口中运行，阶段标签固定为 `Setup options`、`Review configuration` 和 `Installing`。只有当前阶段会高亮强调；每个阶段替换主体内容，不能返回上一个阶段。重新进入、选择和 Clean & Install 确认都位于第一阶段的主体中；review 和 install 会替换该主体。在 `Review configuration` 按 Esc 会在不写入任何内容的情况下取消。若计划已被阻止，则输出阻止项摘要并以状态 `2` 退出，而不是重新打开选择界面。最终摘要打印前会恢复终端。当可选的 `Accounts & access` 阶段适用时，标题栏在该阶段显示期间会增加这第四个标签。该阶段和 Powerlevel10k 的询问都在最终摘要之前。运行结束时，即使有任务失败，也会打印由 `suitup.mini.png` 生成的 Suitup 品牌像素图：终端够宽时与摘要并排，否则放在摘要上方，无色时使用 ASCII 版本。中断时打印普通摘要，保留已记录的错误。两种情况都不需要再按键。彩色像素图仅在 Terminal.app 做过原生实测；Ghostty 和 Kitty 的内嵌图输出只校验了发送的协议字节，未在这两个终端实机验收。
 
-尚不存在 Suitup 管理的文件时，第一阶段直接打开选择列表。已存在时，它会改为打开重新进入菜单：Previous selections 直接带着已保存的选择进入 review，Reselect 打开列表并勾选该选择，Clean & Install… 打开下文说明的确认页。
+尚不存在 Suitup 管理的文件时，第一阶段直接打开选择列表。已存在时，会打开重新进入菜单：Previous selections 在已勾齐前置项时进入 Review，否则打开选择列表，方便你补选前置项或取消依赖它的选项。Reselect 始终打开列表并保留已保存的勾选，Clean & Install… 打开下文说明的确认页。
 
 ### 只预览，不执行
 
@@ -154,7 +154,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | `Installing` | `↑`/`↓` 选择任务并显示其日志，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 切换到运行中任务的日志，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
 
-选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选子项会自动勾选它所需的选项；要取消必需的父项，请先取消它的子项。手动勾选的父项会在最后一个子项取消后保留。Zinit 和 Oh My Zsh 不能同时选；要从首次运行的默认选择切换到 Oh My Zsh，先取消 Zinit 下的两个插件，再取消 Zinit。
+选择列表单独显示 **Fonts**（字体）和 **Agents**（编程助手）。每项说明最多显示两行。勾选某个选项前，先勾齐列表提示的前置项，即使对应的软件已经装过。要取消某个前置项，先取消仍依赖它的选项。Zinit 和 Oh My Zsh 不能同时选；要从首次运行的默认选择切换到 Oh My Zsh，先取消 Zinit 下的两个插件，再取消 Zinit。
 
 `Review configuration` 保留同一分类内的缩进关系。顶层任务按动作分组，子任务若执行不同动作，会在该行标明。`d` 展开焦点行的依赖、计划设置、文件或扩展详情；`tab`/`shift+tab` 滚动同一个视口，阻止项和底部提示保持可见。Skipped 行显示原因。
 
@@ -189,7 +189,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上面的截图不是同一次运行。Suitup 恢复终端，在摘要旁打印品牌像素图——`Suitup: setup complete.` 标题下有一条分隔线把它和任务统计隔开，过长的行自动换行——然后立即退出、不等待按键；终端较窄时像素图在摘要上方。`[CLI exit 0 · 100 columns × 32 rows]` 一行是截图用的测试驱动在 Suitup 进程自动退出后打印的，既不是用户命令，也不是提示符。`Accounts & access:` 一行只报告后续状态。
 
 - 只有首次运行会预选默认项；已保存的选择会原样复用，包括空列表。
-- 依赖会作为 implied 行展示，但不会加入保存的显式选择。
+- AltTab 应用这类隐藏的捆绑依赖会出现在 Review 中，无需额外勾选，也不会改变保存的选择。
 - 冲突、循环依赖、不支持的平台和缺失依赖会在执行前阻止计划并报告。
 - 空选择是合法的。Suitup 会保存空选择，不写入任何用户配置。
 - 确认后的选择会原子写入 `~/.local/state/suitup/state.json`。
@@ -328,6 +328,8 @@ Clean & Install 会：
 ```
 
 GUI 应用安装到 `~/Applications`。用户目录或共享 `/Applications` 中结构完整的应用包会被复用，不会升级。如果只剩损坏的用户副本，Review 可以列出重装计划；Suitup 会先验证新包并核对应用身份，再移动旧副本。共享目录始终只读。参见[应用指南](docs/apps.zh-CN.md)。
+
+要在 Apps 中勾选 Itsycal，请先勾选 **Foundations → Homebrew**。两项首次运行都默认不勾选。没有可用副本时，官方 Homebrew Cask 会安装到 `~/Applications/Itsycal.app`。参见 [Itsycal 指南](docs/apps.zh-CN.md#itsycal)。
 
 可选字体预设只安装到 `~/Library/Fonts`，并打印需要添加到你的 Ghostty 配置的准确 `font-family` 行；同时选择 `Ghostty configuration` 时会把它加入全新的受管外观。Suitup 不会编辑已有的非 Suitup 配置，也不会覆盖已有字体文件；字体预设不会修改你的字体大小。
 
