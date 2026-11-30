@@ -252,6 +252,14 @@ Clean & Install 会：
 
 如果 Suitup 受管的 `~/.zshrc` 已过时，Review 会显示 **Configure**；确认后会用当前模板替换整个生成文件。同目录备份只用于个人 `~/.zshrc`。
 
+### Vim 配置
+
+**Developer tools → Vim configuration** 首次运行时默认勾选。要加入已保存的选项，请通过 **Reselect** 手动勾选。确认 Review 后，Suitup 只在 `~/.config/zsh/local/config.vim` 不存在时写入预设；已有文件会保留。
+
+当没有现成的用户 Vim 启动配置时（包括 `~/.vimrc`、`~/.vim/vimrc` 或 XDG Vim 配置），Suitup 还会新建一个薄的 `~/.vimrc`，在确认文件可读后用 `source ~/.config/zsh/local/config.vim` 加载预设。已有的 `~/.vimrc` 或其他 Vim 启动配置保持原样；如果它还没加载预设，可以自行加上这一行，按旧布局 source 的配置会继续工作。
+
+预设恢复语法高亮、相对行号、两空格缩进和当前行高亮。插入模式下用 `jk` 退出，Ctrl 快捷键可以让光标一次跳三行或三个词。预设不会安装 Vim 或插件。
+
 ### Powerlevel10k
 
 Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题。`~/.zshrc` 仍是统一入口，主题最后由 `~/.config/zsh/shared/prompt.zsh` 加载。新配置可显示 Git 状态，首次启动时无需下载可选的 gitstatus 守护程序。
@@ -293,6 +301,7 @@ Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题
 ~/.p10k.zsh                            # 旧位置的个人 Powerlevel10k 配置（如果存在则保留）
 ~/.gitconfig                           # Git 常用的全局配置文件；Suitup 通过 Git 保存缺失的身份字段
 ~/.czrc                                # git-cz 配置（选择时）
+~/.vimrc                               # Vim 预设的薄加载器（仅在不存在用户 Vim 启动配置时）
 ~/.config/zsh/
   core/
     perf.zsh                           # 启动计时
@@ -315,6 +324,7 @@ Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题
     machine.zsh                        # 机器本地覆盖
     aliases.zsh                        # 用户 alias，更新时保留
     p10k.zsh                           # 可选的个人 Powerlevel10k 配置
+    config.vim                         # Vim 预设，文件不存在时创建（选择时）
     secrets.zsh                        # 个人密钥（手动创建）
 
 ~/.config/ghostty/

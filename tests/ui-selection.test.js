@@ -98,11 +98,11 @@ describe("selection state", () => {
     expect(selectedIds).toEqual([
       "zsh-config", "aliases", "p10k", "zinit", "zsh-autosuggestions", "zsh-syntax-highlighting",
       "ghostty-app", "openchamber-desktop", "vscode-app", "chrome-app", "fnm-node", "bun",
-      "pnpm", "commitizen", "git-cz", "vscode-code",
+      "pnpm", "vim-config", "commitizen", "git-cz", "vscode-code",
     ]);
     const plan = await createPlan(catalog, selectedIds);
     expect(plan.canApply).toBe(true);
-    expect(plan.rows.every(({ implied }) => !implied)).toBe(true);
+    expect(plan.rows.filter(({ implied }) => implied).map(({ id }) => id)).toEqual(["vim-preset"]);
   });
 
   test("automatically selects and reclaims transitive prerequisites, preserving shared and manual checks", () => {

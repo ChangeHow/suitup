@@ -5,6 +5,7 @@ import { loadCatalog } from "./catalog.js";
 import { extensionFilesAdapter } from "./extension-files.js";
 import { cursorSizeAdapter, tapToClickAdapter, threeFingerDragAdapter } from "./macos-input-adapters.js";
 import { spotlightShortcutAdapter } from "./spotlight-shortcut.js";
+import { vimAdapters } from "../../setup/dotfiles/vim/init.js";
 import { managedZshFiles, restoreZshStartup, zshAdapters } from "../../setup/dotfiles/zsh/init.js";
 import * as ui from "./stages/session.js";
 
@@ -19,6 +20,7 @@ export function createSetupRuntime({ context, extension = null }) {
     adapters: {
       ...zshAdapters,
       ...ghosttyAdapters,
+      ...vimAdapters,
       "dock-config": dockAdapter,
       "cursor-size": cursorSizeAdapter,
       "trackpad-tap-to-click": tapToClickAdapter,
