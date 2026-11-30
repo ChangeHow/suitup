@@ -427,6 +427,7 @@ esac
     expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("install");
     expect(runEngine.mock.calls[0][0]).toBe(ui.lastResolved.plan);
     expect(stdout.text).toContain("Open a new Zsh tab and run `p10k configure`");
+    expect(stdout.text.match(/Open a new Zsh tab/g)).toHaveLength(1);
     expect(existsSync(files.p10k)).toBe(false);
     const saved = await readFile(files.zshrc, "utf8");
     expect(saved.startsWith(`${personal}\n`)).toBe(true);
@@ -491,6 +492,58 @@ esac
     stdin.setRawMode = () => {};
     return { stdin, stdout, text: () => Buffer.concat(chunks).toString("utf8") };
   }
+
+  test("reports a kept Zsh startup change after an unrelated failure and stays quiet on reuse", async () => {
+    const { context, files } = await ownedHome();
+    const personal = "# Personal startup\nalias mine='print kept'\n";
+    await writeFile(files.zshrc, personal);
+    const ids = ["zsh-config", "aliases", "cursor-size"];
+    const choices = {
+      ...catalog,
+      entries: catalog.entries.filter((entry) => ids.includes(entry.id))
+        .map((entry) => ({ ...entry, defaultOnFresh: true })),
+    };
+    const engine = createEngine({ context, adapters: {
+      ...zshAdapters,
+      "cursor-size": { inspect: () => ({}), apply() { throw new Error("Fixture Pointer failure."); } },
+    } });
+    const { stdin, stdout, text } = ttyCapture();
+    stdout.columns = 152;
+    const pending = run({ context, catalog: choices, engine, ui: realUi, managedZshFiles, stdin, stdout });
+    let result;
+    try {
+      await vi.waitFor(() => expect(text()).toContain("Reselect"));
+      stdin.write("\r");
+      await vi.waitFor(() => expect(text()).toContain("Select the components"));
+      stdin.write("\r");
+      await vi.waitFor(() => expect(text()).toContain("enter apply"));
+      stdin.write("\r");
+      result = await pending;
+    } finally {
+      if (!result) {
+        stdin.write("\u0003");
+        await pending;
+      }
+    }
+    const cue = "Open a new Zsh tab to load the updated configuration.";
+    const summary = stripVTControlCharacters(text().split("\u001b[?1049l").at(-1));
+    expect(exitCodeForResult(result)).toBe(1);
+    expect(summary).toContain("Fixture Pointer failure.");
+    expect(summary).toContain(cue);
+    expect(await readFile(files.zshrc, "utf8")).toContain("# Suitup Zsh startup (integration only)");
+
+    const repeatUi = makeUi({ selection: { selectedIds: ["zsh-config", "aliases"] } });
+    const repeatOut = { text: "", write(chunk) { this.text += chunk; } };
+    const repeat = await run({ context, catalog: choices, engine, ui: repeatUi, managedZshFiles, stdout: repeatOut });
+    expect(repeat.plan.rows.map((row) => row.decision.action)).toEqual(["reuse", "reuse"]);
+    expect(repeatOut.text).not.toContain(cue);
+
+    await rm(files.aliases);
+    repeatOut.text = "";
+    const aliasesOnly = await run({ context, catalog: choices, engine, ui: repeatUi, managedZshFiles, stdout: repeatOut });
+    expect(aliasesOnly.plan.rows.map((row) => row.decision.action)).toEqual(["reuse", "configure"]);
+    expect(repeatOut.text).toContain(cue);
+  });
 
   /** A software task that only ends when the run is aborted, like a cancelled download. */
   function stallingAdapter(onAbort = () => {}) {
@@ -587,6 +640,7 @@ esac
     expect(await readFile(files.aliases, "utf8")).toBe(`${shippedAliases}# personal alias line\n`);
     expect(stdout.text).toContain("Suitup: setup finished with failures.");
     expect(stdout.text).toContain("Clean & Install failed; restored the backup from");
+    expect(stdout.text).not.toContain("Open a new Zsh tab");
   });
 
   // Interruption path: no row fails. The stalled row ends as skipped, so only

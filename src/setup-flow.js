@@ -85,6 +85,7 @@ function taskOutcomes(plan, summary) {
       reason: result?.reason ?? row.decision.reason,
       dependencies: row.dependencies,
       status: result?.status ?? (row.decision.action === "reuse" ? "succeeded" : "unknown"),
+      changed: result?.changed === true,
       error: result?.error,
     };
   });
@@ -95,7 +96,7 @@ function needsManualZshStartup(plan) {
   return startup === "manual" || startup === "legacy";
 }
 
-async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, p10kManual, status, reason, stdout, env }) {
+async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, p10k, p10kManual, status, reason, stdout, env }) {
   const outcomes = taskOutcomes(plan, summary);
   const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
   const failed = outcomes.filter((row) => row.status === "failed");
@@ -149,7 +150,8 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
   }
 
   const changes = [];
-  const manualZsh = needsManualZshStartup(plan) && outcomes.some((row) =>
+  const manualStartup = needsManualZshStartup(plan);
+  const manualZsh = manualStartup && outcomes.some((row) =>
     row.id === "zsh-config" && row.status === "succeeded"
   );
   if (manualZsh) {
@@ -162,6 +164,13 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
       `${manualZsh ? "After setting up the Zsh startup hook, open" : "Open"} a new Zsh tab and run \`p10k configure\`.`,
       "focusMuted"
     ));
+  } else if (
+    (!p10k || p10k.ran) && !manualStartup &&
+    status !== "cancelled" && !(rebuild && status === "failed") &&
+    outcomes.some((row) => (row.id === "zsh-config" || row.id === "aliases") &&
+      row.status === "succeeded" && row.changed)
+  ) {
+    changes.push(note("Zsh configuration:", "Open a new Zsh tab to load the updated configuration.", "focusMuted"));
   }
   for (const outcome of outcomes) {
     if (outcome.status !== "succeeded") continue;
@@ -490,6 +499,7 @@ export async function runSetupFlow({
     rebuild: session.rebuild,
     rebuildOutcome,
     accounts: session.accounts,
+    p10k,
     p10kManual: p10kCanConfigure && (p10k === null || p10k.error),
     status: resultStatus,
     reason: resultStatus === "cancelled" ? "install" : null,

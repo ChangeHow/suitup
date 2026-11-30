@@ -246,7 +246,7 @@ Clean & Install 会：
 
 选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中选中 **Zsh configuration**，按 `d` 查看具体改动。对于普通的个人 `~/.zshrc`，确认后只会在末尾加一段加载代码，原有内容保留。Suitup 设置会在你原有的启动命令之后加载；如果别名重名，以你原有的为准。这个文件仍归你管理，不会被 Clean & Install 重建。个人 `~/.zprofile` 和 `~/.zshenv` 也会保留。
 
-新开一个 Zsh 标签页即可加载配置。Review 检测到自定义且已导出的 `$ZDOTDIR`、符号链接形式的 `.zshrc` 或旧版 Suitup 加载代码时，会显示手动加载命令。如果前面的启动文件改变了读取路径，或 `.zshrc` 在执行加载代码之前就 `return`，请把加载代码放进 Zsh 实际读取的 `.zshrc`，并放在 `return` 之前。也可把它移到你希望覆盖预设的设置之前。接入后，自带的 `reload-zsh` 会重新启动 Zsh，保留登录或非登录模式；如果你已定义同名别名，仍以你的定义为准。
+新开一个 Zsh 标签页即可加载配置。Setup 写入并保留了启动配置或别名的变更后，完成摘要会提示你这样做。Review 检测到自定义且已导出的 `$ZDOTDIR`、符号链接形式的 `.zshrc` 或旧版 Suitup 加载代码时，会显示手动加载命令。如果前面的启动文件改变了读取路径，或 `.zshrc` 在执行加载代码之前就 `return`，请把加载代码放进 Zsh 实际读取的 `.zshrc`，并放在 `return` 之前。也可把它移到你希望覆盖预设的设置之前。接入后，自带的 `reload-zsh` 会重新启动 Zsh，保留登录或非登录模式；如果你已定义同名别名，仍以你的定义为准。
 
 ### Powerlevel10k
 

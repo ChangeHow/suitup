@@ -276,7 +276,10 @@ export function createEngine({ context: baseContext = {}, adapters: injectedAdap
             onEvent(createLogEvent({ taskId: row.id, stream, text: sanitizeText(text) })),
           ...(terminal && { suspendTerminal: terminal.suspendTerminal }),
         });
-        markSucceeded(row.id, adapter === software.homebrew && result?.reused ? { reused: true } : {});
+        markSucceeded(row.id, {
+          ...(adapter === software.homebrew && result?.reused && { reused: true }),
+          ...(result?.changed === true && { changed: true }),
+        });
       } catch (error) {
         if (terminal && (error?.signal === "SIGINT" || error?.exitCode === 130)) terminal.requestCancel();
         if (signal?.aborted) markSkipped(row.id, "cancelled");
