@@ -628,6 +628,30 @@ entries:
     dependsOn: [homebrew]
     defaultOnFresh: false
 
+  - id: vim-config
+    label: Vim configuration
+    description: Syntax highlighting, relative line numbers, two-space indentation, and navigation shortcuts. Keeps existing Vim settings.
+    group: developer-tools
+    source: dotfile
+    installer: vim-config
+    kind: config
+    dependsOn: [vim-preset]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/vim/vimrc
+        to: ~/.vimrc
+
+  - id: vim-preset
+    label: Vim preset
+    group: developer-tools
+    source: dotfile
+    installer: vim-preset
+    kind: config
+    selectable: false
+    resources:
+      - from: dotfiles/zsh/local/config.vim
+        to: ~/.config/zsh/local/config.vim
+
   - id: commitizen
     label: Commitizen
     description: Interactive commit messages. Supplies the cz and git-cz commands.

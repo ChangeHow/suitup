@@ -252,6 +252,14 @@ The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings 
 
 Review shows **Configure** for an outdated Suitup-managed `~/.zshrc`. After confirmation, Suitup replaces that generated file with the current template. The sibling backup is for a personal `~/.zshrc`.
 
+### Vim configuration
+
+**Developer tools → Vim configuration** is checked by default on a first run. To add it to a saved selection, choose **Reselect** and check it. After you confirm Review, Suitup writes the preset to `~/.config/zsh/local/config.vim` only when that file is missing; an existing file is kept.
+
+When no user Vim startup configuration exists, including `~/.vimrc`, `~/.vim/vimrc`, or an XDG Vim configuration, Suitup also creates a thin `~/.vimrc` that loads the preset with `source ~/.config/zsh/local/config.vim` after checking that the file is readable. An existing `~/.vimrc` or other Vim startup configuration is left unchanged. Add that line yourself if it does not load the preset yet; startups that already source the old layout keep working.
+
+The preset restores syntax highlighting, relative line numbers, two-space indentation, current-line highlighting, `jk` to leave Insert mode, and Ctrl shortcuts that move the cursor three lines or words at a time. It does not install Vim or any plugins.
+
 ### Powerlevel10k
 
 Suitup installs Powerlevel10k as a Zinit theme during the reviewed setup. `~/.zshrc` remains the entry point and the prompt loads last from `~/.config/zsh/shared/prompt.zsh`. New configurations show Git status without downloading the optional gitstatus daemon on first use.
@@ -293,6 +301,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
 ~/.p10k.zsh                            # Older personal Powerlevel10k config (preserved if present)
 ~/.gitconfig                           # Git's usual global config; Suitup saves missing identity fields through Git
 ~/.czrc                                # git-cz configuration (when selected)
+~/.vimrc                               # Thin loader for the Vim preset (only when no existing Vim startup config)
 ~/.config/zsh/
   core/
     perf.zsh                           # Startup timing
@@ -315,6 +324,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
     machine.zsh                        # Machine-specific overrides
     aliases.zsh                        # User aliases, preserved across updates
     p10k.zsh                           # Optional user Powerlevel10k settings
+    config.vim                         # Vim preset, created when missing (when selected)
     secrets.zsh                        # API keys (create manually)
 
 ~/.config/ghostty/
