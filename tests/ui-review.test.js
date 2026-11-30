@@ -35,7 +35,7 @@ async function reviewFrames(plan, { columns = 80, rows = 24, focus = 0, pages = 
   const chunks = []; stdout.on("data", (chunk) => chunks.push(chunk));
   const frame = () => visibleScreen(Buffer.concat(chunks).toString("utf8"), columns, rows).join("\n");
   const app = render(createElement(ReviewApp, { plan, dryRun, columns, rows, onDone() {} }),
-    { stdin, stdout, exitOnCtrlC: false, patchConsole: false });
+    { stdin, stdout, interactive: true, exitOnCtrlC: false, patchConsole: false });
   const press = async (key) => { stdin.write(key); await new Promise((resolve) => setTimeout(resolve, 80)); };
   try {
     await vi.waitFor(() => expect(frame()).toContain(dryRun ? "enter confirm preview" : (plan.canApply ? "enter apply" : "esc exit")));

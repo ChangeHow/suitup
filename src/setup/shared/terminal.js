@@ -58,6 +58,8 @@ export function runInk(Component, props, { stdin, stdout, alternateScreen = fals
       instance = render(createElement(Component, { ...props, onDone: done }), {
         stdin,
         stdout: alternateScreen ? topLeftAlternateScreen(stdout) : stdout,
+        // Suitup has already checked the controlling terminal at the CLI entry.
+        interactive: true,
         exitOnCtrlC: false,
         patchConsole: false,
         alternateScreen,
