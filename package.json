@@ -4,23 +4,22 @@
   "description": "Opinionated macOS development environment setup tool with beautiful TUI",
   "type": "module",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "start": "node src/cli.js",
     "setup": "node src/cli.js setup",
-    "append": "node src/cli.js append",
-    "verify": "node src/cli.js verify",
-    "clean": "node src/cli.js clean",
-    "test": "zsh tests/perf.zsh && vitest run",
+    "ghostty-theme": "node src/cli.js ghostty-theme",
+    "test": "vitest run",
     "test:watch": "vitest"
   },
   "keywords": ["dotfiles", "macos", "setup", "zsh", "cli"],
   "author": "ChangeHow",
   "license": "Apache-2.0",
   "dependencies": {
-    "@clack/prompts": "^0.11.0",
-    "picocolors": "^1.1.1"
+    "ink": "8.0.0",
+    "react": "^19.3.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "vitest": "^3.1.1"

@@ -1,11 +1,11 @@
 /**
  * Validates that the current Node.js runtime meets the minimum version
- * required for native ESM support (including stable top-level await).
+ * required by the interactive setup UI and the curl bootstrap.
  *
- * Minimum supported version: Node.js 18.0.0 (Active LTS)
+ * Minimum supported version: Node.js 22.0.0
  */
 
-const MIN_MAJOR = 18;
+const MIN_MAJOR = 22;
 
 /**
  * Parse the major version number from a Node.js version string.

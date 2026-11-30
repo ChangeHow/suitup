@@ -80,3 +80,9 @@ $RECYCLE.BIN/
 ### Node ###
 node_modules/
 *.log
+
+# Local debug artifacts
+/(HOME)/
+/(LOG)
+/--help.lock
+/driver.sock.lock

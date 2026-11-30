@@ -78,13 +78,17 @@ jobs:
             local label="$2"
             local source="$RUNNER_TEMP/suitup-$label"
             local home="$RUNNER_TEMP/home-$label"
+            local config="$source/setup/dotfiles/zsh"
 
             git worktree add --quiet --detach "$source" "$ref"
+            if [[ ! -d "$config" ]]; then
+              config="$source/configs"
+            fi
             mkdir -p "$home/.config/zsh" "$home/.local/share"
-            cp -R "$source/configs/core" "$source/configs/shared" "$source/configs/local" "$home/.config/zsh/"
+            cp -R "$config/core" "$config/shared" "$config/local" "$home/.config/zsh/"
             cp -R "$zinit_template" "$fixture_template/.local/share/fnm" "$home/.local/share/"
-            cp "$source/configs/zshrc.template" "$home/.zshrc"
-            cp "$source/configs/zshenv.template" "$home/.zshenv"
+            cp "$config/zshrc.template" "$home/.zshrc"
+            cp "$config/zshenv.template" "$home/.zshenv"
           }
 
           prepare_ref HEAD current
@@ -95,12 +99,18 @@ jobs:
             home="$RUNNER_TEMP/home-$label"
             startup_log="$RUNNER_TEMP/$label-startup.log"
 
-            if ! env HOME="$home" ZDOTDIR="$home" SUITUP_STARTUP_REPORT_THRESHOLD_MS=999999 zsh -i -c exit >"$startup_log" 2>&1; then
+            # Newer templates initialize fnm per shell instead of caching its output.
+            if ! env HOME="$home" ZDOTDIR="$home" SUITUP_STARTUP_REPORT_THRESHOLD_MS=999999 zsh -i -c '
+              if [[ -z ${FNM_MULTISHELL_PATH:-} || :$PATH: != *":$FNM_MULTISHELL_PATH/bin:"* ]]; then
+                print -u2 "fnm did not add its multishell directory to PATH"
+                exit 1
+              fi
+            ' >"$startup_log" 2>&1; then
               cat "$startup_log"
               exit 1
             fi
 
-            for cache in .zcompdump atuin-init.zsh fnm-init.zsh zoxide-init.zsh; do
+            for cache in .zcompdump atuin-init.zsh zoxide-init.zsh; do
               if [[ ! -s "$home/.cache/zsh/$cache" ]]; then
                 echo "::error::Missing $cache after warming $label"
                 env HOME="$home" ZDOTDIR="$home" zsh -i -c 'command -v brew atuin fnm fzf zoxide'

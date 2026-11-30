@@ -1,0 +1,6 @@
+#!/bin/sh
+# Offline process double. Logs the invocation and exits 0 unless stated.
+printf '%s\n' "curl $*" >> "${SUITUP_DOUBLES_LOG:-/dev/null}"
+echo "curl-double: network blocked offline ($*)" >&2
+exit 0
+exit 0
