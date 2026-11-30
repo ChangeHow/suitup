@@ -249,7 +249,7 @@ if [ "$1" = "ci" ]; then ln -s "${join(root, "node_modules")}" node_modules; exi
 exit 1`), 0o755);
     const drive = join(f.base, "real-cli.exp");
     writeFileSync(drive, `set timeout 30
-spawn /bin/sh -c {cat "${INSTALL}" | bash -s -- setup}
+spawn /bin/sh -c {stty rows 24 cols 80; cat "${INSTALL}" | bash -s -- setup}
 expect {
   -re {ctrl-c cancel} {}
 
@@ -258,10 +258,11 @@ expect {
 }
 set timeout 1
 set ready 0
+# Tab redraws the picker once it accepts keys, independent of color or available choices.
 for {set attempt 0} {$attempt < 5 && !$ready} {incr attempt} {
-  send "\\033\\[B"
+  send "\\t"
   expect {
-    -re {\\[48;5;60m□ Zsh configuration} { set ready 1 }
+    -re {ctrl-c cancel} { set ready 1 }
     timeout {}
     eof { exit 7 }
   }
@@ -280,7 +281,7 @@ expect {
 }
 `);
     const result = spawnSync("expect", ["-f", drive], {
-      env: { ...f.env, TERM: "xterm-256color", NPM_CONFIG_USERCONFIG: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      env: { ...f.env, CI: "true", TERM: "xterm-256color", NPM_CONFIG_USERCONFIG: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
       encoding: "utf8", timeout: 45_000,
     });
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
@@ -336,7 +337,7 @@ expect {
   test.skipIf(!HAS_EXPECT)("previews without system Node or npm using the verified temporary bundle", () => {
     const f = buildFixture({ compatibleNode: false });
     const systemPath = "/usr/bin:/bin";
-    const tools = ["bash", "dirname", "env", "mktemp", "rm", "mkdir", "tar", "uname", "awk", "cp", "shasum"];
+    const tools = ["bash", "dirname", "env", "mktemp", "rm", "mkdir", "tar", "gzip", "uname", "awk", "cp", "shasum"];
     for (const tool of tools) {
       const path = execFileSync("/bin/sh", ["-c", 'command -v "$1"', "sh", tool], {
         env: { PATH: systemPath },

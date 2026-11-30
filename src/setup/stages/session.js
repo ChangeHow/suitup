@@ -116,6 +116,7 @@ export async function showInstall({ plan, run, stdin, stdout, signal }) {
     {
       stdin,
       stdout: topLeftAlternateScreen(stdout),
+      interactive: true,
       exitOnCtrlC: false,
       patchConsole: false,
       alternateScreen: true,

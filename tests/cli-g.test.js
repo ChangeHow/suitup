@@ -42,9 +42,8 @@ function runCliInPty(home, args, ready, keys, { columns = 80, rows = 24, noColor
   const command =
     `stty rows ${rows} cols ${columns}; "${process.execPath}" "${CLI}" ${args.join(" ")}; ` +
     `echo "exit=$?" > "${statusFile}"`;
-  // Ink renders non-interactively when CI is set, even on a real terminal.
-  const env = { ...process.env };
-  delete env.CI;
+  // A controlling terminal must remain interactive even in a CI process.
+  const env = { ...process.env, CI: "true" };
   delete env.FORCE_COLOR;
   delete env.NO_COLOR;
   if (noColor) env.NO_COLOR = "1";
