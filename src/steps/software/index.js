@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { createFontAdapters, spaceMonoFontAdapter } from "./fonts.js";
@@ -876,34 +877,72 @@ function pnpmAdapter(deps) {
 function commitizenAdapter(deps) {
   const packages = [`commitizen@${COMMITIZEN_VERSION}`, `cz-conventional-changelog@${CONVENTIONAL_CHANGELOG_VERSION}`];
 
+  function isCommitizen(cz, gitCz) {
+    if (!cz || !gitCz || !isExecutable(cz, { nonEmpty: true }) || !sameRealPath(cz, gitCz)) return false;
+    try {
+      // Commitizen publishes both aliases for the same npm bin. Other packages
+      // (including the standalone git-cz) can publish the same command names.
+      const command = realpathSync(cz);
+      const root = dirname(dirname(command));
+      const manifest = join(root, "package.json");
+      const { name, bin } = JSON.parse(readFileSync(manifest, "utf8"));
+      if (
+        name !== "commitizen" ||
+        !sameRealPath(command, resolve(root, bin.cz)) ||
+        !sameRealPath(command, resolve(root, bin["git-cz"]))
+      ) return false;
+      createRequire(manifest).resolve("cz-conventional-changelog");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function inspect(entry, context) {
+    const bin = npmBin(context);
+    const commands = ["cz", "git-cz"];
+    const [cz, gitCz] = commands.map((name) => findCommand(context, name) ?? join(bin, name));
+    if (isCommitizen(cz, gitCz)) return { installed: true };
+
+    const ownedEntry = join(npmPrefix(context), "lib", "node_modules", "commitizen", "bin", "git-cz");
+    for (const name of commands) {
+      const target = join(bin, name);
+      if (pathExists(target) && !sameRealPath(target, ownedEntry)) {
+        return {
+          installed: false,
+          blocked: true,
+          blockReason: `Commitizen needs ${target}, which is occupied. Move the existing entry yourself or deselect Commitizen.`,
+        };
+      }
+      // Only earlier directories can still win once npm creates the target.
+      // If the managed bin is absent from PATH, every PATH match takes priority.
+      for (const directory of pathEntries(context)) {
+        if (resolve(directory) === resolve(bin) || sameRealPath(directory, bin)) break;
+        const command = join(directory, name);
+        if (isExecutable(command) && !sameRealPath(command, ownedEntry)) {
+          return {
+            installed: false,
+            blocked: true,
+            blockReason: `${command} would shadow Commitizen. Put ${bin} first in PATH and rerun setup, or deselect Commitizen.`,
+          };
+        }
+      }
+    }
+    return { installed: false };
+  }
+
   return {
     lane: ["npm-prefix", "local-bin"],
-    inspect(entry, context) {
-      return {
-        installed:
-          isExecutable(join(npmBin(context), "cz")) ||
-          isExecutable(join(npmBin(context), "git-cz")),
-      };
-    },
+    inspect,
     async apply(entry, context) {
+      const before = inspect(entry, context);
+      if (before.installed) return;
+      if (before.blocked) throw new Error(before.blockReason);
       await npmInstall(packages, context, deps);
-
-      const cz = join(npmBin(context), "cz");
-      const gitCz = join(npmBin(context), "git-cz");
-      if (!isExecutable(cz) && !isExecutable(gitCz)) {
-        throw new Error("Commitizen installation finished without creating its commands");
-      }
-
-      for (const [name, target] of [
-        ["cz", cz],
-        ["git-cz", gitCz],
-      ]) {
-        if (isExecutable(target)) {
-          ensureShim(join(localBin(context), name), target, {
-            log: context.log,
-            keepOnConflict: true,
-          });
-        }
+      const after = inspect(entry, context);
+      if (after.blocked) throw new Error(after.blockReason);
+      if (!after.installed) {
+        throw new Error("Commitizen installation did not provide both commands and the conventional changelog adapter");
       }
     },
   };
@@ -960,14 +999,15 @@ function gitCzConfigAdapter() {
     },
     async apply(entry, context) {
       const target = join(context.home, ".czrc");
-      if (existsSync(target)) {
-        context.log("stdout", "Kept the existing ~/.czrc; Commitizen settings were not overwritten.\n");
-        return;
-      }
       if (!existsSync(source)) {
         throw new Error(`Missing shipped Commitizen configuration: ${source}`);
       }
-      copyFileSync(source, target);
+      try {
+        copyFileSync(source, target, constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        context.log("stdout", "Kept the existing ~/.czrc; Commitizen settings were not overwritten.\n");
+      }
     },
   };
 }

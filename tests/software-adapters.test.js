@@ -30,6 +30,23 @@ function makeExecutable(path, contents = "") {
   chmodSync(path, 0o755);
 }
 
+function makeCommitizen(prefix, packageName = "commitizen") {
+  const modules = join(prefix, "lib", "node_modules");
+  const root = join(modules, packageName);
+  const entry = "bin/git-cz";
+  makeExecutable(join(root, entry), "#!/bin/sh\nexit 0\n");
+  writeFileSync(join(root, "package.json"), JSON.stringify({
+    name: packageName, bin: { cz: entry, "git-cz": entry },
+  }));
+  const adapter = join(modules, "cz-conventional-changelog");
+  mkdirSync(adapter, { recursive: true });
+  writeFileSync(join(adapter, "index.js"), "exports.prompter = () => {};\n");
+  mkdirSync(join(prefix, "bin"), { recursive: true });
+  for (const name of ["cz", "git-cz"]) {
+    symlinkSync(join("..", "lib", "node_modules", packageName, entry), join(prefix, "bin", name));
+  }
+}
+
 function makeContext(home, overrides = {}) {
   return {
     home,
@@ -430,9 +447,7 @@ describe("software adapters", () => {
     const calls = [];
     const runProcess = vi.fn(async (command, args, options) => {
       calls.push({ command, args });
-      const bin = join(options.env.npm_config_prefix, "bin");
-      makeExecutable(join(bin, "cz"));
-      makeExecutable(join(bin, "git-cz"));
+      makeCommitizen(options.env.npm_config_prefix);
       return { code: 0, stdout: "", stderr: "" };
     });
     const adapters = createSoftwareAdapters({
@@ -452,8 +467,103 @@ describe("software adapters", () => {
     expect(existsSync(join(sandbox, ".local", "bin", "git-cz"))).toBe(true);
   });
 
+  test("reuses a complete npm Commitizen on PATH without installing or creating shims", async () => {
+    makeCommitizen(sandbox);
+    const runProcess = vi.fn();
+    const context = makeContext(sandbox);
+    const adapters = createSoftwareAdapters({ runProcess });
+    const engine = createEngine({ context, adapters });
+    const plan = await createPlan(loadCatalog({ platform: "darwin" }), ["fnm-node", "commitizen"], {
+      inspect: (entry) => entry.id === "fnm-node" ? { installed: true } : engine.inspect(entry),
+    });
+    expect(plan.rows.find(({ id }) => id === "commitizen").decision.action).toBe("reuse");
+    await engine.run(plan);
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(existsSync(join(sandbox, ".local", "bin"))).toBe(false);
+  });
+
+  test.each(["standalone", "missing alias", "missing adapter", "shadowed alias"])(
+    "does not reuse %s as a complete Commitizen installation", (scenario) => {
+      const context = makeContext(sandbox);
+      makeCommitizen(sandbox, scenario === "standalone" ? "git-cz" : "commitizen");
+      if (scenario === "missing alias") rmSync(join(sandbox, "bin", "git-cz"));
+      if (scenario === "missing adapter") rmSync(join(sandbox, "lib", "node_modules", "cz-conventional-changelog", "index.js"));
+      if (scenario === "shadowed alias") {
+        makeExecutable(join(sandbox, "other", "git-cz"), "#!/bin/sh\nexit 0\n");
+        context.env.PATH = `${join(sandbox, "other")}:${context.env.PATH}`;
+      }
+      expect(createSoftwareAdapters().commitizen.inspect({}, context)).toMatchObject({ installed: false });
+    }
+  );
+
+  test("rechecks shadowing during install and skips npm on the next plan until PATH is fixed", async () => {
+    const context = makeContext(sandbox);
+    const bin = join(sandbox, ".local", "bin");
+    const other = join(sandbox, "bin");
+    const foreign = join(other, "git-cz");
+    context.env.PATH = `${other}:${bin}`;
+    const runProcess = vi.fn(async () => {
+      makeCommitizen(join(sandbox, ".local"));
+      makeExecutable(foreign, "foreign command");
+    });
+    const adapters = createSoftwareAdapters({ runProcess });
+    const engine = createEngine({ context, adapters });
+    const plan = () => createPlan(loadCatalog({ platform: "darwin" }), ["fnm-node", "commitizen", "git-cz"], {
+      inspect: (entry) => entry.id === "fnm-node" ? { installed: true } : engine.inspect(entry),
+    });
+    const initial = await plan();
+    expect(initial.rows[1].decision.action).toBe("install");
+    const result = await engine.run(initial);
+    expect(result.rows.map(({ status }) => status)).toEqual(["succeeded", "failed", "skipped"]);
+    const blocked = await plan();
+    expect(blocked.rows[1].decision).toMatchObject({ action: "skip", reason: expect.stringContaining(foreign) });
+    await engine.run(blocked);
+    expect(existsSync(join(sandbox, ".czrc"))).toBe(false);
+    expect(runProcess).toHaveBeenCalledTimes(1);
+    expect(readFileSync(foreign, "utf8")).toBe("foreign command");
+    context.env.PATH = `${bin}:${other}`;
+    expect((await plan()).rows[1].decision.action).toBe("reuse");
+  });
+
+  test("only installs ahead of an existing standalone git-cz after the user prioritizes the managed bin", async () => {
+    const context = makeContext(sandbox);
+    const prefix = join(sandbox, ".local");
+    const bin = join(prefix, "bin");
+    const other = join(sandbox, "bin");
+    const foreign = join(other, "git-cz");
+    makeExecutable(foreign, "original standalone command");
+    const runProcess = vi.fn(async () => makeCommitizen(prefix));
+    const adapter = createSoftwareAdapters({ runProcess }).commitizen;
+    context.env.PATH = `${other}:${bin}`;
+    expect(adapter.inspect({}, context)).toMatchObject({ blocked: true });
+    await expect(adapter.apply({}, context)).rejects.toThrow(foreign);
+    expect(runProcess).not.toHaveBeenCalled();
+
+    context.env.PATH = `${bin}:${other}`;
+    expect(adapter.inspect({}, context)).toEqual({ installed: false });
+    await adapter.apply({}, context);
+    expect(adapter.inspect({}, context)).toEqual({ installed: true });
+    await adapter.apply({}, context);
+    expect(runProcess).toHaveBeenCalledTimes(1);
+    expect(readFileSync(foreign, "utf8")).toBe("original standalone command");
+  });
+
+  test("never asks npm to overwrite an occupied managed command", async () => {
+    const context = makeContext(sandbox);
+    const target = join(sandbox, ".local", "bin", "git-cz");
+    makeExecutable(target, "personal command");
+    const runProcess = vi.fn();
+    const adapter = createSoftwareAdapters({ runProcess }).commitizen;
+    expect(adapter.inspect({}, context)).toMatchObject({ blocked: true });
+    await expect(adapter.apply({}, context)).rejects.toThrow(target);
+    expect(runProcess).not.toHaveBeenCalled();
+    expect(readFileSync(target, "utf8")).toBe("personal command");
+  });
+
   test("selected fnm, Commitizen, and git-cz install in dependency order and write configuration", async () => {
     const fixture = join(sandbox, "runtime-fixture");
+    const npmPackages = join(sandbox, "npm-packages");
+    makeCommitizen(npmPackages);
     makeExecutable(
       join(fixture, "node"),
       `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`
@@ -463,11 +573,9 @@ describe("software adapters", () => {
       `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
-const bin = path.join(process.env.npm_config_prefix, "bin");
-fs.mkdirSync(bin, { recursive: true });
-for (const name of ["cz", "git-cz"]) {
-  fs.writeFileSync(path.join(bin, name), "#!/bin/sh\\n", { mode: 0o755 });
-}
+const prefix = process.env.npm_config_prefix;
+const bin = path.join(prefix, "bin");
+fs.cpSync(${JSON.stringify(npmPackages)}, prefix, { recursive: true, verbatimSymlinks: true });
 fs.writeFileSync(path.join(bin, "npm-path"), process.env.PATH, "utf8");
 `
     );
@@ -527,6 +635,17 @@ esac
     writeFileSync(czrc, '{"path":"custom-adapter"}\n');
     await adapters["git-cz-config"].apply({}, { ...context, log: () => {} });
     expect(readFileSync(czrc, "utf8")).toBe('{"path":"custom-adapter"}\n');
+  });
+
+  test("preserves a dangling Commitizen configuration link without writing its target", async () => {
+    const adapter = createSoftwareAdapters()["git-cz-config"];
+    const context = makeContext(sandbox);
+    const target = join(sandbox, "personal-config");
+    symlinkSync(target, join(sandbox, ".czrc"));
+    expect(adapter.inspect({}, context)).toMatchObject({ configured: true });
+    await adapter.apply({}, { ...context, log: () => {} });
+    expect(readlinkSync(join(sandbox, ".czrc"))).toBe(target);
+    expect(existsSync(target)).toBe(false);
   });
 
   test("supports the VS Code code command and refuses to overwrite a conflict", async () => {
