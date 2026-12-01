@@ -34,17 +34,19 @@ export async function resolveGhosttyActivation(context, selectedIds = []) {
     theme = inspection.configured ? inspection.owned === true : true;
   }
 
-  return { theme, themeSelected, fontFamily };
+  const fontFamilies = fontFamily ? [fontFamily] : [];
+  if (fontFamily && context.platform === "darwin") fontFamilies.push("PingFang SC");
+  return { theme, themeSelected, fontFamily, fontFamilies };
 }
 
 /** Insert the selected activation lines into the appearance fragment. */
-export function withAppearanceActivation(base, { theme = false, fontFamily = null } = {}) {
-  if (!theme && !fontFamily) return base;
+export function withAppearanceActivation(base, { theme, fontFamilies }) {
+  if (!theme && !fontFamilies.length) return base;
 
   const lines = String(base).trimEnd().split("\n");
   const activation = [];
   if (theme) activation.push("theme = suitup");
-  if (fontFamily) activation.push(`font-family = "${fontFamily}"`);
+  for (const family of fontFamilies) activation.push(`font-family = "${family}"`);
 
   const firstSetting = lines.findIndex((line) => /^[a-z]/.test(line));
   const at = firstSetting === -1 ? lines.length : firstSetting;

@@ -255,7 +255,7 @@ describe("Ghostty configuration plan", () => {
     const appearance = readGhostty(home, "conf.d/appearance.conf");
 
     expect(appearance).toMatch(/^theme = suitup$/m);
-    expect(appearance).toMatch(/^font-family = "Maple Mono NF CN"$/m);
+    expect(appearance).toContain('font-family = "Maple Mono NF CN"\nfont-family = "PingFang SC"');
     expect(appearance).toMatch(/^font-size = 16$/m);
     const palette = theme.details.find((section) => section.title === "Palette");
     expect(palette.lines).toContain("palette = 8=#808090");
@@ -279,7 +279,7 @@ describe("Ghostty configuration plan", () => {
     const monaspace = await planFor(monaspaceHome, ["ghostty-app", "ghostty-config", "font-monaspace"]);
     await monaspace.engine.run(monaspace.plan);
     const monaspaceAppearance = readGhostty(monaspaceHome, "conf.d/appearance.conf");
-    expect(monaspaceAppearance).toMatch(/^font-family = "Monaspace Neon"$/m);
+    expect(monaspaceAppearance).toContain('font-family = "Monaspace Neon"\nfont-family = "PingFang SC"');
     expect(monaspaceAppearance).not.toContain('"Monaspace Argon"');
 
     const bothHome = sandbox();
@@ -332,7 +332,7 @@ describe("Ghostty configuration plan", () => {
     expect(row.details).toEqual([
       {
         title: "Manual activation",
-        lines: ['manual: theme = suitup', 'manual: font-family = "Maple Mono NF CN"'],
+        lines: ['manual: theme = suitup', 'manual: font-family = "Maple Mono NF CN"', 'manual: font-family = "PingFang SC"'],
       },
     ]);
 
