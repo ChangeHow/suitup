@@ -4,7 +4,7 @@
     简体中文 | <a href="apps.md">English</a> · <a href="../README.zh-CN.md">返回 README</a>
 </p>
 
-本页列出 Suitup 可以设置的每个选项及其默认状态、平台与手动安装限制，以及各应用的细节。安装入口和 setup 流程见 [README](../README.zh-CN.md)。
+本页列出 Suitup 可以设置的每个选项及其默认状态、平台与手动安装限制，以及各应用的细节。Setup 选择界面会把每个选项做什么，以及可选的官方页面链接放在右侧详情中；这些链接只供查阅，不参与计划依赖。安装入口和 setup 流程见 [README](../README.zh-CN.md)。
 
 ## 选项与默认状态
 

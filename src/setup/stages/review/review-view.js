@@ -27,7 +27,7 @@ function isManualSetup(row) {
 }
 
 function reviewDetails(choice, width, { rowsById, requirements, bundled, selected, autoSelected }) {
-  const { entry: row, longDescription } = choice;
+  const { entry: row } = choice;
   const lines = [];
   const text = (value, color = theme.muted, bold = false) => {
     for (const part of choiceLines(value, width)) lines.push({ text: part, color, bold });
@@ -106,7 +106,7 @@ function reviewDetails(choice, width, { rowsById, requirements, bundled, selecte
   append(row);
   const spotlight = rowsById.get(SPOTLIGHT_SHORTCUT_ID);
   if (spotlight && isSpotlightLauncher(row.id)) appendRelated(`Also: ${spotlight.title}`, spotlight);
-  if (longDescription) text(longDescription);
+  if (row.description) text(row.description);
   const seen = new Set([row.id]);
   const appendBundled = (item) => {
     for (const id of item.requiredDependencies ?? []) {
