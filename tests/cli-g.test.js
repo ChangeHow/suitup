@@ -34,7 +34,13 @@ function runCli(args, { home = sandbox(), input = "" } = {}) {
  * proves it is reading keys; only then are `keys` sent. The result carries the
  * exit status and everything the terminal received, with colours removed.
  */
-function runCliInPty(home, args, ready, keys, { columns = 80, rows = 24, noColor = false } = {}) {
+function runCliInPty(
+  home,
+  args,
+  ready,
+  keys,
+  { columns = 80, rows = 24, noColor = false, ci = true } = {}
+) {
   const base = sandbox();
   const transcript = join(base, "terminal.log");
   const statusFile = join(base, "status");
@@ -43,7 +49,11 @@ function runCliInPty(home, args, ready, keys, { columns = 80, rows = 24, noColor
     `stty rows ${rows} cols ${columns}; "${process.execPath}" "${CLI}" ${args.join(" ")}; ` +
     `echo "exit=$?" > "${statusFile}"`;
   // A controlling terminal must remain interactive even in a CI process.
-  const env = { ...process.env, CI: "true" };
+  // Ink 8 pulls chalk 6, which treats an unrecognised CI as colour level 0, so
+  // the palette test opts out of CI to let COLORTERM=truecolor pick truecolor.
+  const env = { ...process.env };
+  delete env.CI;
+  if (ci) env.CI = "true";
   delete env.FORCE_COLOR;
   delete env.NO_COLOR;
   if (noColor) env.NO_COLOR = "1";
@@ -236,7 +246,7 @@ describe("cli command surface", () => {
       ["ghostty-theme"],
       "Write theme",
       ["\\x1b"],
-      { columns: 100, rows: 32 }
+      { columns: 100, rows: 32, ci: false }
     );
 
     expect(screen[0]).toBe("  Ghostty theme");
