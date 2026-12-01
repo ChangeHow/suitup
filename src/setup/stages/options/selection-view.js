@@ -5,11 +5,12 @@ import { theme } from "../../shared/theme.js";
 import {
   InteractiveChoiceListPage,
   automaticChoiceSummary,
-  choiceContentWidth,
   choiceItem,
   choiceLines,
+  choicePanels,
 } from "../choice-list.js";
 import {
+  clearAllSelection,
   choiceLabels,
   pickerStatus,
   selectionRequirementNotice,
@@ -29,7 +30,7 @@ function selectionPage({
   columns = 80,
   rows = 24,
 }) {
-  const width = choiceContentWidth(columns);
+  const { width, listWidth } = choicePanels(columns);
   const explicit = new Set(selectedIds);
   const automatic = new Set(autoSelectedIds);
   const labels = new Map(catalog.entries.map(({ id, label }) => [id, label]));
@@ -37,7 +38,7 @@ function selectionPage({
     const { id, label } = item.entry;
     const required = choiceLabels(tree.entryById, tree.requirements.get(id));
     const requirement = required.length ? `Requires: ${required.join(", ")}` : "";
-    return choiceItem(item, width, [
+    return choiceItem(item, listWidth, [
       { text: `${explicit.has(id) ? "\u25a0" : "\u25a1"} ${label}` },
       ...(automatic.has(id) ? [{ text: " \u00b7 auto", color: theme.yellow }] : []),
     ], requirement);
@@ -73,18 +74,20 @@ function selectionPage({
   return {
     columns, rows, entries, groups: catalog.groups, header, notes,
     empty: "No components available.",
-    detailFor(item, detailWidth, listHeight) {
+    detailFor(item, detailWidth, listHeight, { side = false } = {}) {
       if (!item) return [];
       const id = item.entry.id;
       const dependents = selectedIds.filter((other) => tree.requirements.get(other)?.includes(id));
+      const description = (item.entry.description ?? "").trim().replace(/\s+/g, " ");
       const selectionDetails = [
-        ...(item.requirement && (item.longRequirement || listHeight < 3)
+        ...(item.requirement && (side || item.longRequirement || listHeight < 3)
           ? [warning(item.requirement)] : []),
         ...(automatic.has(id)
           ? [warning(`Auto-selected for: ${choiceLabels(tree.entryById, dependents).join(", ")}`)] : []),
         ...(explicit.has(id) && dependents.length > 0 && !automatic.has(id)
           ? [warning(`Required by ${choiceLabels(tree.entryById, dependents).join(", ")}. Uncheck dependents first.`)] : []),
-        ...(item.longDescription ? [{ text: item.longDescription, color: theme.muted }] : []),
+        ...(description && (side || item.longDescription)
+          ? [{ text: description, color: theme.muted }] : []),
       ];
       return selectionDetails.flatMap(({ text, color }) =>
         choiceLines(text, detailWidth).map((part) => ({ text: part, color }))
@@ -92,9 +95,9 @@ function selectionPage({
     },
     footer({ pages, width: footerWidth }) {
       const details = pages > 1;
-      if (footerWidth < 38) return `↑↓ Tab${details ? " ←→" : ""} Space ↵ ^C`;
-      if (footerWidth < 72) return `↑↓ Tab${details ? " ←→" : ""} · space · enter · ctrl-c`;
-      return `↑/↓ move · tab page${details ? " · ←/→" : ""} · space toggle · enter continue · ctrl-c cancel`;
+      if (footerWidth < 38) return `↑↓ Tab${details ? " ←→" : ""} space c ↵ ^C`;
+      if (footerWidth < 84) return `↑↓ Tab${details ? " ←→" : ""} · space toggle · c clear · enter · ctrl-c cancel`;
+      return `↑/↓ move · tab page${details ? " · ←/→" : ""} · space toggle · c clear · enter continue · ctrl-c cancel`;
     },
   };
 }
@@ -123,6 +126,8 @@ export function SelectionApp({
         onDone(null);
       } else if (input === " " && entry) {
         setSelection((current) => toggleSelection(tree, current.selectedIds, entry.id, current.autoSelectedIds));
+      } else if (input === "c" && !key.meta) {
+        setSelection((current) => clearAllSelection(current.selectedIds));
       } else if (key.return) {
         const reason = selectionRequirementNotice(tree.entryById, selectedIds);
         if (reason) {

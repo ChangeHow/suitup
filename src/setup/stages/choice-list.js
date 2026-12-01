@@ -17,6 +17,54 @@ export function choiceContentWidth(columns) {
   return columns - (columns >= 24 ? 4 : 2);
 }
 
+/**
+ * Split a wide viewport into the list and the focused details panel on the
+ * right. Narrow screens keep the full width and stack details below later.
+ */
+export function choicePanels(columns) {
+  const width = choiceContentWidth(columns);
+  if (columns < 72) return { width, side: false, listWidth: width, panelWidth: 0, gap: 0 };
+  const panelWidth = Math.round(columns * 0.6);
+  const listWidth = width - panelWidth - 1;
+  if (listWidth < 24 || panelWidth < 32) {
+    return { width, side: false, listWidth: width, panelWidth: 0, gap: 0 };
+  }
+  return { width, side: true, listWidth, panelWidth, gap: 1 };
+}
+
+/** Pad or truncate one cell-width string without splitting wide characters. */
+function fitWidth(text, width) {
+  const value = String(text ?? "");
+  const limit = Math.max(0, width);
+  const used = stringWidth(value);
+  if (used <= limit) return value + " ".repeat(limit - used);
+  let shown = "";
+  let shownWidth = 0;
+  for (const char of value) {
+    const charWidth = stringWidth(char);
+    if (shownWidth + charWidth > limit - 1) break;
+    shown += char;
+    shownWidth += charWidth;
+  }
+  return `${shown}\u2026${" ".repeat(Math.max(0, limit - shownWidth - 1))}`;
+}
+
+/** Truncate one title to a cell width, keeping a single ellipsis. */
+function truncateWidth(text, width) {
+  const value = String(text ?? "");
+  const limit = Math.max(0, width);
+  if (stringWidth(value) <= limit) return value;
+  let shown = "";
+  let shownWidth = 0;
+  for (const char of value) {
+    const charWidth = stringWidth(char);
+    if (shownWidth + charWidth > limit - 1) break;
+    shown += char;
+    shownWidth += charWidth;
+  }
+  return `${shown}\u2026`;
+}
+
 /** Lead with Homebrew so the extra install is visible even on a narrow screen. */
 export function automaticChoiceSummary(autoSelectedIds, labels, width) {
   if (!autoSelectedIds.length) return "";
@@ -142,30 +190,84 @@ function choiceRow(item, focused, width) {
 }
 
 function layout({ columns, rows, entries, groups, header, notes, detailFor, focusIndex }) {
-  const width = choiceContentWidth(columns);
+  const { width, side, listWidth, panelWidth, gap } = choicePanels(columns);
   const paddingX = (columns - width) / 2;
-  const listHeight = Math.max(1, rows - header.length - notes.length - 1);
+  const bodyHeight = Math.max(1, rows - header.length - notes.length - 1);
+
+  if (side && bodyHeight >= 4) {
+    // The side panel is always reserved, so moving focus never resizes the list.
+    const details = detailFor(entries[focusIndex], panelWidth - 4, bodyHeight, { side: true });
+    return {
+      paddingX, width, side, listWidth, panelWidth, gap, bodyHeight,
+      listCapacity: bodyHeight,
+      detailCapacity: Math.max(1, bodyHeight - 2),
+      details,
+      window: choiceWindow(entries, groups, focusIndex, bodyHeight),
+    };
+  }
+
+  const listHeight = bodyHeight;
   const panelHeight = Math.ceil(listHeight / 2);
   const bordered = panelHeight >= 6 && width >= 38;
   const detailWidth = width - (bordered ? 4 : 0);
-  const details = detailFor(entries[focusIndex], detailWidth, listHeight);
-  // Match Installing's vertical split. Use a border only when the terminal
-  // has room for it, and return the whole viewport to the list without detail.
+  const details = detailFor(entries[focusIndex], detailWidth, listHeight, { side: false });
+  // Narrow screens keep the stacked split. Use a border only when the
+  // terminal has room for it, and return the whole viewport to the list
+  // without detail.
   const showDetails = details.length > 0 && listHeight > 1;
   const listCapacity = showDetails ? Math.floor(listHeight / 2) : listHeight;
   // A one-line pane still shows actual content, rather than just a heading.
   const detailCapacity = Math.max(1, panelHeight - (bordered ? 3 : Number(panelHeight >= 2)));
   return {
-    paddingX, width, listCapacity, panelHeight, bordered,
+    paddingX, width, side: false, listWidth: width, panelWidth: 0, gap: 0, bodyHeight,
+    listCapacity, panelHeight, bordered,
     details: showDetails ? details : [],
     detailCapacity,
     window: choiceWindow(entries, groups, focusIndex, listCapacity),
   };
 }
 
+/** The right-hand details box, with the focused choice as its top-border title. */
+function detailPanel({ title, lines, width, height, page, pageCount }) {
+  const label = truncateWidth(pageCount > 1 ? `${title} · ${page + 1}/${pageCount}` : title, width - 6);
+  const rule = Math.max(0, width - 5 - stringWidth(label));
+  const body = Math.max(0, height - 2);
+  const shown = lines.length > 0 ? lines : [{ text: "No additional details.", color: theme.muted }];
+  return h(
+    Box,
+    { flexDirection: "column", width, height, flexShrink: 0 },
+    h(
+      Text,
+      { key: "panel:top", wrap: "truncate-end" },
+      h(Text, { color: theme.border }, "╭─ "),
+      h(Text, { color: theme.accent2, bold: true }, label),
+      h(Text, { color: theme.border }, ` ${"─".repeat(rule)}╮`)
+    ),
+    ...Array.from({ length: body }, (_, index) => {
+      const line = shown[index];
+      return h(
+        Text,
+        { key: `panel:${index}`, wrap: "truncate-end" },
+        h(Text, { color: theme.border }, "│ "),
+        h(Text, { color: line?.color ?? theme.muted, bold: line?.bold },
+          fitWidth(line?.text ?? "", width - 4)),
+        h(Text, { color: theme.border }, " │")
+      );
+    }),
+    h(
+      Text,
+      { key: "panel:bottom", color: theme.border, wrap: "truncate-end" },
+      `╰${"─".repeat(Math.max(0, width - 2))}╯`
+    )
+  );
+}
+
 function renderPage(props, view) {
-  const { columns, header, notes, footer, empty, focusIndex, detailPage } = props;
-  const { width, paddingX, listCapacity, panelHeight, bordered, details, detailCapacity, window } = view;
+  const { columns, rows, header, notes, footer, empty, focusIndex, detailPage } = props;
+  const {
+    width, paddingX, side, listWidth, panelWidth, gap, bodyHeight,
+    listCapacity, panelHeight, bordered, details, detailCapacity, window,
+  } = view;
   const pageCount = Math.max(1, Math.ceil(details.length / detailCapacity));
   const page = Math.min(detailPage, pageCount - 1);
   const start = page * detailCapacity;
@@ -174,29 +276,55 @@ function renderPage(props, view) {
   );
   const list = window.items.map((item) => item.type === "group"
     ? h(Text, { key: `group:${String(item.id)}`, bold: true, color: item.color, wrap: "truncate-end" }, item.label)
-    : choiceRow(item, item.index === focusIndex, width)
+    : choiceRow(item, item.index === focusIndex, listWidth)
   );
   const controls = footer({ pages: pageCount, width });
+  const listBox = h(
+    Box,
+    { flexDirection: "column", height: listCapacity, width: listWidth, flexShrink: 0 },
+    ...list,
+    list.length === 0 && empty ? h(Text, { color: theme.yellow, wrap: "truncate-end" }, empty) : null
+  );
+  let body;
+  if (side) {
+    body = h(
+      Box,
+      { flexDirection: "row", height: bodyHeight, width },
+      listBox,
+      h(Box, { width: gap }),
+      detailPanel({
+        title: props.entries[focusIndex]?.entry.label ?? props.entries[focusIndex]?.entry.title ?? "Details",
+        lines: details.slice(start, start + detailCapacity),
+        width: panelWidth,
+        height: bodyHeight,
+        page,
+        pageCount,
+      })
+    );
+  } else {
+    body = h(
+      Box,
+      { flexDirection: "column" },
+      listBox,
+      details.length > 0
+        ? h(Box, {
+            flexDirection: "column", height: panelHeight,
+            ...(bordered && { borderStyle: "single", borderColor: theme.border, paddingX: 1 }),
+          },
+          panelHeight >= 2
+            ? h(Text, { color: theme.accent2, wrap: "truncate-end" },
+                pageCount > 1 ? `Details · ${page + 1}/${pageCount}` : "Details")
+            : null,
+          ...lines(details.slice(start, start + detailCapacity), "detail")
+        )
+        : null
+    );
+  }
   return h(
     Box,
-    { flexDirection: "column", paddingX, width: columns },
+    { flexDirection: "column", paddingX, width: columns, height: rows },
     ...lines(header, "header"),
-    h(Box, { flexDirection: "column", height: listCapacity },
-      ...list,
-      list.length === 0 && empty ? h(Text, { color: theme.yellow, wrap: "truncate-end" }, empty) : null
-    ),
-    details.length > 0
-      ? h(Box, {
-          flexDirection: "column", height: panelHeight,
-          ...(bordered && { borderStyle: "single", borderColor: theme.border, paddingX: 1 }),
-        },
-        panelHeight >= 2
-          ? h(Text, { color: theme.accent2, wrap: "truncate-end" },
-              pageCount > 1 ? `Details · ${page + 1}/${pageCount}` : "Details")
-          : null,
-        ...lines(details.slice(start, start + detailCapacity), "detail")
-      )
-      : null,
+    body,
     ...lines(notes, "note"),
     h(Text, { color: theme.focusMuted, wrap: "truncate-end" }, controls)
   );

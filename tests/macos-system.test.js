@@ -30,6 +30,15 @@ const TRACKPADS = ["com.apple.AppleMultitouchTrackpad", "com.apple.driver.AppleB
 const POINTER = ["com.apple.universalaccess", "mouseDriverCursorSize"];
 let sandbox;
 
+/** Join only the details-panel column so wrapped copy can be asserted. */
+function panelText(value) {
+  return String(value).split("\n").map((line) => {
+    const start = line.indexOf("│");
+    const end = line.lastIndexOf("│");
+    return start >= 0 && end > start ? line.slice(start + 1, end) : "";
+  }).join(" ").replace(/\s+/g, " ").trim();
+}
+
 afterEach(() => {
   sandbox?.cleanup();
   sandbox = undefined;
@@ -174,15 +183,15 @@ test.each([[80, true], [100, false]])(
       stdin.write("\r");
       await vi.waitFor(() => expect(frame()).toContain(dryRun ? "enter confirm" : "enter apply"));
       expect(frame()).toContain("Dock configuration");
-      expect(frame()).toContain("Action: Configure");
-      expect(frame()).toContain("Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.");
-      expect(frame()).toContain("No pinned apps, folders, or documents.");
-      expect(frame()).toContain("Clear pins · enable auto-hide");
-      expect(frame()).toContain("Other Dock settings, apps, and files stay as they are.");
+      expect(panelText(frame())).toContain("Action: Configure");
+      expect(panelText(frame())).toContain("Clear Dock pins, turn on auto-hide, and hide suggested and recent apps.");
+      expect(panelText(frame())).toContain("No pinned apps, folders, or documents.");
+      expect(panelText(frame())).toContain("Clear pins · enable auto-hide");
+      expect(panelText(frame())).toContain("Other Dock settings, apps, and files stay as they are.");
       if (columns === 80) {
         stdin.write("\u001b[C");
-        await vi.waitFor(() => expect(frame()).toContain("back up your Dock preferences"));
-      } else expect(frame()).toContain("back up your Dock preferences");
+        await vi.waitFor(() => expect(panelText(frame())).toContain("back up your Dock preferences"));
+      } else expect(panelText(frame())).toContain("back up your Dock preferences");
       expect(output).not.toContain("fake-private");
       expect(f.sideEffects()).toEqual([]);
       stdin.write("\r");
