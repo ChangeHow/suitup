@@ -251,12 +251,14 @@ export function InstallScreen({
     }
 
     const page = key.pageUp || key.pageDown;
-    if (tasks.length < 2 || !(key.upArrow || key.downArrow || page)) return;
+    const moveUp = key.upArrow || (key.ctrl && input === "p");
+    const moveDown = key.downArrow || (key.ctrl && input === "n");
+    if (tasks.length < 2 || !(moveUp || moveDown || page)) return;
 
     setManualFocus((previous) => {
       const index = previous?.index ?? followIndex;
       const distance = page ? Math.max(1, taskCapacity) : 1;
-      const direction = key.upArrow || key.pageUp ? -1 : 1;
+      const direction = moveUp || key.pageUp ? -1 : 1;
       const next = Math.max(0, Math.min(index + direction * distance, tasks.length - 1));
       if (next === index) return previous;
       const offset = taskWindowStart(index, taskCapacity, tasks.length, previous?.offset);

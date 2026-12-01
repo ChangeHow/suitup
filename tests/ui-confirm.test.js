@@ -131,6 +131,23 @@ describe("confirmation screen", () => {
     ).toBe(true);
   });
 
+  test("ctrl+n and ctrl+p move the confirm focus like down and up", async () => {
+    const confirm = async (keys) => {
+      const { stdin, stdout } = ttyStreams();
+      keys.forEach((key, index) => sendAfter(stdin, key, 100 + index * 100));
+      return confirmAction({
+        title: "Ghostty theme",
+        description: "Write it?",
+        confirmLabel: "Write theme",
+        stdin,
+        stdout,
+      });
+    };
+
+    expect(await confirm(["\u000e", "\r"])).toBe(true);
+    expect(await confirm(["\u000e", "\u0010", "\r"])).toBe(false);
+  });
+
   test("Clean & Install shows files, backup, and restore before returning clean", async () => {
     const { stdin, stdout } = ttyStreams();
     let text = "";
@@ -173,6 +190,30 @@ describe("confirmation screen", () => {
     });
 
     expect(result).toEqual({ selectedIds: ["ghostty-app"], clean: false });
+  });
+
+  test("ctrl+n and ctrl+p move the re-entry focus before selecting", async () => {
+    const { stdin, stdout } = ttyStreams();
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 80, 24).join("\n");
+    const pending = chooseSetup({
+      catalog,
+      previous: { selectedIds: ["ghostty-app"] },
+      hasManagedFiles: { files: ["~/.config/zsh/core/env.zsh"] },
+      stdin,
+      stdout,
+    });
+    sendAfter(stdin, "\u000e", 100);
+    sendAfter(stdin, "\u000e", 200);
+    sendAfter(stdin, "\u0010", 300);
+    sendAfter(stdin, "\r", 400);
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("Select the components to set up"));
+    } finally {
+      stdin.write("\u0003");
+    }
+    await expect(pending).resolves.toBeNull();
   });
 
   // A complete first setup under a long sandbox path: 13 owned files whose full

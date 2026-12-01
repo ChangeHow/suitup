@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createAccountsService } from "../src/setup/stages/accounts/accounts.js";
 import { AccountsApp, AccountsView } from "../src/setup/stages/accounts/accounts-view.js";
+import { visibleScreen } from "./helpers.js";
 
 let sandbox;
 
@@ -386,6 +387,37 @@ describe("accounts view", () => {
 
     expect(output).toContain("enter sign in");
     expect(output).toContain("esc / ctrl-c finish");
+  });
+
+  test("ctrl+n and ctrl+p move the focused account like down and up", async () => {
+    const { stdin, stdout } = ttyStreams();
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 80, 24).join("\n");
+    const press = async (key) => {
+      stdin.write(key);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    const app = render(
+      createElement(AccountsApp, {
+        accounts: { plan: vi.fn(), loginGh: vi.fn() },
+        initialPlan: { items },
+        onDone: () => {},
+      }),
+      { stdin, stdout, exitOnCtrlC: false }
+    );
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("Global user.email missing"));
+      await press("\u000e");
+      await vi.waitFor(() => expect(frame()).toContain("Already signed in."));
+      await press("\u000e");
+      await vi.waitFor(() => expect(frame()).toContain("1 public key file"));
+      await press("\u0010");
+      await vi.waitFor(() => expect(frame()).toContain("Already signed in."));
+    } finally {
+      app.unmount();
+      await app.waitUntilExit();
+    }
   });
 
   test("finish writes nothing and does not start login; Enter is the explicit login action", async () => {
