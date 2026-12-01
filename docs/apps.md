@@ -4,7 +4,7 @@
     <a href="apps.zh-CN.md">简体中文</a> | English · <a href="../README.md">Back to README</a>
 </p>
 
-Every choice Suitup can set up, with its default state, platform and manual-install limits, and per-app details. Installation and the setup flow are described in the [README](../README.md).
+Every choice Suitup can set up, with its default state, platform and manual-install limits, and per-app details. The setup picker's focused details summarize what each choice does and link to an official page when one exists; those links are optional reading, not plan dependencies. Installation and the setup flow are described in the [README](../README.md).
 
 ## Choices and defaults
 

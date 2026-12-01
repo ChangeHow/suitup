@@ -148,19 +148,18 @@ function choiceIndent(depth, width) {
   return Math.min(1 + 2 * depth, Math.floor(width / 3));
 }
 
-/** Both stages show the same title and brief catalog description. */
+/**
+ * Selection shows a checked name and its real requirements; Review shows the
+ * selected name. Larger descriptions live in the focused details panel
+ * instead of repeating under every row.
+ */
 export function choiceItem(item, width, title, requirement = "") {
   const bodyWidth = width - choiceIndent(item.depth, width) - 2;
-  const description = (item.entry.description ?? "").trim().replace(/\s+/g, " ");
-  const descriptionLines = choiceLines(description, bodyWidth);
+  const requirementLines = choiceLines(requirement, bodyWidth);
   return {
     ...item, title, requirement,
-    longDescription: descriptionLines.length > 2 ? description : "",
-    longRequirement: choiceLines(requirement, bodyWidth).length > 1,
-    lines: [
-      ...(requirement ? [{ text: `  ${requirement}`, color: theme.yellow }] : []),
-      ...descriptionLines.slice(0, 2).map((text) => ({ text: `  ${text}` })),
-    ],
+    longRequirement: requirementLines.length > 1,
+    lines: requirementLines.map((text) => ({ text: `  ${text}`, color: theme.yellow })),
   };
 }
 

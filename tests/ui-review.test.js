@@ -94,9 +94,20 @@ describe("review screen", () => {
     };
     const pending = reviewPlan({ plan, stdin, stdout });
     try {
-      await vi.waitFor(() => expect(frame()).toContain("~/alpha"));
-      expect(frame()).not.toContain("Peer install");
-      expect(frame()).not.toMatch(/d (expand|collapse)/);
+      let firstFrame;
+      await vi.waitFor(() => {
+        firstFrame = frame();
+        expect(firstFrame).toContain("~/alpha");
+      });
+      expect(firstFrame).not.toContain("Peer install");
+      expect(firstFrame).not.toMatch(/d (expand|collapse)/);
+      const lines = firstFrame.split("\n");
+      const panelX = lines.find((line) => line.includes("╭"))?.indexOf("╭");
+      if (panelX != null) {
+        expect(panelX).toBeGreaterThan(0);
+        expect(lines.map((line) => line.slice(0, panelX)).join("\n")).not.toContain("First detail");
+        expect(lines.map((line) => line.slice(panelX)).join("\n")).toContain("First detail");
+      }
       stdin.write("\u001b[B");
       await vi.waitFor(() => expect(frame()).toContain("~/beta"));
       expect(frame()).not.toContain("~/alpha");

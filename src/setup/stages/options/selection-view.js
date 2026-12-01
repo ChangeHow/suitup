@@ -1,5 +1,6 @@
 import { createElement as h, useMemo, useState } from "react";
 import { useWindowSize } from "ink";
+import { choiceDetail } from "../../choice-details.js";
 import { isSpotlightLauncher, SPOTLIGHT_SHORTCUT_ID } from "../../plan.js";
 import { theme } from "../../shared/theme.js";
 import {
@@ -79,19 +80,39 @@ function selectionPage({
       const id = item.entry.id;
       const dependents = selectedIds.filter((other) => tree.requirements.get(other)?.includes(id));
       const description = (item.entry.description ?? "").trim().replace(/\s+/g, " ");
-      const selectionDetails = [
-        ...(item.requirement && (side || item.longRequirement || listHeight < 3)
-          ? [warning(item.requirement)] : []),
-        ...(automatic.has(id)
-          ? [warning(`Auto-selected for: ${choiceLabels(tree.entryById, dependents).join(", ")}`)] : []),
-        ...(explicit.has(id) && dependents.length > 0 && !automatic.has(id)
-          ? [warning(`Required by ${choiceLabels(tree.entryById, dependents).join(", ")}. Uncheck dependents first.`)] : []),
-        ...(description && (side || item.longDescription)
-          ? [{ text: description, color: theme.muted }] : []),
-      ];
-      return selectionDetails.flatMap(({ text, color }) =>
-        choiceLines(text, detailWidth).map((part) => ({ text: part, color }))
-      );
+      const detail = choiceDetail(item.entry);
+      const details = [];
+      const push = (text, color = theme.text) => {
+        for (const part of choiceLines(text, detailWidth)) details.push({ text: part, color });
+      };
+      const separate = () => {
+        if (side && detailWidth >= 40) details.push({ text: "" });
+      };
+
+      // The list already keeps the requirement visible. Repeat it only when a
+      // narrow list is too cramped to show it in full.
+      if (!side && item.requirement && (item.longRequirement || listHeight < 3)) {
+        push(item.requirement, theme.yellow);
+      }
+      if (automatic.has(id)) {
+        push(`Auto-selected for: ${choiceLabels(tree.entryById, dependents).join(", ")}`, theme.yellow);
+      } else if (explicit.has(id) && dependents.length > 0) {
+        push(`Required by ${choiceLabels(tree.entryById, dependents).join(", ")}. Uncheck dependents first.`, theme.yellow);
+      }
+      if (description) push(description, theme.muted);
+      if (detail) {
+        if (description) separate();
+        detail.paragraphs.forEach((paragraph, index) => {
+          if (index > 0) separate();
+          push(paragraph);
+        });
+        if (detail.home || detail.docs) {
+          separate();
+          if (detail.home) push(`Home: ${detail.home}`, theme.accent2);
+          if (detail.docs) push(`Docs: ${detail.docs}`, theme.accent2);
+        }
+      }
+      return details;
     },
     footer({ pages, width: footerWidth }) {
       const details = pages > 1;

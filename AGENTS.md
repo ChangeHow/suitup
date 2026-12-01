@@ -8,7 +8,7 @@ User-facing setup and installation guidance belongs in `README.md`.
 ## Project Structure
 
 - `src/cli.js` is the main entry point; `src/setup-flow.js` owns interactive orchestration and persistence.
-- `src/setup/` contains the catalog, plan, engine, adapters, state, and rebuild contracts. `src/setup/stages/` groups the options, review, install, and accounts stages; `src/setup/shared/` holds common theme/text/terminal modules.
+- `src/setup/` contains the catalog, plan, engine, adapters, state, rebuild contracts, and the curated copy shown in the selection details panel (`choice-details.js`). `src/setup/stages/` groups the options, review, install, and accounts stages; `src/setup/shared/` holds common theme/text/terminal modules.
 - `src/setup/stages/session-view.js` is the single setup session viewport; `session.js` is the UI seam used by the runtime and tests.
 - `src/steps/software/` contains the software installers used by the engine.
 - `setup/` contains the initialization content: `setup/catalog.yaml` and `setup/dotfiles/`.

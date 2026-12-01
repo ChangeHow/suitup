@@ -1,6 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, test, vi } from "vitest";
 import { loadCatalog } from "../src/setup/catalog.js";
+import { choiceDetail } from "../src/setup/choice-details.js";
 import { requiredChoices } from "../src/setup/dependencies.js";
 import { createPlan } from "../src/setup/plan.js";
 import { createEngine } from "../src/setup/engine.js";
@@ -39,6 +40,15 @@ function fixtureCatalog() {
       entry("ghostty-theme", { label: "Ghostty theme", kind: "config", dependsOn: ["ghostty-app"] }),
     ],
     groups: [{ id: "ghostty", label: "Ghostty", selectable: false, order: 0 }],
+  };
+}
+
+function ghosttyCatalog() {
+  const shipped = loadCatalog({ platform: "darwin" });
+  return {
+    ...shipped,
+    entries: shipped.entries.filter(({ group }) => group === "ghostty"),
+    groups: shipped.groups.filter(({ id }) => id === "ghostty"),
   };
 }
 
@@ -174,6 +184,117 @@ describe("selection state", () => {
       ["commitizen", 1],
       ["git-cz", 2],
     ]);
+  });
+});
+
+describe("focused choice details", () => {
+  test("keeps list rows to names and requirements and puts behavior and references in the panel", async () => {
+    const catalog = ghosttyCatalog();
+    const { stdin, stdout } = ttyStreams(100, 30);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 100, 30);
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(frame().join("\n")).toContain("□ Ghostty App"));
+      await press(stdin, "\u001b[B");
+      let lines;
+      await vi.waitFor(() => {
+        lines = frame();
+        const screen = lines.join("\n");
+        expect(screen).toContain("□ Ghostty configuration");
+        expect(screen).toContain("Writes Suitup-owned Ghostty config layers");
+      });
+      const panelX = lines.find((line) => line.includes("╭"))?.indexOf("╭");
+      expect(panelX).toBeGreaterThan(0);
+      const list = lines.map((line) => line.slice(0, panelX)).join("\n");
+      const panel = lines.map((line) => line.slice(panelX)).join("\n");
+      expect(list).toContain("□ Ghostty configuration");
+      expect(list).toContain("Requires: Ghostty App");
+      expect(list).not.toContain("Window and keybinding defaults");
+      expect(panel).toContain("Window and keybinding defaults");
+      expect(panel).toContain("Writes Suitup-owned Ghostty config layers");
+      expect(panel).toContain("Home: https://ghostty.org/");
+      expect(panel).toContain("Docs: https://ghostty.org/docs/config/reference");
+      expect(lines.join("\n")).not.toContain("…");
+    } finally {
+      stdin.write("\u0003");
+      await pending;
+    }
+  });
+
+  test("stacks readable long details below the list at 40x12", async () => {
+    const catalog = ghosttyCatalog();
+    const { stdin, stdout } = ttyStreams(40, 12);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 40, 12);
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(frame().join("\n")).toContain("□ Ghostty App"));
+      await press(stdin, "\u001b[B");
+      await press(stdin, "\u001b[B");
+      let lines;
+      await vi.waitFor(() => {
+        lines = frame();
+        const screen = lines.join("\n");
+        expect(screen).toContain("□ Ghostty theme");
+        expect(screen).toContain("Palette only");
+      });
+      const detailsAt = lines.findIndex((line) => line.trim().startsWith("Details"));
+      expect(detailsAt).toBeGreaterThan(0);
+      expect(lines.slice(0, detailsAt).join("\n")).not.toContain("Palette only");
+      let seen = frame().join("\n");
+      for (let page = 0; page < 10; page += 1) {
+        await press(stdin, "\u001b[C");
+        seen += `\n${frame().join("\n")}`;
+      }
+      expect(seen).toContain("Writes only the palette file");
+      expect(seen).toContain("add theme = suitup yourself.");
+      const flat = seen.replace(/[│\s]/g, "");
+      expect(flat).toContain("Home:https://ghostty.org/");
+      expect(flat).toContain("Docs:https://ghostty.org/docs/config/reference");
+    } finally {
+      stdin.write("\u0003");
+      await pending;
+    }
+  });
+
+  test("pages long focused details with left and right arrows", async () => {
+    const catalog = ghosttyCatalog();
+    const { stdin, stdout } = ttyStreams(100, 12);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 100, 12).join("\n");
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("□ Ghostty App"));
+      await press(stdin, "\u001b[B");
+      await press(stdin, "\u001b[B");
+      await vi.waitFor(() => expect(frame()).toMatch(/╭─ Ghostty theme · 1\/\d/));
+      await press(stdin, "\u001b[C");
+      await vi.waitFor(() => expect(frame()).toMatch(/╭─ Ghostty theme · 2\/\d/));
+      await press(stdin, "\u001b[D");
+      await vi.waitFor(() => expect(frame()).toMatch(/╭─ Ghostty theme · 1\/\d/));
+    } finally {
+      stdin.write("\u0003");
+      await pending;
+    }
+  });
+
+  test("gives every built-in selectable choice specific details and https links", () => {
+    const catalog = loadCatalog({ platform: "darwin" });
+    const selectable = catalog.entries.filter((entry) => entry.selectable !== false);
+    expect(selectable.length).toBeGreaterThan(0);
+    for (const entry of selectable) {
+      const detail = choiceDetail(entry);
+      expect(detail, entry.id).not.toBeNull();
+      expect(detail.paragraphs.join(" ").length, entry.id).toBeGreaterThan(40);
+      for (const link of [detail.home, detail.docs].filter(Boolean)) {
+        expect(link, entry.id).toMatch(/^https:\/\//);
+      }
+    }
+    expect(choiceDetail({ id: "extension-choice" })).toBeNull();
   });
 });
 
