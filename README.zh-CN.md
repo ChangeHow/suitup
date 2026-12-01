@@ -266,6 +266,8 @@ Clean & Install 会：
 
 ### Powerlevel10k
 
+勾选 Powerlevel10k 后，受管提示符会将 OpenCode worktree 的项目哈希显示为 `01234567...`。
+
 Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题。`~/.zshrc` 仍是统一入口，主题最后由 `~/.config/zsh/shared/prompt.zsh` 加载。新配置可显示 Git 状态，首次启动时无需下载可选的 gitstatus 守护程序。
 
 新开一个 Zsh 标签页即可加载主题。Suitup 保留 `~/.p10k.zsh` 和 `~/.config/zsh/local/p10k.zsh`；两个文件同时存在时，优先使用旧路径 `~/.p10k.zsh`。

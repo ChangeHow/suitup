@@ -503,7 +503,7 @@ describe("Clean & Install with the real engine", () => {
 
     const result = await run({ ...input, ui });
     expect(result.status).toBe("applied");
-    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("reuse");
+    expect(result.plan.rows.find((row) => row.id === "p10k").decision.action).toBe("configure");
     expect(runEngine.mock.calls[0][0]).toBe(ui.lastResolved.plan);
     expect(stdout.text.match(/Open a new Zsh tab/g)).toHaveLength(1);
     expect(existsSync(files.p10k)).toBe(false);
