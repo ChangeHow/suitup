@@ -198,7 +198,7 @@ Terminal.app 中 100×32 的成功运行，来自另一个拍摄批次，与上�
 
 **Suitup 能装什么：**每个选项、默认状态、平台与手动安装限制、各应用细节，都见[应用指南](docs/apps.zh-CN.md)。
 
-Suitup 仅在目标启动文件不存在或已带有 Suitup 所有权标记时写入；下文所述经审阅、备份后替换个人 `~/.zshrc` 是例外。支持行级合并的启动文件和共享文件会接收新增的内置行，同时保留用户自己的行。其他不归 Suitup 管理的文件保持原样；Setup 会报告这些文件并说明如何手动采用内置版本。生成的 Prompt、plugin-manager 和个人 `local/` 文件从不做行级合并。
+确认 Review 后，普通 Setup 会将所选项中过时的 Suitup 受管 Zsh 文件整份替换成内置版本，包括你在这些文件里改过的行。个人改动请放在 `~/.config/zsh/local/`：Setup 只在默认个人文件缺失时创建它们。自己添加到 `shared/tools/` 的工具文件不会因此变成受管文件。
 
 ### macOS 系统设置
 
@@ -248,9 +248,11 @@ Clean & Install 会：
 
 选择 **Zsh configuration**；要使用 `reload-zsh` 等快捷命令，还需要选择 **Shell aliases**。在 Review 中将焦点移到 **Zsh configuration**，即可在详情中查看本次备份路径。确认后，Suitup 会在同目录备份普通个人 `~/.zshrc`，验证备份后再用[受管入口模板](setup/dotfiles/zsh/zshrc.template)替换原文件。完成摘要会显示备份位置；把备份复制回 `~/.zshrc` 即可恢复。个人 `~/.zprofile` 和 `~/.zshenv` 保持不变。
 
-带标记的 Suitup 区块会加载 `~/.config/zsh/` 下的配置模块。个人设置可写在该目录下的 `local/machine.zsh`，别名可写在 `local/aliases.zsh`。若启动文件不可安全替换（例如符号链接、硬链接、文件不可读或已导出自定义 `$ZDOTDIR`），Suitup 会保持原样并给出手动操作指引。新开一个 Zsh 标签页即可加载保留下来的改动。
+带标记的 Suitup 区块会加载 `~/.config/zsh/` 下的配置模块。个人设置可写在该目录下的 `local/machine.zsh`（在补全初始化 `compinit` 之后加载），别名可写在 `local/aliases.zsh`。若启动文件不可安全替换（例如符号链接、硬链接、文件不可读或已导出自定义 `$ZDOTDIR`），Suitup 会保持原样并给出手动操作指引。新开一个 Zsh 标签页即可加载保留下来的改动。
 
-如果 Suitup 受管的 `~/.zshrc` 已过时，Review 会显示 **Configure**；确认后会用当前模板替换整个生成文件。同目录备份只用于个人 `~/.zshrc`。
+如果 Suitup 受管的 `~/.zshrc` 或所选 Zsh 模块已过时，Review 会显示 **Configure**；确认后会用当前模板或内置模块替换这些生成文件。同目录备份只用于个人 `~/.zshrc`。
+
+要在补全初始化后加载个人的 `local/tools/mole.zsh`，可以在 `local/machine.zsh` 写 `_load_tool_config mole "$ZSH_CONFIG/local/tools"`。省略目录参数时，加载器从 `shared/tools/` 查找；找不到文件会提示路径，并继续启动。
 
 ### Vim 配置
 
@@ -321,7 +323,7 @@ Suitup 在审阅确认后的安装阶段将 Powerlevel10k 安装为 Zinit 主题
     completion.zsh                     # 原生补全配置
     prompt.zsh                         # 提示符主题加载
   local/
-    machine.zsh                        # 机器本地覆盖
+    machine.zsh                        # 机器本地覆盖，在 compinit 之后加载
     aliases.zsh                        # 用户 alias，更新时保留
     p10k.zsh                           # 可选的个人 Powerlevel10k 配置
     config.vim                         # Vim 预设，文件不存在时创建（选择时）

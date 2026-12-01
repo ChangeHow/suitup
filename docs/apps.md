@@ -32,7 +32,7 @@ Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and o
 
 Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
 
-On a fresh setup, Zinit loads the two plugins if selected. A regular rerun does not remove loaders or plugin declarations already on disk. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
+On a fresh setup, Zinit loads the two plugins if selected. Unchecking a plugin in ordinary Setup does not remove its loader. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
 - **fzf:** Selecting it also checks `fd`, `bat`, `eza`, and Homebrew (required by `eza`) if needed. In Suitup's Zsh configuration, press `Ctrl-T` to find paths with `fd`; the preview shows file contents with `bat` or a directory tree with `eza`. You can select these tools individually without selecting `fzf`.
 - **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH` or in Suitup's managed npm prefix (`~/.local`). For each command, Setup checks `PATH` first and falls back to `~/.local/bin`, even if that directory is absent from the current `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.

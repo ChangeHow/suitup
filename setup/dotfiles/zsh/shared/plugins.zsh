@@ -4,4 +4,4 @@
 # ============================================================================
 #
 # Optional plugins are enabled by their own selected loaders.
-# Existing Zinit declarations in this file stay in place.
+# Put personal Zinit declarations in local/machine.zsh.

@@ -62,13 +62,13 @@ Suitup generates a thin `~/.zshrc` that only orchestrates loading. For an eligib
 ### Shared files
 
 - `setup/dotfiles/zsh/shared/tools.zsh`: thin orchestrator that sources `shared/tools/_loader.zsh` and calls `_load_tool_config` for each tool module
-- `setup/dotfiles/zsh/shared/tools/_loader.zsh`: `_load_tool_config()` helper and `_source_cached_tool_init()` with version-based cache invalidation
+- `setup/dotfiles/zsh/shared/tools/_loader.zsh`: `_load_tool_config name [directory]` sources `<directory>/<name>.zsh`, defaulting to `shared/tools`; a missing module prints a warning and continues startup. It also provides `_source_cached_tool_init()` with version-based cache invalidation
 - `setup/dotfiles/zsh/shared/tools/{tool}.zsh`: per-tool module files (fzf, runtime, atuin, bun), loaded on demand by `_load_tool_config`
 - `setup/dotfiles/zsh/shared/prompt.zsh`: prompt/theme loading
 
 ### Local files
 
-- `setup/dotfiles/zsh/local/machine.zsh`: machine-specific overrides placeholder
+- `setup/dotfiles/zsh/local/machine.zsh`: machine-specific overrides placeholder, loaded after `compinit`
 - `setup/dotfiles/zsh/local/aliases.zsh`: user-owned aliases, initialized once and preserved across clean/reset
 - `~/.config/zsh/local/secrets.zsh` is user-managed and intentionally not shipped by suitup
 
@@ -84,8 +84,8 @@ The template should keep the same loading order unless there is a strong reason 
 4. options
 5. tools
 6. plugin manager
-7. suitup-managed additions
-8. local overrides
+7. suitup-managed additions (including completion setup)
+8. local overrides (including `local/machine.zsh`, after `compinit`)
 9. prompt
 10. timing report
 
@@ -94,13 +94,13 @@ The template should keep the same loading order unless there is a strong reason 
 `setup/dotfiles/zsh/init.js` is responsible for:
 
 - creating `~/.config/zsh/core`, `shared`, and `local`
-- copying or line-merging shipped config files without overwriting user-modified files
+- writing shipped Suitup-managed config files; selected Zsh configuration and tool modules are refreshed as whole files after Review, while unowned files are left untouched
 - writing `.zshrc`, `.zprofile`, and `.zshenv` from the shipped templates when absent
 - preserving every existing byte and mode of a personal `.zshrc` in the reviewed sibling backup before replacing it; leaving unowned `.zprofile` and `.zshenv` untouched
 
 This step must remain idempotent.
 
-Managed Zsh modules that support additive merging preserve user lines. The generated `.zshrc` and recognized older managed Powerlevel10k activation files are whole-file replacements after Review, while personal `.zshrc` still requires a verified sibling backup. Clean & Install keeps sibling backups. Personal prompt and plugin manager files and `local/` files are preserved.
+Selected Suitup-managed Zsh configuration and tool modules are whole-file replacements after Review, so user edits belong in `local/` files. Personal `local/` files, files without Suitup ownership, and personal prompt, plugin-manager, or startup files are preserved; a personal `.zshrc` still requires a verified sibling backup. Clean & Install keeps sibling backups.
 
 ## Testing Notes
 

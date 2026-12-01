@@ -661,6 +661,8 @@ describe("Clean & Install with the real engine", () => {
 
   test("reviews owned targets as rewrites and executes exactly the reviewed plan", async () => {
     const { context, files } = await ownedHome();
+    const personalCore = join(context.home, ".config/zsh/core/my-tool.zsh");
+    await writeFile(personalCore, "# Custom tool\n");
     const engine = createEngine({ context, adapters: { ...zshAdapters } });
     const runEngine = vi.spyOn(engine, "run");
     const ui = selecting(["zsh-config", "aliases"]);
@@ -669,12 +671,12 @@ describe("Clean & Install with the real engine", () => {
     const result = await run({ context, catalog, engine, ui, managedZshFiles, stdout });
 
     const reviewed = ui.lastResolved;
-    // Only marked, owned files enter the rebuild; unmarked core files and personal files stay out.
-    expect(reviewed.rebuild.backup.files).toEqual(expect.arrayContaining([files.zshrc, files.aliases]));
+    expect(reviewed.rebuild.backup.files).toEqual(expect.arrayContaining([
+      files.zshrc, files.aliases, join(context.home, ".config/zsh/core/env.zsh"),
+    ]));
+    expect(reviewed.rebuild.backup.files).not.toContain(personalCore);
     expect(reviewed.rebuild.backup.files).not.toContain(files.secrets);
-    expect(
-      reviewed.rebuild.backup.files.filter((file) => /\/(local|core)\//.test(file))
-    ).toEqual([]);
+    expect(reviewed.rebuild.backup.files.filter((file) => file.includes("/.config/zsh/local/"))).toEqual([]);
     expect(reviewed.plan.rows.map((row) => [row.id, row.decision.action, row.decision.reason])).toEqual([
       ["zsh-config", "configure", "rebuild"],
       ["aliases", "configure", "rebuild"],
@@ -686,6 +688,7 @@ describe("Clean & Install with the real engine", () => {
     expect(await readFile(files.aliases, "utf8")).toBe(shippedAliases);
     expect(await readFile(files.secrets, "utf8")).toBe("export TOKEN=personal\n");
     expect(await readFile(files.p10k, "utf8")).toBe("# personal p10k\n");
+    expect(await readFile(personalCore, "utf8")).toBe("# Custom tool\n");
 
     const [backup] = await readdir(join(context.env.XDG_STATE_HOME, "suitup", "backups"));
     expect(await readFile(join(context.env.XDG_STATE_HOME, "suitup", "backups", backup, ".zshrc"), "utf8")).toBe(

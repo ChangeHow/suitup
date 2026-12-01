@@ -32,7 +32,7 @@ Raycast 在 macOS 13 至 15 和 Intel 上使用官方 Raycast 1 universal 版本
 
 Powerlevel10k 和两个 Zsh 插件都需要 Zinit。Zinit 和 aliases 需要 Zsh 配置。pnpm、OpenCode TUI、Codex CLI 和 Commitizen 需要 fnm + Node.js；git-cz 会设置 Commitizen，并需要 Commitizen 及其 Node.js 运行环境。VS Code 命令需要 VS Code，AltTab 会一并安装或复用 AltTab 应用。
 
-全新设置时，Zinit 加载勾选的这两个插件。普通重跑不会删除已有的插件加载文件或声明；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
+全新设置时，Zinit 加载勾选的这两个插件。在普通 Setup 中取消勾选插件不会删除它的加载文件；要重建受管的 shell 文件并去掉某个插件，在 Clean & Install 中取消勾选它。
 
 - **fzf：** 勾选后，会自动勾上还没选的 `fd`、`bat`、`eza`，以及 `eza` 需要的 Homebrew。在 Suitup 的 Zsh 配置中，按 `Ctrl-T` 可用 `fd` 查找路径；预览区用 `bat` 显示文件内容，用 `eza` 显示目录树。你也可以单独选择这些工具，不勾选 `fzf`。
 - **Commitizen：** 如果 `PATH` 或 Suitup 受管 npm 前缀（`~/.local`）中已有兼容安装，Review 会显示 **Reuse**。Setup 会逐个在 `PATH` 上查找命令；找不到就直接检查 `~/.local/bin`，即使当前 `PATH` 没有这个目录。Setup 检查 npm 包声明的入口，确认 `cz` 和 `git-cz` 都指向 Commitizen 的可执行文件，且能找到 `cz-conventional-changelog` 适配器；检查时不运行这两个命令。只有独立版 `git-cz` 不满足条件。**git-cz** 配置选项会保留已有的 `~/.czrc`。

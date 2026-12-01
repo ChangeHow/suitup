@@ -190,10 +190,14 @@ function checkActivationParent(home, path) {
   }
 }
 
+export function zshFileSnapshot(home, path, removed = []) {
+  checkActivationParent(home, path);
+  return removed.includes(path) ? null : startupSnapshot(path);
+}
+
 export function inspectActivationFile(home, path, template, isManaged, removed = []) {
   try {
-    checkActivationParent(home, path);
-    const snapshot = removed.includes(path) ? null : startupSnapshot(path);
+    const snapshot = zshFileSnapshot(home, path, removed);
     if (!snapshot) return { state: "missing", fingerprint: null };
     const existing = snapshot.bytes.toString("utf8");
     return {
@@ -209,7 +213,7 @@ export function writeActivationFile(home, path, template, expected) {
   checkActivationParent(home, path);
   const current = sameStartup(path, expected);
   mkdirSync(dirname(path), { recursive: true });
-  publishStartup(path, Buffer.from(template), current?.mode ?? 0o644, expected, () => checkActivationParent(home, path));
+  publishStartup(path, Buffer.from(template), current?.mode ?? (0o644 & ~process.umask()), expected, () => checkActivationParent(home, path));
 }
 
 function replacementBackup(home, startup) {

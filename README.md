@@ -198,7 +198,7 @@ A successful run in Terminal.app at 100×32, captured in a separate batch and no
 
 **What Suitup can set up:** see the [app guide](docs/apps.md) for every choice, its default state, platform and manual-install limits, and per-app details.
 
-Suitup writes a shell startup file when the target is absent or already carries its ownership marker, with the reviewed personal `~/.zshrc` backup and replacement described below as the exception. Startup and shared files that support line merging receive additive shipped lines while user lines are preserved. Other files Suitup does not own are left in place; setup reports them and explains how to adopt the shipped file manually. Generated prompt, plugin-manager, and personal `local/` files are never line-merged.
+After Review, ordinary Setup replaces outdated Suitup-managed Zsh files for your selected choices with their shipped versions, including any lines you edited in those files. Keep personal changes under `~/.config/zsh/local/`: Setup only creates missing personal defaults there. Adding your own tool file to `shared/tools/` does not make it a Suitup-managed file.
 
 ### macOS System settings
 
@@ -248,9 +248,11 @@ It never rebuilds `~/.config/zsh/local/` personal files, `~/.p10k.zsh`, secrets,
 
 Select **Zsh configuration** and, for shortcuts such as `reload-zsh`, also select **Shell aliases**. In Review, focus **Zsh configuration** to see the planned backup path in its details. After confirmation, Suitup makes a verified sibling backup of a regular personal `~/.zshrc`, then replaces it with the [managed entry point](setup/dotfiles/zsh/zshrc.template). The completion summary gives the backup path; copy that file back to `~/.zshrc` to restore it. Personal `~/.zprofile` and `~/.zshenv` files stay in place.
 
-The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings in `local/machine.zsh` and your aliases in `local/aliases.zsh` under that directory. Suitup leaves an unsafe startup file (e.g. symlink, hard link, unreadable file, or custom exported `$ZDOTDIR`) unchanged and shows manual instructions. Open a new Zsh tab to pick up retained changes.
+The marked Suitup block loads modules under `~/.config/zsh/`. Put your settings in `local/machine.zsh`, which loads after completion setup (`compinit`), and your aliases in `local/aliases.zsh` under that directory. Suitup leaves an unsafe startup file (e.g. symlink, hard link, unreadable file, or custom exported `$ZDOTDIR`) unchanged and shows manual instructions. Open a new Zsh tab to pick up retained changes.
 
-Review shows **Configure** for an outdated Suitup-managed `~/.zshrc`. After confirmation, Suitup replaces that generated file with the current template. The sibling backup is for a personal `~/.zshrc`.
+Review shows **Configure** for an outdated Suitup-managed `~/.zshrc` or selected Zsh module. After confirmation, Suitup replaces each generated file with the current template or shipped module. The sibling backup is only for a personal `~/.zshrc`.
+
+To load a personal `local/tools/mole.zsh` after completion setup, put `_load_tool_config mole "$ZSH_CONFIG/local/tools"` in `local/machine.zsh`. Without the directory argument, the loader looks in `shared/tools/`. If the file is missing, Zsh reports the path and continues startup.
 
 ### Vim configuration
 
@@ -321,7 +323,7 @@ The summary then adds an `Accounts & access:` line naming the items that still n
     completion.zsh                     # Native completion setup
     prompt.zsh                         # Prompt/theme loading
   local/
-    machine.zsh                        # Machine-specific overrides
+    machine.zsh                        # Machine-specific overrides, loaded after compinit
     aliases.zsh                        # User aliases, preserved across updates
     p10k.zsh                           # Optional user Powerlevel10k settings
     config.vim                         # Vim preset, created when missing (when selected)
