@@ -18,9 +18,16 @@ _zsh_tools_cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
 
 _load_tool_config() {
   local tool_name="$1"
-  local tool_file="$_zsh_tools_dir/${tool_name}.zsh"
+  local tool_dir="${2:-$_zsh_tools_dir}"
+  local tool_file="${tool_dir}/${tool_name}.zsh"
 
-  [[ -f "$tool_file" ]] && source "$tool_file"
+  if [[ ! -f "$tool_file" ]]; then
+    print -u2 -r -- "suitup: tool config not found: $tool_file"
+    print -u2 -r -- "suitup: restore ${tool_name}.zsh in $tool_dir or remove its '_load_tool_config ${tool_name}' call; continuing startup"
+    return 0
+  fi
+
+  source "$tool_file"
 }
 
 _source_cached_tool_init() {
