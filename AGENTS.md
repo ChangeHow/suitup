@@ -3,7 +3,7 @@
 ## Purpose
 
 This document is for contributors and coding agents working on `suitup`.
-User-facing setup and installation guidance belongs in `README.md`.
+User-facing quick start belongs in the READMEs; detailed setup guidance belongs in `docs/`.
 
 ## Project Structure
 
@@ -21,6 +21,8 @@ User-facing setup and installation guidance belongs in `README.md`.
 - `src/setup/catalog.js` resolves resources from the repository module, never from the current working directory.
 - `src/setup/plan.js` is pure apart from the injected read-only `inspect` function.
 - Review, execution, and TTY output must consume the same resolved plan.
+- **Suitup-managed config** is scoped to the module responsible for each file. After Review confirmation, ordinary `setup` applies the selected modules and their dependencies. Deselecting a module does not uninstall it or remove its files. For example, `zsh-config` can refresh `shared/tools/fzf.zsh` without installing or upgrading the `fzf` executable.
+- Use the responsible adapter's ownership and content checks to decide whether to create a missing file, update a recognized older copy, or reuse a matching one. A shipped template alone does not establish ownership. Preserve personal files and override paths such as `~/.config/zsh/local/`; replacing an eligible personal `~/.zshrc` requires the verified sibling backup described under [Zsh Architecture](#zsh-architecture).
 - `docs/setup-contract.md` is the public seam for later setup work.
 
 ## CLI Mode Design
@@ -41,8 +43,8 @@ The public entrypoints are `suitup setup` (also the bare command, and the curl i
 - Optional macOS font presets install only into the current user's `~/Library/Fonts`, reuse known files, never overwrite, and print the exact `font-family = "..."` line. The Space Mono cask uses a per-command `--fontdir` and skips an incomplete set with an occupied user font path. The font presets never edit Ghostty configuration or font size. Selecting `ghostty-config` with Maple Mono or Monaspace activates that font in a fresh managed appearance; Space Mono remains a manual Ghostty choice.
 - After an uninterrupted real install, `Accounts & access` evaluates built-in follow-ups independently of unrelated failures. Git identity requires a successfully installed or reused explicit Commitizen, git-cz, or GitHub CLI selection, a readable global Git configuration, and a missing identity field. GitHub CLI sign-in and SSH status require a successful GitHub CLI task; Shuttle guidance requires a successful Shuttle task. Extension account actions still require overall success. Git fields and foreground `gh auth login` are explicit per-entry actions, not system authorization. The stage does not grant app permissions; optional outcomes never change the install result.
 - P10k requires Zinit and is cloned by it during reviewed installation. The prompt loads last, prefers an existing legacy `~/.p10k.zsh` over `~/.config/zsh/local/p10k.zsh`, and does not fetch the theme at startup. Setup prints one terminal-reopen cue after retained Zsh changes. The retired Oh My Zsh choice is discarded from accepted state; existing data stays in place.
-- In `setup`, Ghostty config and theme each require the Ghostty app. The standalone `suitup ghostty-theme` command requires no app. The command and the theme adapter write only `~/.config/ghostty/themes/suitup`.
-- `ghostty-config` writes missing or stale Suitup-owned files and reuses matching files. Its baseline includes 16 pt, window padding 4, blur/opacity/split dim, no inherited window cwd, split/nav/close keys, and Cmd+Shift+K to send Ctrl+L. It adds `theme = suitup` or the selected `font-family` only when the matching theme/font row is explicitly co-selected; `after` orders it behind those rows, and a failed dependency skips it. Unowned configuration is preserved, including active settings in Ghostty's alternate config files. Custom `XDG_CONFIG_HOME` paths are not managed.
+- In `setup`, Ghostty config and theme each require the Ghostty app. The standalone `suitup ghostty-theme` command requires no app. Both the command and the theme adapter write only `~/.config/ghostty/themes/suitup` and preserve an unowned file at that path. If Ghostty already loads this palette via `theme = suitup`, it picks up a refresh on reload without a config edit.
+- `ghostty-config` writes missing or stale Suitup-owned files and reuses matching files. Its baseline includes 16 pt, window padding 4, blur/opacity/split dim, no inherited window cwd, split/nav/close keys, and Cmd+Shift+K to send Ctrl+L. To add `theme = suitup` to managed appearance, co-select `ghostty-config` and `ghostty-theme`; the palette must be Suitup-owned by the time config is written. A selected `font-family` likewise requires the matching font row. `after` orders config behind those rows, and a failed dependency skips it. Personal configuration is preserved, including active settings in Ghostty's alternate config files; any new activation there is manual. Custom `XDG_CONFIG_HOME` paths are not managed.
 
 `src/setup-flow.js` owns orchestration and persistence; `src/setup/runtime.js` is the single place that imports the engine, zsh adapters, and UI. Keep the CLI free of direct engine/UI imports so help and TTY error paths stay side-effect free.
 
@@ -116,8 +118,8 @@ Selected Suitup-managed Zsh configuration and tool modules are whole-file replac
 
 ## Documentation Split
 
-- `README.md` / `README.zh-CN.md`: user-facing installation usage and setup commands
-- `docs/apps.md` / `docs/apps.zh-CN.md`: app profiles and the installed tools guide
+- `README.md` / `README.zh-CN.md`: matching user-facing quick starts and catalog overview
+- `docs/setup.md` / `docs/apps.md`: English setup guidance and app profiles
 - `AGENTS.md`: implementation details, architecture, contributor guidance
 
 ## Documentation Sync — REQUIRED
@@ -127,7 +129,5 @@ Selected Suitup-managed Zsh configuration and tool modules are whole-file replac
 **You MUST update both files in the same commit** whenever changes affect user-facing content (features, commands, file paths, install behavior, directory layout). Updating one without the other is never acceptable.
 
 Checklist for README changes:
-- Paths and directory structures match between both files
-- Command tables and descriptions reflect the current behavior
+- Commands, requirements, catalog overview, and linked guides match between both files
 - `install.sh` default behavior is accurately described in both files
-- The installed file layout section reflects the current shipped config structure
