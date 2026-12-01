@@ -145,8 +145,8 @@ function ghosttyModel(resources, contents, activation, { personal, alternateReas
     } else if (activation.themeSelected) {
       manual.push("manual: resolve the existing theme file before adding theme = suitup");
     }
-    if (activation.fontFamily) {
-      manual.push(`manual: font-family = "${activation.fontFamily}"`);
+    for (const family of activation.fontFamilies) {
+      manual.push(`manual: font-family = "${family}"`);
     }
     return {
       preview: "existing Ghostty configuration preserved",
