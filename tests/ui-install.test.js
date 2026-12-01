@@ -335,6 +335,35 @@ describe("showInstall", () => {
     await expect(session).resolves.toMatchObject({ status: "cancelled", failed: ["task-1"] });
   });
 
+  test("ctrl+n and ctrl+p move the selected task like down and up", async () => {
+    const { stdin, stdout } = ttyStreams();
+    let output = "";
+    stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    const frame = () => visibleScreen(output, 80, 24).join("\n");
+    const rows = Array.from({ length: 3 }, (_, index) => row(`task-${index}`));
+    const session = showInstall({
+      plan: plan(rows),
+      stdin,
+      stdout,
+      run: async ({ signal }) => {
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      },
+    });
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("Selected Running · TASK-0"));
+      stdin.write("\u000e");
+      await vi.waitFor(() => expect(frame()).toContain("Selected Running · TASK-1"));
+      stdin.write("\u000e");
+      await vi.waitFor(() => expect(frame()).toContain("Selected Running · TASK-2"));
+      stdin.write("\u0010");
+      await vi.waitFor(() => expect(frame()).toContain("Selected Running · TASK-1"));
+    } finally {
+      stdin.write("\u0003");
+      await session;
+    }
+    await expect(session).resolves.toMatchObject({ status: "cancelled" });
+  });
+
   test("runs the engine and returns the actual task summary", async () => {
     const { stdin, stdout } = ttyStreams();
     const result = await showInstall({

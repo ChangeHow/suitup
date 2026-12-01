@@ -344,11 +344,13 @@ export function InteractiveChoiceListPage({ onInput, onFocusChange, ...props }) 
       setDetailPage((page) => Math.max(0, Math.min(Math.min(page, lastPage) + direction, lastPage)));
       return;
     }
-    if (key.upArrow || key.downArrow || key.tab || key.pageUp || key.pageDown) {
+    const moveUp = key.upArrow || (key.ctrl && input === "p");
+    const moveDown = key.downArrow || (key.ctrl && input === "n");
+    if (moveUp || moveDown || key.tab || key.pageUp || key.pageDown) {
       let next;
       if (key.pageUp || (key.tab && key.shift)) next = window.start - 1;
       else if (key.pageDown || key.tab) next = window.end;
-      else next = focusIndex + (key.upArrow ? -1 : 1);
+      else next = focusIndex + (moveUp ? -1 : 1);
       next = Math.max(0, Math.min(next, entries.length - 1));
       if (next !== focusIndex) {
         setFocus(next);

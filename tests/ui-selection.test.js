@@ -360,6 +360,25 @@ describe("selection screen", () => {
     } finally { stdin.write("\u0003"); }
   });
 
+  test("ctrl+n and ctrl+p move the picker focus like down and up", async () => {
+    const catalog = ghosttyCatalog();
+    const { stdin, stdout } = ttyStreams(100, 30);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const frame = () => visibleScreen(text, 100, 30).join("\n");
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(frame()).toContain("╭─ Ghostty App"));
+      await press(stdin, "\u000e");
+      await vi.waitFor(() => expect(frame()).toContain("╭─ Ghostty configuration"));
+      await press(stdin, "\u0010");
+      await vi.waitFor(() => expect(frame()).toContain("╭─ Ghostty App"));
+    } finally {
+      stdin.write("\u0003");
+      await pending;
+    }
+  });
+
   test("keys automatically select and reclaim a Ghostty prerequisite", async () => {
     const catalog = fixtureCatalog();
     const { stdin, stdout } = ttyStreams();

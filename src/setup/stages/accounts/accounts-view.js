@@ -353,12 +353,12 @@ export function AccountsApp({
       skipFocused();
       return;
     }
-    if (key.upArrow) {
+    if (key.upArrow || (key.ctrl && input === "p")) {
       setFocusIndex((index) => Math.max(0, index - 1));
       setMessage("");
       return;
     }
-    if (key.downArrow) {
+    if (key.downArrow || (key.ctrl && input === "n")) {
       setFocusIndex((index) => Math.min(items.length - 1, index + 1));
       setMessage("");
       return;

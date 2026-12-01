@@ -66,11 +66,11 @@ export function ReentryApp({
       onDone(null);
       return;
     }
-    if (key.upArrow) {
+    if (key.upArrow || (key.ctrl && input === "p")) {
       setFocusIndex((index) => Math.max(0, index - 1));
       return;
     }
-    if (key.downArrow) {
+    if (key.downArrow || (key.ctrl && input === "n")) {
       setFocusIndex((index) => Math.min(choices.length - 1, index + 1));
       return;
     }
@@ -346,7 +346,10 @@ export function ConfirmApp({
       onDone(false);
       return;
     }
-    if (key.upArrow || key.downArrow || key.leftArrow || key.rightArrow) {
+    if (
+      key.upArrow || key.downArrow || key.leftArrow || key.rightArrow ||
+      (key.ctrl && (input === "n" || input === "p"))
+    ) {
       setFocusIndex((index) => (index === 0 ? 1 : 0));
       return;
     }
