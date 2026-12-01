@@ -1,26 +1,22 @@
 # Apps and tools
 
-<p align="center">
-    <a href="apps.zh-CN.md">简体中文</a> | English · <a href="../README.md">Back to README</a>
-</p>
-
-Every choice Suitup can set up, with its default state, platform and manual-install limits, and per-app details. The setup picker's focused details summarize what each choice does and link to an official page when one exists; those links are optional reading, not plan dependencies. Installation and the setup flow are described in the [README](../README.md).
+Every choice Suitup can set up, with its default state, platform and per-app details. The setup picker's focused details summarize each choice and may link to an official page. See the [setup guide](setup.md) for installation and operation.
 
 ## Choices and defaults
 
 Current catalog groups, in list order. Setup hides choices unavailable on your platform, including choices with an unavailable prerequisite.
 
-| Group | Prechecked on a first run | Opt-in | Manual install only |
-|-------|---------------------------|--------|---------------------|
-| Foundations | — | Homebrew | — |
-| Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | — | — |
-| Ghostty | Ghostty app | Ghostty configuration, Ghostty theme | — |
-| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden | — |
-| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon, Space Mono | — |
-| Developer tools | fnm and Node.js, Bun, pnpm, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, htop, tree, jq | — |
-| Agents | — | OpenCode TUI, Codex CLI | — |
-| Integrations | VS Code command | — | — |
-| System (macOS) | — | [Dock configuration, Pointer size, Trackpad tap to click, Trackpad three-finger drag](../README.md#macos-system-settings) | — |
+| Group | Prechecked on a first run | Opt-in |
+|-------|---------------------------|--------|
+| Foundations | — | Homebrew |
+| Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | — |
+| Ghostty | Ghostty app | Ghostty configuration, Ghostty theme |
+| Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden |
+| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon, Space Mono |
+| Developer tools | fnm and Node.js, Bun, pnpm, Vim configuration, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, htop, tree, jq |
+| Agents | — | OpenCode TUI, Codex CLI |
+| Integrations | VS Code command | — |
+| System (macOS) | — | [Dock configuration, Pointer size, Trackpad tap to click, Trackpad three-finger drag](setup.md#macos-system-settings) |
 
 Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools managed by Suitup use `~/.local/bin` except for Homebrew formulae. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
@@ -36,8 +32,6 @@ On a fresh setup, Zinit loads the two plugins if selected. Unchecking a plugin i
 
 - **fzf:** Selecting it also checks `fd`, `bat`, `eza`, and Homebrew (required by `eza`) if needed. In Suitup's Zsh configuration, press `Ctrl-T` to find paths with `fd`; the preview shows file contents with `bat` or a directory tree with `eza`. You can select these tools individually without selecting `fzf`.
 - **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH` or in Suitup's managed npm prefix (`~/.local`). For each command, Setup checks `PATH` first and falls back to `~/.local/bin`, even if that directory is absent from the current `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.
-
-For choices marked manual-only, Review shows the manual requirement in their details. They do not block the rest of the plan.
 
 ## Homebrew choices
 
@@ -61,11 +55,11 @@ The [Postman cask](https://formulae.brew.sh/cask/postman) installs `~/Applicatio
 Shuttle is an optional, unchecked Developer tools choice: the free local computer-use runtime for OpenChamber CUA. Suitup installs Shuttle v0.1.62 from the official GitHub release archive (SHA-256 verified) as `~/Applications/Loomhand/Shuttle.app` and writes a `shuttle` command shim at `~/.local/bin/shuttle`. Shuttle requires macOS 13.5 or later.
 
 - A valid `Shuttle.app` with a missing or stale Suitup link only needs a link repair. A broken app cannot produce a working command; it follows the reinstall path described above. An unrelated command at the target path is left untouched.
-- Suitup never launches Shuttle, starts its daemon, or registers it with OpenChamber. macOS permissions and MCP registration stay manual; the [`Accounts & access`](../README.md#accounts--access) stage only shows the reminder.
+- Suitup never launches Shuttle, starts its daemon, or registers it with OpenChamber. macOS permissions and MCP registration stay manual; the [`Accounts & access`](setup.md#accounts--access) stage only shows the reminder.
 
 ## GitHub CLI
 
-GitHub CLI (`gh`) is an optional, unchecked Developer tools choice. Suitup installs the official `gh` 2.106.0 for Apple Silicon or Intel (SHA-256 verified ZIP) as `~/.local/bin/gh`, or reuses a `gh` that is already available. Installing it never signs in; signing in is an explicit action in [`Accounts & access`](../README.md#accounts--access).
+GitHub CLI (`gh`) is an optional, unchecked Developer tools choice. Suitup installs the official `gh` 2.106.0 for Apple Silicon or Intel (SHA-256 verified ZIP) as `~/.local/bin/gh`, or reuses a `gh` that is already available. Installing it never signs in; signing in is an explicit action in [`Accounts & access`](setup.md#accounts--access).
 
 ## AltTab
 
@@ -127,7 +121,7 @@ Ghostty configuration and theme can be selected separately. In setup, either req
 - `Cmd+Shift+K` sends `Ctrl+L` to the running program, including a nested terminal (`keybind = "super+shift+k=text:\x0c"`).
 - `copy-on-select = false` keeps selecting text from replacing the clipboard. Use Ghostty's copy command to copy the selection.
 - For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you.
-- Selecting `Ghostty configuration` together with `Ghostty theme` sets `theme = suitup` in the managed appearance after the palette is installed or reused. Selecting only `Ghostty theme` neither enables the theme nor changes the padding; Review and the completion summary distinguish the two.
+- Selecting `Ghostty configuration` together with `Ghostty theme` sets `theme = suitup` in the managed appearance when the palette is Suitup-owned. Selecting only `Ghostty theme` does not add activation or change padding; an existing activation can pick up a palette refresh on reload.
 - The Suitup theme sets ANSI bright black to `palette = 8=#808090`, the color used for inline Zsh suggestions when they use bright black.
 - Selecting `Ghostty configuration` together with `Maple Mono NF CN` adds `font-family = "Maple Mono NF CN"`. `Monaspace` without Maple adds `Monaspace Neon`; Argon remains the documented alternative. When both font presets are selected, Maple wins.
 - The configuration row runs after the selected theme/font rows. If one of them fails, the configuration row is skipped instead of writing a false activation; fix the failure and rerun.
