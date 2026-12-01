@@ -84,7 +84,7 @@ describe("ghostty theme preset", () => {
     expect(request.preview).toMatchObject({
       background: "#282a36",
       foreground: "#f8f8f2",
-      selectionBackground: "#44475a",
+      selectionBackground: "#5e6173",
       selectionForeground: "#f8f8f2",
     });
     expect(request.preview.palette).toHaveLength(16);
