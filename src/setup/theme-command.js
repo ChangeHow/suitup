@@ -35,6 +35,7 @@ function themePreview(contents) {
     foreground: named.foreground,
     selectionBackground: named["selection-background"],
     selectionForeground: named["selection-foreground"],
+    splitDivider: named["split-divider-color"],
     palette,
   };
 }
