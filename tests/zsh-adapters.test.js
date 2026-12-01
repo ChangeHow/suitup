@@ -533,9 +533,9 @@ esac
     const refreshed = await engine.run(await plan());
     expect(refreshed.rows.filter(({ status }) => status !== "succeeded")).toEqual([]);
     for (const name of modules) {
-      expect(readFileSync(join(shared, name))).toEqual(
-        readFileSync(new URL(`../setup/dotfiles/zsh/shared/${name}`, import.meta.url))
-      );
+      const source = (file) => readFileSync(new URL(`../setup/dotfiles/zsh/shared/${file}`, import.meta.url), "utf8");
+      const expected = name === "prompt.zsh" ? `${source(name)}\n${source("p10k-worktree.zsh")}` : source(name);
+      expect(readFileSync(join(shared, name), "utf8")).toBe(expected);
     }
     expect((await plan()).rows.every(({ decision }) => decision.action === "reuse")).toBe(true);
   });

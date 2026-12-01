@@ -266,6 +266,8 @@ The preset restores syntax highlighting, relative line numbers, two-space indent
 
 ### Powerlevel10k
 
+With Powerlevel10k selected, the managed prompt shows OpenCode worktree project hashes as `01234567...`.
+
 Suitup installs Powerlevel10k as a Zinit theme during the reviewed setup. `~/.zshrc` remains the entry point and the prompt loads last from `~/.config/zsh/shared/prompt.zsh`. New configurations show Git status without downloading the optional gitstatus daemon on first use.
 
 Open a new Zsh tab to load it. Suitup preserves `~/.p10k.zsh` and `~/.config/zsh/local/p10k.zsh`; if both exist, the legacy `~/.p10k.zsh` takes precedence.

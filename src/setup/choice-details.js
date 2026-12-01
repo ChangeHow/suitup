@@ -21,7 +21,7 @@ const DETAILS = Object.freeze({
     about: `Writes the shared Git, search, and file aliases used by Suitup's Zsh configuration, including reload and edit helpers, the eza and bat aliases, gcz for git-cz, ss for fzf, and zx for zoxide. Requires Zsh configuration; personal aliases stay in local/aliases.zsh.`,
   },
   p10k: {
-    about: `Installs the Powerlevel10k prompt through Zinit and writes the managed prompt module. The prompt loads last, and a legacy ~/.p10k.zsh is preferred over the managed local copy. Requires Zinit; Suitup does not run the prompt configuration wizard for you.`,
+    about: `Installs the Powerlevel10k prompt through Zinit and writes the managed prompt module. OpenCode worktree project hashes appear as the first eight digits plus "..." in the directory segment. The prompt loads last, and a legacy ~/.p10k.zsh is preferred over the managed local copy. Requires Zinit; Suitup does not run the prompt configuration wizard for you.`,
     home: "https://github.com/romkatv/powerlevel10k",
   },
   zinit: {

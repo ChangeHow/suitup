@@ -18,11 +18,18 @@
       # A new terminal starts the installed theme without prompting for setup.
       : ${POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD:=true}
       : ${POWERLEVEL9K_DISABLE_GITSTATUS:=true}
-      \zinit light romkatv/powerlevel10k
+      if ! \zinit light romkatv/powerlevel10k || (( ! $+functions[p10k] || ! ${__p9k_enabled:-0} )); then
+        if (( ${__p9k_enabled:-0} && $+functions[prompt_powerlevel9k_teardown] )); then
+          prompt_powerlevel9k_teardown
+        fi
+        PROMPT=$default_prompt
+        RPROMPT=''
+        return 1
+      fi
     fi
   fi
 
-  if (( $+functions[p10k] )); then
+  if (( $+functions[p10k] && ${__p9k_enabled:-0} )); then
     : ${POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD:=true}
     if [[ ! -v POWERLEVEL9K_CONFIG_FILE ]]; then
       if [[ -e ~/.p10k.zsh || -L ~/.p10k.zsh ]]; then
@@ -41,4 +48,4 @@
     # download, unless the user explicitly enabled gitstatus in their config.
     : ${POWERLEVEL9K_DISABLE_GITSTATUS:=true}
   fi
-}
+} || return 0
