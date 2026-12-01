@@ -7,9 +7,9 @@ import { theme } from "../../shared/theme.js";
 import {
   InteractiveChoiceListPage,
   automaticChoiceSummary,
-  choiceContentWidth,
   choiceItem,
   choiceLines,
+  choicePanels,
   groupChoiceRows,
 } from "../choice-list.js";
 import { skipReasonDetail } from "./plan-view.js";
@@ -136,7 +136,7 @@ function reviewPage({
   columns = 80,
   rows = 24,
 }) {
-  const width = choiceContentWidth(columns);
+  const { width, listWidth } = choicePanels(columns);
   const rowsById = new Map(plan.rows.map((row) => [row.id, row]));
   const selected = new Set(plan.selectedIds);
   const autoSelected = new Set(autoSelectedIds.filter((id) => selected.has(id) && rowsById.has(id)));
@@ -158,7 +158,7 @@ function reviewPage({
     .sort((left, right) => (left.order ?? Infinity) - (right.order ?? Infinity));
   const parents = new Map(visible.map((row) => [row.id, row.displayParentId]));
   const entries = groupChoiceRows(visible, groups, parents)
-    .map((item) => choiceItem(item, width, [{ text: item.entry.title }]));
+    .map((item) => choiceItem(item, listWidth, [{ text: item.entry.title }]));
 
   const { length: count } = plan.selectedIds;
   const { length: tasks } = plan.rows;

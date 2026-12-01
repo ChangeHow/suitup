@@ -29,6 +29,15 @@ function plain(value) {
   return String(value).replace(/\u001b\[[0-9;]*m/g, "");
 }
 
+/** Join only the details-panel column so wrapped copy can be asserted. */
+function panelText(value) {
+  return plain(value).split("\n").map((line) => {
+    const start = line.indexOf("│");
+    const end = line.lastIndexOf("│");
+    return start >= 0 && end > start ? line.slice(start + 1, end) : "";
+  }).join(" ").replace(/\s+/g, " ").trim();
+}
+
 
 async function reviewFrames(plan, { columns = 80, rows = 24, focus = 0, pages = 1, dryRun = false } = {}) {
   const { stdin, stdout } = ttyStreams(columns, rows);
@@ -181,9 +190,9 @@ describe("review screen", () => {
         { columns: 80 }
       )
     );
-    expect(output).toContain('font-family = "Maple Mono NF CN"');
-    expect(output).toContain("Font activation");
-    expect(output).toContain("Suitup does not edit your Ghostty config or font size.");
+    expect(panelText(output)).toContain('font-family = "Maple Mono NF CN"');
+    expect(panelText(output)).toContain("Font activation");
+    expect(panelText(output)).toContain("Suitup does not edit your Ghostty config or font size.");
   });
 
   test("shows extension details for the focused row without exposing kept file content", async () => {
@@ -199,14 +208,14 @@ describe("review screen", () => {
     const plan = { selectedIds: ["settings", "account"], rows: [settings, account], blockers: [], canApply: true };
     const details = (focus) => reviewFrames(plan, { focus, pages: 8, dryRun: true, columns: 100, rows: 32 });
     const files = await details(0);
-    expect(files).toContain("Extension: example from packages.example.invalid");
-    expect(files).toContain(`SHA-256: ${source.sha256}`);
-    expect(files).toContain("Create: ~/settings.json");
-    expect(files).toContain('"enabled": true');
-    expect(files).toContain("Keep existing: ~/existing.json");
-    expect(files).not.toContain("do not show this content");
-    expect(await details(1)).toContain("Requires: example-cli");
-    expect(await details(1)).toContain("exec example-cli sign-in");
+    expect(panelText(files)).toContain("Extension: example from packages.example.invalid");
+    expect(panelText(files).replace(/\s+/g, "")).toContain(`SHA-256:${source.sha256}`);
+    expect(panelText(files)).toContain("Create: ~/settings.json");
+    expect(panelText(files)).toContain('"enabled": true');
+    expect(panelText(files)).toContain("Keep existing: ~/existing.json");
+    expect(panelText(files)).not.toContain("do not show this content");
+    expect(panelText(await details(1))).toContain("Requires: example-cli");
+    expect(panelText(await details(1))).toContain("exec example-cli sign-in");
     expect(files).toContain("enter confirm preview");
   });
 
@@ -267,7 +276,7 @@ describe("review screen", () => {
     expect(output).toContain("/sandbox/home/.zshrc");
     expect(output).toContain("Zsh configuration");
     expect(output).not.toContain("Write configuration");
-    expect(output).toContain("Clean & Install removes these files before this task runs");
+    expect(panelText(output)).toContain("Clean & Install removes these files before this task runs");
     expect(output).toContain("enter apply");
   });
 
@@ -355,13 +364,15 @@ describe("review screen", () => {
     expect(result).toBe("cancel");
   });
 
-  test("uses the full list viewport when the focused choice has no details", () => {
+  test("titles the side details panel with the focused choice, even without details", () => {
     const plan = { selectedIds: Array.from({ length: 14 }, (_, i) => `choice-${i}`),
       rows: Array.from({ length: 14 }, (_, i) => ({ id: `choice-${i}`, title: `Choice ${i}`,
         dependencies: [], decision: { action: "reuse", targets: [] } })), blockers: [], canApply: true };
     const output = plain(renderToString(createElement(ReviewApp, { plan, columns: 80, rows: 24 }), { columns: 80 }));
     expect(output).toContain("Choice 13");
-    expect(output).not.toContain("Details");
+    expect(output).toMatch(/╭─ Choice 0/);
+    expect(output).toContain("No additional details.");
+    expect(output.split("\n").length).toBeLessThanOrEqual(24);
   });
 
   test("manual-only selections stay visible and can be confirmed", async () => {

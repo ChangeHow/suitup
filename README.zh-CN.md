@@ -148,11 +148,13 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/v3/install.sh | SU
 | 界面 | 按键 |
 |------|------|
 | 重新进入菜单 | `↑`/`↓` 移动，`enter` 选择，`ctrl-c` 取消 |
-| 选择列表 | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 翻列表，`←`/`→` 翻详情，`space` 切换勾选，`enter` 继续，`ctrl-c` 取消 |
+| 选择列表 | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 翻列表，`←`/`→` 翻详情，`space` 切换勾选，`c` 清空全部，`enter` 继续，`ctrl-c` 取消 |
 | Clean & Install 确认 | `↑`/`↓`/`←`/`→` 移动，`enter` 选择，`esc` 或 `ctrl-c` 取消；文件列表放不下时用 `tab`/`shift+tab` 滚动 |
 | `Review configuration` | `↑`/`↓` 移动，`tab`/`shift+tab` 或 `PgUp`/`PgDn` 翻列表，`←`/`→` 翻详情，`enter` 应用或确认 dry-run，`esc` 或 `ctrl-c` 取消 |
 | `Installing` | `↑`/`↓` 选择任务，`PgUp`/`PgDn` 翻页，`tab`/`shift+tab` 在 `Selected` 和 `Running` 日志视图间切换，`ctrl-c` 取消 |
 | `Accounts & access` | `↑`/`↓` 移动，`s` 跳过，`f` 或 `esc`/`ctrl-c` 结束；Git identity 显示 `enter edit`，GitHub CLI 显示 `enter sign in`，扩展操作显示 `enter run script`。在 Git 身份表单中 `tab` 切到下一个字段，`enter` 保存，`esc` 返回，`ctrl-c` 结束 |
+
+终端宽度至少 72 列时，当前选项的详情显示在右侧带边框的面板中，约占 60% 宽度，面板上边框显示该选项名称。移动焦点时，无论详情长短或有无，列表和页脚都保持原位；详情较长时用 `←`/`→` 翻页。更窄的终端改为把详情叠放在列表下方。按 `c` 会一次清空所有勾选，包括自动勾选的前置项；这是唯一绕过单项依赖锁的操作。
 
 选择列表保留原有分组，同组的依赖项会以树形显示。选项下方的 `Requires:` 一行列出前置项。勾选选项时，会自动勾上还没选的前置项，包括间接依赖。取消勾选时，只有不再被其他已选项需要的自动勾选项才会一起取消。手动勾选的项和进入列表时已勾选的项会保留；没有其他选项依赖时，可以手动取消。例如 Powerlevel10k 需要 Zinit。下次确认安装时，Suitup 会从已保存的选择中移除已退役的 Oh My Zsh 选项；已有的 Oh My Zsh 文件和启动配置保持原样。
 

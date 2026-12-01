@@ -196,7 +196,9 @@ describe("selection screen", () => {
         await press(stdin, "\r");
       }
       await vi.waitFor(() => expect(screen().join("\n")).toContain(`${saved ? "■" : "□"} fzf`));
-      const labels = screen().flatMap((line) => line.trim().match(/^[□■] (.+)$/)?.slice(1) ?? []);
+      const labels = screen().flatMap((line) =>
+        (line.split("│")[0].trim().match(/^[□■] (.+)$/)?.slice(1) ?? [])
+      );
       expect([...labels].sort()).toEqual(visible.map((entry) => entry.label).sort());
       for (const entry of visible) {
         for (const id of requiredChoices(byId, entry.id)) {
@@ -249,9 +251,9 @@ describe("selection screen", () => {
       await press(stdin, "\u001b[B");
       await press(stdin, " ");
       await vi.waitFor(() => expect(screen()).toContain("2 selected"));
-      expect(screen()).toContain("   ■ Ghostty App · auto\n");
-      expect(screen()).toContain("     ■ Ghostty configuration\n");
-      expect(screen()).toContain("     □ Ghostty theme\n");
+      expect(screen()).toMatch(/^ {3}■ Ghostty App · auto\b/m);
+      expect(screen()).toMatch(/^ {5}■ Ghostty configuration\b/m);
+      expect(screen()).toMatch(/^ {5}□ Ghostty theme\b/m);
 
       await press(stdin, "\u001b[A");
       await vi.waitFor(() => expect(screen()).toContain("Auto-selected for: Ghostty configuration"));
@@ -294,6 +296,88 @@ describe("selection screen", () => {
       expect(screen()).toContain("□ zsh-autosuggestions");
       stdin.write("\r");
       await expect(pending).resolves.toEqual({ selectedIds: ["zsh-config", "p10k", "zinit"], clean: false });
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
+
+  test("c clears all checks, including an auto-selected locked prerequisite, and allows reselecting", async () => {
+    const catalog = fixtureCatalog();
+    const { stdin, stdout } = ttyStreams(80, 24);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 80, 24).join("\n");
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
+      await press(stdin, "\u001b[B");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(screen()).toContain("2 selected"));
+      await press(stdin, "\u001b[A");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(screen()).toContain("Required by Ghostty configuration"));
+
+      await press(stdin, "c");
+      await vi.waitFor(() => expect(screen()).toContain("Nothing selected"));
+      expect(screen()).toContain("Cleared all selections.");
+      expect(screen()).not.toContain("Auto-selected:");
+      expect(screen()).toMatch(/□ Ghostty App\b/);
+      expect(screen()).toMatch(/□ Ghostty configuration\b/);
+
+      await press(stdin, "\u001b[B");
+      await press(stdin, " ");
+      await vi.waitFor(() => expect(screen()).toContain("2 selected"));
+      stdin.write("\r");
+      const result = await pending;
+      expect(new Set(result.selectedIds)).toEqual(new Set(["ghostty-app", "ghostty-config"]));
+      expect(result.autoSelectedIds).toEqual(["ghostty-app"]);
+    } finally {
+      stdin.write("\u0003");
+    }
+  });
+
+  test("keeps the list, footer, and right details panel anchored while focus moves", async () => {
+    const make = (id, extra = {}) => ({
+      id, label: id, description: "", group: "ghostty", defaultOnFresh: false,
+      available: true, dependsOn: [], targets: [], resources: [], installer: null,
+      kind: "software", order: 0, ...extra,
+    });
+    const catalog = {
+      entries: [
+        make("one", { label: "One", description: "One has a short note." }),
+        make("two", { label: "Two" }),
+        make("three", { label: "Three", description: "Three has a much longer note. ".repeat(12) }),
+      ],
+      groups: [{ id: "ghostty", label: "Ghostty", selectable: false, order: 0 }],
+    };
+    const { stdin, stdout } = ttyStreams(100, 30);
+    let text = "";
+    stdout.on("data", (chunk) => { text += chunk; });
+    const screen = () => visibleScreen(text, 100, 30);
+    const find = (needle) => screen().findIndex((line) => line.includes(needle));
+    const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
+    try {
+      await vi.waitFor(() => expect(screen().join("\n")).toContain("One has a short note."));
+      const panelTop = find("╭─ One");
+      const listRow = find("□ One");
+      const footer = find("space toggle");
+      expect(screen()[panelTop].indexOf("╭")).toBe(38);
+      expect(screen()[panelTop].lastIndexOf("╮")).toBe(97);
+
+      await press(stdin, "\u001b[B");
+      await vi.waitFor(() => expect(screen().join("\n")).toContain("╭─ Two"));
+      expect(find("╭─ Two")).toBe(panelTop);
+      expect(find("□ One")).toBe(listRow);
+      expect(find("space toggle")).toBe(footer);
+
+      await press(stdin, "\u001b[B");
+      await vi.waitFor(() => expect(screen().join("\n")).toContain("╭─ Three"));
+      expect(find("╭─ Three")).toBe(panelTop);
+      expect(find("□ One")).toBe(listRow);
+      expect(find("space toggle")).toBe(footer);
+
+      stdin.write("\u0003");
+      await expect(pending).resolves.toBeNull();
     } finally {
       stdin.write("\u0003");
     }

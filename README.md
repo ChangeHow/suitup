@@ -148,11 +148,13 @@ In Review, move focus to an extension row to see its source, planned files and c
 | Screen | Keys |
 |--------|------|
 | Re-entry menu | `↑`/`↓` move, `enter` select, `ctrl-c` cancel |
-| Selection list | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, `←`/`→` page longer details, `space` toggle, `enter` continue, `ctrl-c` cancel |
+| Selection list | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, `←`/`→` page longer details, `space` toggle, `c` clear all, `enter` continue, `ctrl-c` cancel |
 | Clean & Install confirmation | `↑`/`↓`/`←`/`→` move, `enter` select, `esc` or `ctrl-c` cancel; `tab`/`shift+tab` scroll the file list when it does not fit |
 | `Review configuration` | `↑`/`↓` move, `tab`/`shift+tab` or `PgUp`/`PgDn` page the list, `←`/`→` page longer details, `enter` apply or confirm a dry-run, `esc` or `ctrl-c` cancel |
 | `Installing` | `↑`/`↓` select a task, `PgUp`/`PgDn` move by a page, `tab`/`shift+tab` switch between `Selected` and `Running` logs, `ctrl-c` cancel |
 | `Accounts & access` | `↑`/`↓` move, `s` skip, `f` or `esc`/`ctrl-c` finish; `enter edit` on Git identity, `enter sign in` on GitHub CLI, or `enter run script` on an extension action. In the Git identity form `tab` moves to the next field, `enter` saves, `esc` goes back, `ctrl-c` finishes |
+
+On terminals at least 72 columns wide, the focused choice's details sit in a bordered panel on the right that takes about 60% of the width, with that choice's name on the panel's top border. The list and footer stay in place as focus moves, whether details are short, long, or absent; use `←`/`→` to page longer details. Narrower terminals stack the details below the list instead. Pressing `c` clears every check at once, including automatically added prerequisites; it is the only action that bypasses the per-choice dependency lock.
 
 The picker keeps choices in their groups and nests related choices within a group. A `Requires:` line below a choice names its prerequisites. Checking the choice also checks any missing prerequisites, including indirect ones. When you uncheck it, automatically checked prerequisites are cleared only if no remaining choice needs them. Checks you made yourself and checks already present when you entered the picker stay selected. You can still uncheck those once nothing needs them. For example, Powerlevel10k requires Zinit. Suitup drops the retired Oh My Zsh choice from saved selections when you next confirm setup; existing Oh My Zsh files and startup remain in place.
 

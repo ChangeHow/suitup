@@ -76,6 +76,18 @@ export function pickerStatus(entryById, selectedIds) {
   return firstConflict ? conflictNotice(entryById, firstConflict) : "";
 }
 
+/**
+ * Clear every explicit check and every automatically added prerequisite at
+ * once. It is the one action that bypasses the single-item dependency lock.
+ */
+export function clearAllSelection(selectedIds) {
+  return {
+    selectedIds: [],
+    autoSelectedIds: [],
+    notice: selectedIds.length > 0 ? "Cleared all selections." : "",
+  };
+}
+
 /** Track picker-added prerequisites separately from deliberate and saved checks. */
 export function toggleSelection(tree, selectedIds, id, autoSelectedIds = []) {
   const { entryById, requirements } = tree;
