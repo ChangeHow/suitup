@@ -12,5 +12,5 @@ export const theme = Object.freeze({
   focus: "#45475a",
   focusText: "#cdd6f4",
   focusMuted: "#a6adc8",
-  border: "#45475a",
+  border: "#7f849c",
 });

@@ -121,18 +121,21 @@ function previewRowCount(preview) {
 
 /**
  * The theme's own colours, drawn from the preset that will be written: a short
- * foreground sample, the selection colours, and the palette as swatches. Text
- * labels stay readable when the terminal has no colours.
+ * foreground sample, the selection colours, the split divider, and the palette
+ * as swatches. Text labels stay readable when the terminal has no colours.
  */
 function ThemePreview({ preview }) {
   const background = themeColor(preview?.background);
   const foreground = themeColor(preview?.foreground);
   const selectionBackground = themeColor(preview?.selectionBackground);
   const selectionForeground = themeColor(preview?.selectionForeground);
+  const splitDivider = themeColor(preview?.splitDivider);
   const palette = previewPalette(preview);
   const rows = [
     h(Text, { key: "preview-title", color: theme.accent2 }, "Appearance preview"),
-    h(Text, { key: "preview-rule", color: theme.faint }, PREVIEW_RULE),
+    splitDivider
+      ? h(Text, { key: "preview-rule", color: splitDivider }, `Split divider ${"─".repeat(6)}`)
+      : h(Text, { key: "preview-rule", color: theme.faint }, PREVIEW_RULE),
   ];
 
   if (background || foreground) {
