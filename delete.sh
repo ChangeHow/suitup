@@ -416,9 +416,9 @@ APPS
 }
 
 inspect_npm_package() {
-  local id="$1" name="$2" expected="$3" command bin destination version
-  shift 3
-  local path="$user_home/.local/lib/node_modules/$name"
+  local id="$1" name="$2" expected="$3" npm_prefix="$4" command bin destination version
+  shift 4
+  local path="$npm_prefix/lib/node_modules/$name"
   local pkg="$path/package.json"
   exists "$path" || return 0
   if ! home_path_is_safe "$pkg" || [[ ! -f "$pkg" ]] ||
@@ -434,9 +434,9 @@ inspect_npm_package() {
     bin="${bin#./}"
     destination="$path/$bin"
     if [[ -n "$bin" ]] && home_path_is_safe "$destination" && [[ -f "$destination" ]]; then
-      inspect_link "$user_home/.local/bin/$command" "$destination" "$id" "../lib/node_modules/$name/$bin"
-    elif exists "$user_home/.local/bin/$command"; then
-      note_path keep "$user_home/.local/bin/$command" 'No matching command in the package manifest.'
+      inspect_link "$npm_prefix/bin/$command" "$destination" "$id" "../lib/node_modules/$name/$bin"
+    elif exists "$npm_prefix/bin/$command"; then
+      note_path keep "$npm_prefix/bin/$command" 'No matching command in the package manifest.'
     fi
   done
   identified_candidate "$path" directory "$id" "npm package $name $version."
@@ -455,6 +455,7 @@ inspect_binary() {
 
 inspect_cli_tools() {
   local id binary hashes bun="$bun_home/bin/bun"
+  local npm_prefix="$user_home/.local" opencode_prefix="$user_home/.local/share/suitup-opencode"
   stage "Check command-line tools and exact npm packages"
   while read -r id binary hashes; do
     inspect_binary "$id" "$user_home/.local/bin/$binary" "$hashes" || :
@@ -472,11 +473,17 @@ TOOLS
   elif exists "$user_home/.local/bin/bun"; then
     note_path keep "$user_home/.local/bin/bun" 'No matching pinned Bun binary verified.'
   fi
-  inspect_npm_package pnpm pnpm 11.21.0 pnpm pnpx
-  inspect_npm_package commitizen commitizen 4.3.1 cz git-cz
-  inspect_npm_package commitizen cz-conventional-changelog 3.3.0
-  inspect_npm_package opencode-tui opencode-ai any opencode
-  inspect_npm_package codex @openai/codex any codex
+  inspect_npm_package pnpm pnpm 11.21.0 "$npm_prefix" pnpm pnpx
+  inspect_npm_package commitizen commitizen 4.3.1 "$npm_prefix" cz git-cz
+  inspect_npm_package commitizen cz-conventional-changelog 3.3.0 "$npm_prefix"
+  if [[ "$(/usr/bin/readlink "$npm_prefix/bin/opencode" 2>/dev/null)" == "$opencode_prefix/bin/opencode" ]]; then
+    inspect_link "$npm_prefix/bin/opencode" "$opencode_prefix/bin/opencode" opencode-tui
+    inspect_npm_package opencode-tui opencode-ai any "$npm_prefix"
+  else
+    inspect_npm_package opencode-tui opencode-ai any "$npm_prefix" opencode
+  fi
+  inspect_npm_package opencode-tui @opencode/cli any "$opencode_prefix" opencode opencode2
+  inspect_npm_package codex @openai/codex any "$npm_prefix" codex
   inspect_fnm_and_mole
 }
 

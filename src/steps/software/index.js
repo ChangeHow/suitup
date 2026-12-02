@@ -64,7 +64,7 @@ const MOLE_COMMAND = "mo";
 const SHUTTLE_VERSION = "v0.1.62";
 const SHUTTLE_APP = "Shuttle.app";
 const GITHUB_CLI_VERSION = "2.106.0";
-const OPENCODE_PACKAGE = "opencode-ai";
+const OPENCODE_PACKAGE = "@opencode/cli";
 const CODEX_PACKAGE = "@openai/codex";
 
 const DIRECT_TOOL_RELEASES = Object.freeze({
@@ -227,8 +227,7 @@ function bunInstall(context) {
   return context.env.BUN_INSTALL || join(context.home, ".bun");
 }
 
-function npmEnvironment(context) {
-  const prefix = npmPrefix(context);
+function npmEnvironment(context, prefix = npmPrefix(context)) {
   const cache = npmCache(context);
   const npmrc = join(cache, "npmrc");
   mkdirSync(cache, { recursive: true });
@@ -258,8 +257,8 @@ function npmCommand(context) {
   );
 }
 
-async function npmInstall(packages, context, deps) {
-  const environment = npmEnvironment(context);
+async function npmInstall(packages, context, deps, prefix) {
+  const environment = npmEnvironment(context, prefix);
   await deps.runProcess(
     npmCommand(context),
     ["install", "--global", ...packages, "--no-fund", "--no-audit", "--loglevel=error"],
@@ -1754,6 +1753,105 @@ function githubCliAdapter(deps) {
   };
 }
 
+function openCodeAdapter(deps) {
+  function openCodePrefix(context) {
+    return join(npmPrefix(context), "share", "suitup-opencode");
+  }
+
+  function isLegacyLink(context, launcher) {
+    const root = join(npmPrefix(context), "lib", "node_modules", "opencode-ai");
+    try {
+      const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.opencode;
+      if (manifest.name !== "opencode-ai" || typeof bin !== "string") return false;
+      const executable = resolve(root, bin);
+      return executable.startsWith(`${root}/`) && isSymlinkTo(launcher, executable);
+    } catch {
+      return false;
+    }
+  }
+
+  async function isSupportedVersion(executable, context) {
+    if (!isExecutable(executable)) return false;
+    const timeout = AbortSignal.timeout(3000);
+    const signal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
+    try {
+      const { code, stdout } = await deps.runProcess(executable, ["--version"], {
+        env: { ...context.env, PATH: withPath(context, [fnmDefaultBin(context)]) },
+        signal,
+      });
+      const version = stdout.trim().match(/^(?:opencode )?v?(\d+)\.\d+\.\d+(?:[-+][\w.+-]+)?$/);
+      return code === 0 && version !== null && Number(version[1]) >= 2;
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      return false;
+    }
+  }
+
+  async function inspect(_entry, context) {
+    const bin = npmBin(context);
+    const launcher = join(bin, "opencode");
+    const active = findCommand(context, "opencode") ?? launcher;
+    if (await isSupportedVersion(active, context)) return { installed: true };
+
+    const legacyLink = isLegacyLink(context, launcher);
+    if (pathExists(launcher) && !legacyLink && !isSymlinkTo(launcher, join(openCodePrefix(context), "bin", "opencode"))) {
+      return {
+        installed: false,
+        blocked: true,
+        blockReason: `${launcher} is occupied by an unrecognized OpenCode launcher. Move it yourself before installing OpenCode.`,
+      };
+    }
+    for (const directory of pathEntries(context)) {
+      if (resolve(directory) === resolve(bin) || sameRealPath(directory, bin)) break;
+      const command = join(directory, "opencode");
+      if (isExecutable(command)) {
+        return {
+          installed: false,
+          blocked: true,
+          blockReason: `${command} would shadow the new OpenCode installation. Put ${bin} first in PATH or update the existing installation yourself.`,
+        };
+      }
+    }
+    return legacyLink
+      ? { installed: false, preview: `Upgrade the OpenCode launcher at ${launcher}` }
+      : { installed: false };
+  }
+
+  return {
+    lane: ["npm-prefix", "local-bin"],
+    inspect,
+    async apply(entry, context) {
+      const before = await inspect(entry, context);
+      if (before.installed) return;
+      if (before.blocked) throw new Error(before.blockReason);
+
+      // A separate npm prefix avoids the V1 package's opencode link collision.
+      const prefix = openCodePrefix(context);
+      await npmInstall([OPENCODE_PACKAGE], context, deps, prefix);
+      const executable = join(prefix, "bin", "opencode");
+      if (!(await isSupportedVersion(executable, context))) {
+        throw new Error(`${OPENCODE_PACKAGE} did not provide a working OpenCode executable`);
+      }
+
+      const bin = npmBin(context);
+      const launcher = join(bin, "opencode");
+      if (!isLegacyLink(context, launcher)) {
+        ensureShim(launcher, executable);
+        return;
+      }
+      const staging = mkdtempSync(join(bin, ".suitup-opencode-"));
+      try {
+        const link = join(staging, "opencode");
+        symlinkSync(executable, link);
+        renameSync(link, launcher);
+      } finally {
+        rmSync(staging, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
 function npmPackageAdapter({ packageName, command, deps }) {
   return {
     lane: ["npm-prefix", "local-bin"],
@@ -1862,11 +1960,7 @@ export function createSoftwareAdapters({
     "paper-app": paperAppAdapter(deps),
     "openchamber-desktop": openchamberAdapter(deps),
     "ghostty-app": ghosttyAppAdapter(deps),
-    "opencode-tui": npmPackageAdapter({
-      packageName: OPENCODE_PACKAGE,
-      command: "opencode",
-      deps,
-    }),
+    "opencode-tui": openCodeAdapter(deps),
     codex: npmPackageAdapter({ packageName: CODEX_PACKAGE, command: "codex", deps }),
     manual: manualAdapter(),
   };
