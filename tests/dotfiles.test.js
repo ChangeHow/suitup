@@ -72,8 +72,8 @@ describe("shipped dotfiles", () => {
     expect(appearance).not.toContain("theme =");
     expect(appearance).not.toContain("font-family");
     for (const line of [
-      "window-padding-x = 4",
-      "window-padding-y = 4",
+      "window-padding-x = 16",
+      "window-padding-y = 16",
       "window-inherit-working-directory = false",
     ]) {
       expect(window).toContain(line);

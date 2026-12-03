@@ -141,7 +141,7 @@ describe("Ghostty configuration plan", () => {
     expect(row.preview).toContain("super+d");
     expect(row.preview).toContain("super+w");
     expect(row.focus.join("\n")).toContain("font-size 16");
-    expect(row.focus.join("\n")).toContain("padding 4/4");
+    expect(row.focus.join("\n")).toContain("padding 16/16");
     expect(keySection.lines).toEqual([
       "super+d \u2192 new_split:right",
       "super+shift+d \u2192 new_split:down",
@@ -165,8 +165,8 @@ describe("Ghostty configuration plan", () => {
     expect(appearance).toContain("unfocused-split-opacity = 0.35");
     expect(appearance).not.toContain("theme =");
     expect(appearance).not.toContain("font-family");
-    expect(window).toContain("window-padding-x = 4");
-    expect(window).toContain("window-padding-y = 4");
+    expect(window).toContain("window-padding-x = 16");
+    expect(window).toContain("window-padding-y = 16");
     expect(window).toContain("window-inherit-working-directory = false");
     expect(generalSection.lines).toContain("copy-on-select = false");
     expect(general.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(
@@ -193,8 +193,8 @@ describe("Ghostty configuration plan", () => {
         ""
       ),
       "conf.d/window.conf": readGhostty(home, "conf.d/window.conf")
-        .replace("window-padding-x = 4", "window-padding-x = 16")
-        .replace("window-padding-y = 4", "window-padding-y = 16"),
+        .replace("window-padding-x = 16", "window-padding-x = 4")
+        .replace("window-padding-y = 16", "window-padding-y = 4"),
     };
     for (const [file, contents] of Object.entries(legacyFiles)) {
       writeFileSync(ghosttyPath(home, file), contents);
@@ -209,12 +209,12 @@ describe("Ghostty configuration plan", () => {
     expect(row.decision.action).toBe("configure");
     expect(row.details.find(({ title }) => title === "Keybindings").lines).toContain(NESTED_CLEAR_REVIEW);
     expect(row.details.find(({ title }) => title === "Window").lines).toEqual(
-      expect.arrayContaining(["window-padding-x = 4", "window-padding-y = 4"])
+      expect.arrayContaining(["window-padding-x = 16", "window-padding-y = 16"])
     );
     await engine.run(plan);
 
     expect(readGhostty(home, "config")).toContain('config-file = "conf.d/window.conf"');
-    expect(readGhostty(home, "conf.d/window.conf")).toContain("window-padding-x = 4\nwindow-padding-y = 4");
+    expect(readGhostty(home, "conf.d/window.conf")).toContain("window-padding-x = 16\nwindow-padding-y = 16");
     expect(readGhostty(home, "conf.d/keybindings.conf")).toContain(NESTED_CLEAR_BINDING);
     expect(unchangedFiles.map((file) => statSync(ghosttyPath(home, file)).ino)).toEqual(inodes);
     expect(readGhostty(home, "conf.d/local.conf")).toBe(manual);
@@ -641,7 +641,7 @@ describe("Ghostty configuration plan", () => {
     expect(result.status).toBe("applied");
     expect(result.output).toContain("Ghostty theme: Palette saved. Enabled in the Suitup-managed Ghostty configuration.");
     expect(result.output).toContain("Ghostty configuration: appearance: font-size 16");
-    expect(result.output).toContain("padding 4/4");
+    expect(result.output).toContain("padding 16/16");
     expect(result.output).toContain("theme = suitup");
     expect(result.output).toContain('font-family = "Maple Mono NF CN"');
     expect(readGhostty(home, "conf.d/appearance.conf")).toMatch(/^theme = suitup$/m);
@@ -662,8 +662,8 @@ describe("Ghostty configuration plan", () => {
     const preceding = await planFor(home, configIds);
     await preceding.engine.run(preceding.plan);
     const window = readGhostty(home, "conf.d/window.conf")
-      .replace("window-padding-x = 4", "window-padding-x = 16")
-      .replace("window-padding-y = 4", "window-padding-y = 16");
+      .replace("window-padding-x = 16", "window-padding-x = 4")
+      .replace("window-padding-y = 16", "window-padding-y = 4");
     const themePath = ghosttyPath(home, "themes/suitup");
     writeFileSync(ghosttyPath(home, "conf.d/window.conf"), window);
     mkdirSync(dirname(themePath), { recursive: true });
