@@ -43,7 +43,7 @@ const DETAILS = Object.freeze({
   },
   "ghostty-config": {
     about: [
-      `Writes Suitup-owned Ghostty config layers with 16 pt text, 4 pt window padding, blur and opacity, split dimming, and keybindings including Cmd+Shift+K to send Ctrl+L. It preserves unowned Ghostty configuration, including alternate config locations, and never launches Ghostty.`,
+      `Writes Suitup-owned Ghostty config layers with 16 pt text, 16 pt window padding, blur and opacity, split dimming, and keybindings including Cmd+Shift+K to send Ctrl+L. It preserves unowned Ghostty configuration, including alternate config locations, and never launches Ghostty.`,
       `On a fresh managed config it adds theme = suitup or a font-family only when the matching Ghostty theme or font preset is also selected and succeeds; the config row runs after those rows. Requires Ghostty App. With a custom XDG_CONFIG_HOME, Suitup leaves the config alone and reports manual steps.`,
     ],
     home: "https://ghostty.org/",
