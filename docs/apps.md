@@ -117,7 +117,7 @@ The font preset does not write or change `font-size`; keep your current value. F
 
 Ghostty configuration and theme can be selected separately. In setup, either requires the Ghostty app; Suitup reuses an app already installed in the user's or shared Applications folder. The standalone `suitup ghostty-theme` command does not require or install the app.
 
-- The fresh managed configuration sets `font-size = 16`, `window-padding-x = 16`, `window-padding-y = 16`, `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
+- The fresh managed configuration sets `font-size = 16`, [window padding](../setup/dotfiles/ghostty/conf.d/window.conf), `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
 - `Cmd+Shift+K` sends `Ctrl+L` to the running program, including a nested terminal (`keybind = "super+shift+k=text:\x0c"`).
 - `copy-on-select = false` keeps selecting text from replacing the clipboard. Use Ghostty's copy command to copy the selection.
 - For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you. Ghostty's default font selection, including the OS fallback, stays in effect.

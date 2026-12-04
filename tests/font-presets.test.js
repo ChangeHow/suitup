@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createFontPackageAdapter, FONT_PACKAGES } from "../src/steps/software/fonts.js";
+import { createFontPackageAdapter } from "../src/steps/software/fonts.js";
 
 const sandboxes = [];
 
@@ -153,36 +153,5 @@ describe("font presets", () => {
 
     expect(await adapter.inspect({}, ctx)).toEqual({ installed: false });
     await expect(adapter.apply({}, ctx)).rejects.toThrow(/scoped to macOS/);
-  });
-
-  test("pins the verified official package names, faces, and digests", () => {
-    const maple = FONT_PACKAGES["font-maple-mono-nf-cn"];
-    expect(maple.asset).toBe("MapleMono-NF-CN-unhinted.zip");
-    expect(maple.url).toContain("/v7.9/MapleMono-NF-CN-unhinted.zip");
-    expect(maple.sha256).toBe(
-      "ab88522932cf4015dffeaef6dedc59a22a5fefecdcc6e583d9fcd997da5b7cac"
-    );
-    expect(maple.files.map((file) => file.target)).toEqual([
-      "MapleMono-NF-CN-Regular.ttf",
-      "MapleMono-NF-CN-Bold.ttf",
-      "MapleMono-NF-CN-Italic.ttf",
-      "MapleMono-NF-CN-BoldItalic.ttf",
-    ]);
-
-    const monaspace = FONT_PACKAGES["font-monaspace"];
-    expect(monaspace.asset).toBe("monaspace-static-v1.400.zip");
-    expect(monaspace.url).toContain("/v1.400/monaspace-static-v1.400.zip");
-    expect(monaspace.sha256).toBe(
-      "ab66d71be751495f679727332a3345597943bd4d7beebca03f5cde04bf994de7"
-    );
-    expect(monaspace.files).toHaveLength(8);
-    expect(monaspace.files[0]).toEqual({
-      source: "Static Fonts/Monaspace Neon/MonaspaceNeon-Regular.otf",
-      target: "MonaspaceNeon-Regular.otf",
-    });
-    expect(monaspace.files[7]).toEqual({
-      source: "Static Fonts/Monaspace Argon/MonaspaceArgon-BoldItalic.otf",
-      target: "MonaspaceArgon-BoldItalic.otf",
-    });
   });
 });

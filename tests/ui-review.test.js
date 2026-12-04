@@ -139,7 +139,7 @@ describe("review screen", () => {
       async (entry) => entry.id === "alttab-app" ? { installed: true } : {});
     const allDetails = (focus) => reviewFrames(plan, { focus, pages: 12, columns: 100, rows: 32 });
     const first = await reviewFrames(plan, { columns: 100, rows: 32 });
-    expect(first).toContain("5 selected · 7 tasks");
+    expect(first).toContain(`${plan.selectedIds.length} selected · ${plan.rows.length} tasks`);
     expect(first).not.toMatch(/^\s*(?:Install|Configure|Reuse|Skip) · /m);
     const all = (await Promise.all(plan.rows.map((_, index) => allDetails(index)))).join("\n");
     expect(all).toMatch(/Bundled: AltTab[\s\S]*Action: Reuse/);

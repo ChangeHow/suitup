@@ -8,7 +8,8 @@ import { createSetupRuntime } from "../src/setup/runtime.js";
 
 const catalog = loadCatalog();
 const presetTarget = "~/.config/zsh/local/config.vim";
-const sourceLine = `source ${presetTarget}`;
+const presetSource = join(import.meta.dirname, "..", "setup", "dotfiles", "zsh", "local", "config.vim");
+const vimrcSource = join(import.meta.dirname, "..", "setup", "dotfiles", "vim", "vimrc");
 let home;
 
 beforeEach(async () => {
@@ -33,21 +34,14 @@ test("reviews and installs the Vim preset once, preserving later user edits", as
     { id: "vim-preset", implied: true, decision: { action: "configure", targets: [presetTarget] } },
     { id: "vim-config", decision: { action: "configure", targets: ["~/.vimrc"] } },
   ]);
-  expect(plan.rows[0].details[0].lines).toContain("set relativenumber");
   await expect(readFile(presetPath)).rejects.toMatchObject({ code: "ENOENT" });
   await expect(readFile(vimrc)).rejects.toMatchObject({ code: "ENOENT" });
 
   expect((await engine.run(plan)).rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
   const loader = await readFile(vimrc, "utf8");
-  expect(loader).toContain(sourceLine);
-  expect(loader).not.toContain("set relativenumber");
   const preset = await readFile(presetPath, "utf8");
-  for (const setting of [
-    "syntax enable", "set relativenumber", "set expandtab", "set tabstop=2",
-    "set shiftwidth=2", "set cursorline", "inoremap jk <Esc>", "nnoremap <C-j> 3j",
-  ]) {
-    expect(preset.split("\n")).toContain(setting);
-  }
+  expect(loader).toBe(await readFile(vimrcSource, "utf8"));
+  expect(preset).toBe(await readFile(presetSource, "utf8"));
 
   const edited = `${preset}\nset nowrap\n`;
   await writeFile(presetPath, edited);
@@ -68,7 +62,7 @@ test("restores a missing preset for a legacy vimrc that already sources it", asy
   const plan = await review();
   expect(plan.rows.map(({ decision }) => decision.action)).toEqual(["configure", "reuse"]);
   expect((await engine.run(plan)).rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
-  expect(await readFile(presetPath, "utf8")).toContain("set relativenumber");
+  expect(await readFile(presetPath, "utf8")).toBe(await readFile(presetSource, "utf8"));
   expect(await readFile(vimrc, "utf8")).toBe(legacy);
 });
 
@@ -81,7 +75,7 @@ test("leaves an existing XDG vimrc active instead of creating a higher-priority 
   const plan = await review();
   expect(plan.rows.map(({ decision }) => decision.action)).toEqual(["configure", "reuse"]);
   expect((await engine.run(plan)).rows.map(({ status }) => status)).toEqual(["succeeded", "succeeded"]);
-  expect(await readFile(join(home, presetTarget.slice(2)), "utf8")).toContain("set relativenumber");
+  expect(await readFile(join(home, presetTarget.slice(2)), "utf8")).toBe(await readFile(presetSource, "utf8"));
   await expect(readFile(join(home, ".vimrc"))).rejects.toMatchObject({ code: "ENOENT" });
   expect(await readFile(join(vim, "vimrc"), "utf8")).toBe("set number\n");
 });

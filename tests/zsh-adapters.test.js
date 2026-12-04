@@ -352,7 +352,6 @@ describe("zsh adapter contract", () => {
     expect(first.changed).toBe(true);
     expect(second.changed).toBe(false);
     expect(readFileSync(target, "utf8")).toBe(content);
-    expect(content).toContain("alias gco=");
     expect((await zshAdapters.aliases.inspect(entry(), context)).configured).toBe(true);
 
     writeFileSync(target, `${content}\nalias stale='true'\n`);

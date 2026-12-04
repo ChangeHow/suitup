@@ -55,42 +55,6 @@ describe("shipped dotfiles", () => {
     expect(order).toEqual([...order].sort((left, right) => left - right));
   });
 
-  test("ships the portable Ghostty display and window baseline with the existing keybindings", () => {
-    const ghostty = join(DOTFILES, "ghostty", "conf.d");
-    const appearance = readFileSync(join(ghostty, "appearance.conf"), "utf8");
-    const window = readFileSync(join(ghostty, "window.conf"), "utf8");
-    const keybindings = readFileSync(join(ghostty, "keybindings.conf"), "utf8");
-
-    for (const line of [
-      "font-size = 16",
-      "background-blur-radius = 20",
-      "background-opacity = 0.85",
-      "unfocused-split-opacity = 0.35",
-    ]) {
-      expect(appearance).toContain(line);
-    }
-    expect(appearance).not.toContain("theme =");
-    expect(appearance).not.toContain("font-family");
-    for (const line of [
-      "window-padding-x = 16",
-      "window-padding-y = 16",
-      "window-inherit-working-directory = false",
-    ]) {
-      expect(window).toContain(line);
-    }
-    for (const line of [
-      'keybind = "super+d=new_split:right"',
-      'keybind = "super+shift+d=new_split:down"',
-      'keybind = "super+alt+up=goto_split:up"',
-      'keybind = "super+alt+down=goto_split:down"',
-      'keybind = "super+alt+left=goto_split:left"',
-      'keybind = "super+alt+right=goto_split:right"',
-      'keybind = "super+w=close_surface"',
-    ]) {
-      expect(keybindings).toContain(line);
-    }
-  });
-
   test("shipped files contain no private or company-specific values", () => {
     for (const file of filesUnder(DOTFILES)) {
       expect(statSync(file).isFile()).toBe(true);

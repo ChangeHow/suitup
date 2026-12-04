@@ -16,8 +16,6 @@ import { makeAppBundle, readFixturePlist, visibleScreen } from "./helpers.js";
 
 const sandboxes = [];
 const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-const NESTED_CLEAR_BINDING = String.raw`keybind = "super+shift+k=text:\x0c"`;
-const NESTED_CLEAR_REVIEW = String.raw`super+shift+k → text:\x0c`;
 
 function sandbox() {
   const home = mkdtempSync(join(tmpdir(), "suitup-ghostty-config-"));
@@ -91,6 +89,13 @@ function readGhostty(home, relative) {
   return readFileSync(ghosttyPath(home, relative), "utf8");
 }
 
+function ghosttyTemplate(relative) {
+  return readFileSync(
+    join(import.meta.dirname, "..", "setup", "dotfiles", "ghostty", relative),
+    "utf8"
+  );
+}
+
 function parseKeybindings(content) {
   return String(content)
     .split("\n")
@@ -111,10 +116,6 @@ function plain(value) {
   return String(value).replace(/\u001b\[[0-9;]*m/g, "");
 }
 
-function oneRowPlan(row) {
-  return { selectedIds: [row.id], rows: [row], blockers: [], canApply: true };
-}
-
 function ttyStreams(columns = 80, rows = 24) {
   const stdout = new PassThrough();
   stdout.isTTY = true;
@@ -131,48 +132,25 @@ afterEach(() => {
 });
 
 describe("Ghostty configuration plan", () => {
-  test("writes the portable baseline and exact keybindings without a theme or font", async () => {
+  test("writes the shipped portable baseline without a theme or font", async () => {
     const home = sandbox();
     const { engine, plan } = await planFor(home, ["ghostty-app", "ghostty-config"]);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
     const keySection = row.details.find((section) => section.title === "Keybindings");
     const generalSection = row.details.find((section) => section.title === "General");
 
-    expect(row.preview).toContain("super+d");
-    expect(row.preview).toContain("super+w");
-    expect(row.focus.join("\n")).toContain("font-size 16");
-    expect(row.focus.join("\n")).toContain("padding 16/16");
-    expect(keySection.lines).toEqual([
-      "super+d \u2192 new_split:right",
-      "super+shift+d \u2192 new_split:down",
-      "super+alt+up \u2192 goto_split:up",
-      "super+alt+down \u2192 goto_split:down",
-      "super+alt+left \u2192 goto_split:left",
-      "super+alt+right \u2192 goto_split:right",
-      "super+w \u2192 close_surface",
-      NESTED_CLEAR_REVIEW,
-    ]);
-
     const summary = await engine.run(plan);
-    const appearance = readGhostty(home, "conf.d/appearance.conf");
     const general = readGhostty(home, "conf.d/general.conf");
-    const window = readGhostty(home, "conf.d/window.conf");
     const keybindings = readGhostty(home, "conf.d/keybindings.conf");
 
-    expect(appearance).toContain("font-size = 16");
-    expect(appearance).toContain("background-blur-radius = 20");
-    expect(appearance).toContain("background-opacity = 0.85");
-    expect(appearance).toContain("unfocused-split-opacity = 0.35");
-    expect(appearance).not.toContain("theme =");
-    expect(appearance).not.toContain("font-family");
-    expect(window).toContain("window-padding-x = 16");
-    expect(window).toContain("window-padding-y = 16");
-    expect(window).toContain("window-inherit-working-directory = false");
-    expect(generalSection.lines).toContain("copy-on-select = false");
+    expect(readGhostty(home, "config")).toBe(ghosttyTemplate("config"));
+    expect(readGhostty(home, "conf.d/appearance.conf")).toBe(ghosttyTemplate("conf.d/appearance.conf"));
+    expect(general).toBe(ghosttyTemplate("conf.d/general.conf"));
+    expect(readGhostty(home, "conf.d/window.conf")).toBe(ghosttyTemplate("conf.d/window.conf"));
+    expect(keybindings).toBe(ghosttyTemplate("conf.d/keybindings.conf"));
     expect(general.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(
       generalSection.lines
     );
-    expect(keybindings).toContain(NESTED_CLEAR_BINDING);
     expect(keyLines(keybindings)).toEqual(keySection.lines);
     expect(existsSync(ghosttyPath(home, "themes/suitup"))).toBe(false);
     expect(summary.rows.find((entry) => entry.id === "ghostty-config").status).toBe("succeeded");
@@ -186,18 +164,9 @@ describe("Ghostty configuration plan", () => {
     const configIds = ["ghostty-app", "ghostty-config"];
     const preceding = await planFor(home, configIds);
     await preceding.engine.run(preceding.plan);
-    const legacyFiles = {
-      config: readGhostty(home, "config").replace('config-file = "conf.d/window.conf"\n', ""),
-      "conf.d/keybindings.conf": readGhostty(home, "conf.d/keybindings.conf").replace(
-        /\n# Send Ctrl\+L[^\n]*\n[^\n]*\n$/,
-        ""
-      ),
-      "conf.d/window.conf": readGhostty(home, "conf.d/window.conf")
-        .replace("window-padding-x = 16", "window-padding-x = 4")
-        .replace("window-padding-y = 16", "window-padding-y = 4"),
-    };
-    for (const [file, contents] of Object.entries(legacyFiles)) {
-      writeFileSync(ghosttyPath(home, file), contents);
+    const stale = "\n# stale managed content\n";
+    for (const file of ["config", "conf.d/keybindings.conf", "conf.d/window.conf"]) {
+      writeFileSync(ghosttyPath(home, file), `${readGhostty(home, file)}${stale}`);
     }
     const unchangedFiles = ["conf.d/general.conf", "conf.d/appearance.conf"];
     const inodes = unchangedFiles.map((file) => statSync(ghosttyPath(home, file)).ino);
@@ -207,15 +176,11 @@ describe("Ghostty configuration plan", () => {
     const { engine, plan } = await planFor(home, configIds);
     const row = plan.rows.find((candidate) => candidate.id === "ghostty-config");
     expect(row.decision.action).toBe("configure");
-    expect(row.details.find(({ title }) => title === "Keybindings").lines).toContain(NESTED_CLEAR_REVIEW);
-    expect(row.details.find(({ title }) => title === "Window").lines).toEqual(
-      expect.arrayContaining(["window-padding-x = 16", "window-padding-y = 16"])
-    );
     await engine.run(plan);
 
-    expect(readGhostty(home, "config")).toContain('config-file = "conf.d/window.conf"');
-    expect(readGhostty(home, "conf.d/window.conf")).toContain("window-padding-x = 16\nwindow-padding-y = 16");
-    expect(readGhostty(home, "conf.d/keybindings.conf")).toContain(NESTED_CLEAR_BINDING);
+    for (const file of ["config", "conf.d/keybindings.conf", "conf.d/window.conf"]) {
+      expect(readGhostty(home, file)).toBe(ghosttyTemplate(file));
+    }
     expect(unchangedFiles.map((file) => statSync(ghosttyPath(home, file)).ino)).toEqual(inodes);
     expect(readGhostty(home, "conf.d/local.conf")).toBe(manual);
     const next = await planFor(home, configIds);
@@ -245,20 +210,13 @@ describe("Ghostty configuration plan", () => {
     expect(row.dependencies).toEqual(
       expect.arrayContaining(["ghostty-theme", "font-maple-mono-nf-cn"])
     );
-    expect(row.focus.join("\n")).toContain("theme = suitup");
-    expect(row.focus.join("\n")).toContain('font-family = "Maple Mono NF CN"');
-    expect(row.details.find((section) => section.title === "Appearance").lines).toEqual(
-      expect.arrayContaining(['font-family = "Maple Mono NF CN"', "theme = suitup"])
-    );
 
     await engine.run(plan);
     const appearance = readGhostty(home, "conf.d/appearance.conf");
 
     expect(appearance).toMatch(/^theme = suitup$/m);
     expect(appearance).toContain('font-family = "Maple Mono NF CN"\nfont-family = "PingFang SC"');
-    expect(appearance).toMatch(/^font-size = 16$/m);
     const palette = theme.details.find((section) => section.title === "Palette");
-    expect(palette.lines).toContain("palette = 8=#808090");
     const writtenPalette = readGhostty(home, "themes/suitup")
       .split("\n")
       .filter((line) => line && !line.startsWith("#"));
@@ -305,7 +263,7 @@ describe("Ghostty configuration plan", () => {
 
     expect(appearance).toMatch(/^theme = suitup$/m);
     expect(appearance).not.toContain("font-family");
-    expect(readGhostty(home, "themes/suitup")).toContain("background = #282a36");
+    expect(readGhostty(home, "themes/suitup")).toBe(ghosttyTemplate("themes/suitup"));
   });
 
   test("preserves an existing user-owned configuration and shows the manual recipe", async () => {
@@ -497,7 +455,7 @@ describe("Ghostty configuration plan", () => {
     expect(existsSync(join(home, "Applications", "Ghostty.app"))).toBe(false);
   });
 
-  test("Clean & Install previews shipped zsh/aliases settings without inspecting removed files", async () => {
+  test("Clean & Install rebuilds rows without inspecting removed files", async () => {
     const home = sandbox();
     const engine = engineFor(home);
     const inspect = vi.fn(async () => {
@@ -518,51 +476,14 @@ describe("Ghostty configuration plan", () => {
 
     expect(zsh.decision).toMatchObject({ action: "configure", reason: "rebuild" });
     expect(zsh.preview).toMatch(/^rebuild: /);
-    expect(zsh.preview).toContain("HISTSIZE=50000");
-    expect(zsh.details.find((section) => section.title === "Environment").lines).toContain(
-      'BAT_THEME = "TwoDark"'
-    );
-    expect(zsh.details.find((section) => section.title === "Options").lines).toContain(
-      "setopt AUTO_CD"
-    );
 
     expect(aliases.decision).toMatchObject({ action: "configure", reason: "rebuild" });
     expect(aliases.preview).toMatch(/^rebuild: aliases: /);
-    expect(aliases.preview).toContain('cat \u2192 "bat"');
-    expect(aliases.details[0].lines).toContain('alias cat="bat"');
   });
 
-  test("other known configuration rows expose actual shipped settings and preserve reuse", async () => {
+  test("reuses existing user configuration for aliases, AltTab, and git-cz", async () => {
     const home = sandbox();
     const selectedIds = ["zsh-config", "aliases", "alttab", "fnm-node", "commitizen", "git-cz"];
-    const { plan } = await planFor(home, selectedIds);
-    const byId = new Map(plan.rows.map((row) => [row.id, row]));
-
-    expect(byId.get("zsh-config").preview).toContain("BAT_THEME");
-    expect(byId.get("zsh-config").preview).toContain("HISTSIZE=50000");
-    expect(byId.get("zsh-config").preview).toContain("AUTO_CD");
-    expect(byId.get("zsh-config").focus.join("\n")).toContain('BAT_THEME="TwoDark"');
-    expect(byId.get("zsh-config").details.find((s) => s.title === "Environment").lines).toContain(
-      'BAT_THEME = "TwoDark"'
-    );
-    expect(byId.get("zsh-config").details.find((s) => s.title === "History").lines).toContain(
-      "HISTSIZE = 50000"
-    );
-    expect(byId.get("zsh-config").details.find((s) => s.title === "Options").lines).toContain(
-      "setopt AUTO_CD"
-    );
-
-    expect(byId.get("aliases").preview).toContain('cat \u2192 "bat"');
-    expect(byId.get("aliases").preview).toContain('gco \u2192 "git checkout"');
-    expect(byId.get("aliases").details[0].lines).toContain('alias cat="bat"');
-    expect(byId.get("aliases").details[0].lines).toContain('alias gco="git checkout"');
-
-    expect(byId.get("alttab").preview).toContain("showHiddenWindows=1");
-    expect(byId.get("alttab").details[0].lines).toContain("showHiddenWindows = 1");
-    expect(byId.get("alttab").details[0].lines).toContain("updatePolicy = 1");
-
-    expect(byId.get("git-cz").preview).toContain("path = cz-conventional-changelog");
-    expect(byId.get("git-cz").details[0].lines).toContain("path = cz-conventional-changelog");
 
     mkdirSync(join(home, ".config", "zsh", "shared"), { recursive: true });
     writeFileSync(
@@ -591,48 +512,6 @@ describe("Ghostty configuration plan", () => {
     expect(reusedById.get("git-cz").details).toEqual([]);
   });
 
-  test("review pages known configuration summaries with their actual shipped values", async () => {
-    const home = sandbox();
-    const { plan } = await planFor(home, ["zsh-config", "aliases", "alttab", "fnm-node", "commitizen", "git-cz"]);
-    const byId = new Map(plan.rows.map((row) => [row.id, row]));
-
-    const pages = async (row, columns, rows) => {
-      const { stdin, stdout } = ttyStreams(columns, rows);
-      const chunks = []; stdout.on("data", (chunk) => chunks.push(chunk));
-      const frame = () => visibleScreen(Buffer.concat(chunks).toString("utf8"), columns, rows).join("\n");
-      const pending = reviewPlan({ plan: oneRowPlan(row), stdin, stdout });
-      try {
-        await vi.waitFor(() => expect(frame()).toContain("enter apply"));
-        let output = frame();
-        for (let i = 0; i < 20; i += 1) {
-          stdin.write("\u001b[C");
-          await new Promise((resolve) => setTimeout(resolve, 80));
-          output += `\n${frame()}`;
-        }
-        stdin.write("\u001b");
-        await pending;
-        return output;
-      } finally { stdin.write("\u0003"); }
-    };
-    const zsh = await pages(byId.get("zsh-config"), 100, 32);
-    expect(zsh).toMatch(/BAT_THEME\s*=\s*"TwoDark"/);
-    expect(zsh).toMatch(/HISTSIZE\s*=\s*50000/);
-    expect(zsh).toContain("AUTO_CD");
-
-    const aliases = await pages(byId.get("aliases"), 100, 32);
-    expect(aliases).toContain('alias cat="bat"');
-    expect(aliases).toContain('alias gco="git checkout"');
-
-    const alttab = await pages(byId.get("alttab"), 80, 24);
-    expect(alttab).toContain("appearanceSize = 0");
-    expect(alttab).toContain("settingsWindowShownOnFirstLaunch = true");
-    expect(alttab).toContain("showHiddenWindows = 1");
-    expect(alttab).toContain("updatePolicy = 1");
-
-    const gitCz = await pages(byId.get("git-cz"), 80, 24);
-    expect(gitCz).toContain("path = cz-conventional-changelog");
-  });
-
   test("the final summary names the same Ghostty activation that was written", async () => {
     const home = sandbox();
     const selectedIds = ["ghostty-app", "ghostty-config", "ghostty-theme", "font-maple-mono-nf-cn"];
@@ -640,8 +519,6 @@ describe("Ghostty configuration plan", () => {
     const result = await runReviewedSetup(home, selectedIds);
     expect(result.status).toBe("applied");
     expect(result.output).toContain("Ghostty theme: Palette saved. Enabled in the Suitup-managed Ghostty configuration.");
-    expect(result.output).toContain("Ghostty configuration: appearance: font-size 16");
-    expect(result.output).toContain("padding 16/16");
     expect(result.output).toContain("theme = suitup");
     expect(result.output).toContain('font-family = "Maple Mono NF CN"');
     expect(readGhostty(home, "conf.d/appearance.conf")).toMatch(/^theme = suitup$/m);
@@ -661,13 +538,10 @@ describe("Ghostty configuration plan", () => {
     const configIds = ["ghostty-app", "ghostty-config"];
     const preceding = await planFor(home, configIds);
     await preceding.engine.run(preceding.plan);
-    const window = readGhostty(home, "conf.d/window.conf")
-      .replace("window-padding-x = 16", "window-padding-x = 4")
-      .replace("window-padding-y = 16", "window-padding-y = 4");
+    const window = readGhostty(home, "conf.d/window.conf");
     const themePath = ghosttyPath(home, "themes/suitup");
-    writeFileSync(ghosttyPath(home, "conf.d/window.conf"), window);
     mkdirSync(dirname(themePath), { recursive: true });
-    writeFileSync(themePath, "# Generated by suitup (ghostty theme preset: suitup)\npalette = 8=#6272a4\n");
+    writeFileSync(themePath, "# Generated by suitup (ghostty theme preset: suitup)\npalette = 8=#123456\n");
 
     const themeIds = ["ghostty-app", "ghostty-theme"];
     const { plan } = await planFor(home, themeIds);
@@ -679,12 +553,12 @@ describe("Ghostty configuration plan", () => {
     expect(result.status).toBe("applied");
     expect(result.output).toContain("Palette saved.");
     expect(result.output).toContain("theme = suitup");
-    expect(readGhostty(home, "themes/suitup")).toContain("palette = 8=#808090");
+    expect(readGhostty(home, "themes/suitup")).toBe(ghosttyTemplate("themes/suitup"));
     expect(readGhostty(home, "conf.d/window.conf")).toBe(window);
     expect(readGhostty(home, "conf.d/appearance.conf")).not.toMatch(/^theme\s*=/m);
   });
 
-  test("review pages exact Ghostty settings at 80x24 and 100x32", async () => {
+  test("review navigates Ghostty sections and pages at 80x24 and 100x32", async () => {
     for (const [columns, rows] of [[80, 24], [100, 32]]) {
       const home = sandbox();
       writeFonts(home, "font-maple-mono-nf-cn");
@@ -705,15 +579,9 @@ describe("Ghostty configuration plan", () => {
           await press("\u001b[C");
           seen += `\n${frame()}`;
         }
-        expect(seen).toContain("super+d → new_split:right");
-        expect(seen).toContain("super+shift+d → new_split:down");
-        expect(seen).toContain(NESTED_CLEAR_REVIEW);
-        expect(seen).toContain("copy-on-select = false");
         for (const target of plan.rows.find(({ id }) => id === "ghostty-config").decision.targets) {
           expect(seen).toContain(target);
         }
-        expect(seen).toContain("theme = suitup");
-        expect(seen).toContain('font-family = "Maple Mono NF CN"');
         await press("\u001b");
         await expect(pending).resolves.toBe("cancel");
       } finally { stdin.write("\u0003"); }

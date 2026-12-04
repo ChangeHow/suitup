@@ -234,13 +234,16 @@ describe("setup flow", () => {
     });
 
     const result = await run(f);
+    const byId = new Map(f.catalog.entries.map((entry) => [entry.id, entry]));
+    const maple = byId.get("font-maple-mono-nf-cn");
+    const monaspace = byId.get("font-monaspace");
 
     expect(result.status).toBe("applied");
-    expect(f.stdout.text).toContain("Font preset: Maple Mono NF CN.");
-    expect(f.stdout.text).toContain('font-family = "Maple Mono NF CN"');
-    expect(f.stdout.text).toContain("Font preset: Monaspace Neon / Argon.");
-    expect(f.stdout.text).toContain('font-family = "Monaspace Neon"');
-    expect(f.stdout.text).toContain('"Monaspace Argon"');
+    expect(f.stdout.text).toContain(`Font preset: ${maple.label}.`);
+    expect(f.stdout.text).toContain(`font-family = "${maple.fontFamily}"`);
+    expect(f.stdout.text).toContain(`Font preset: ${monaspace.label}.`);
+    expect(f.stdout.text).toContain(`font-family = "${monaspace.fontFamilies[0]}"`);
+    expect(f.stdout.text).toContain(`"${monaspace.fontFamilies[1]}"`);
     expect(f.stdout.text).toContain("Suitup does not edit it");
   });
 
@@ -1185,7 +1188,7 @@ esac
       expect(after).not.toMatch(/\x1b_G|\x1b\[31m|\[31m|private-fixture|query-fixture|credential-fixture|at fixture stack/);
       if (interrupted) {
         expect(after).not.toContain("\x1b[48;2;");
-        expect(after).toContain("\x1b[38;2;249;226;175mSuitup: interrupted.");
+        expect(after).toMatch(/\x1b\[38;2;\d+;\d+;\d+mSuitup: interrupted\./);
       } else {
         const outputLines = after.replace(/^\x1b\[\?25h/, "").split("\n");
         expect(outputLines[0]).toBe("");
@@ -1194,10 +1197,10 @@ esac
         expect(outputLines.slice(2, 2 + artwork.length).map(
           (line, index) => line.slice(0, artwork[index].length),
         )).toEqual(artwork);
-        expect(after).toContain("\x1b[38;2;243;139;168mSuitup: setup finished with failures.\x1b[39m");
-        expect(after).toContain("\x1b[38;2;166;227;161m1 succeeded\x1b[39m");
-        expect(after).toContain("\x1b[38;2;249;226;175m1 skipped\x1b[39m");
-        expect(after).toContain("\x1b[38;2;243;139;168m1 failed\x1b[39m");
+        expect(after).toMatch(/\x1b\[38;2;\d+;\d+;\d+mSuitup: setup finished with failures\.\x1b\[39m/);
+        expect(after).toMatch(/\x1b\[38;2;\d+;\d+;\d+m1 succeeded\x1b\[39m/);
+        expect(after).toMatch(/\x1b\[38;2;\d+;\d+;\d+m1 skipped\x1b\[39m/);
+        expect(after).toMatch(/\x1b\[38;2;\d+;\d+;\d+m1 failed\x1b\[39m/);
         expect(text).toContain("Pointer size:");
         expect(text.split("\n").find((line) => line.includes("Suitup:")).indexOf("Suitup:")).toBe(39);
         const report = text.split("\n").slice(2).map((line) => line.slice(39));

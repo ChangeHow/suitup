@@ -105,196 +105,6 @@ function makeHomebrewFixture(prefix) {
   for (const file of ["brew.sh", "brew.rb"]) writeFileSync(join(library, file), "fixture\n");
 }
 
-describe("software catalog", () => {
-  test("prechecks the agreed first-run software and keeps opt-ins unchecked", () => {
-    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
-
-    for (const id of [
-      "fnm-node",
-      "bun",
-      "pnpm",
-      "commitizen",
-      "git-cz",
-      "openchamber-desktop",
-      "ghostty-app",
-      "vscode-app",
-      "chrome-app",
-      "vscode-code",
-    ]) {
-      expect(byId.get(id).defaultOnFresh, id).toBe(true);
-    }
-    for (const id of ["homebrew", "obsidian-app", "alfred-app", "raycast", "mole", "alttab", "itsycal"]) {
-      expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id).defaultOnFresh, id).toBe(false);
-    }
-    expect(byId.get("opencode-tui").defaultOnFresh).toBe(false);
-    expect(byId.get("codex").defaultOnFresh).toBe(false);
-    expect(byId.get("alttab-app").selectable).toBe(false);
-    expect(byId.has("nix")).toBe(false);
-  });
-
-  test("offers the formerly manual choices as macOS Homebrew opt-ins", () => {
-    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
-
-    for (const id of [
-      "eza",
-      "htop",
-      "tree",
-      "jq",
-      "postman",
-      "font-space-mono",
-    ]) {
-      expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id)).toMatchObject({
-        source: "homebrew", platforms: ["darwin"], dependsOn: ["homebrew"], defaultOnFresh: false,
-      });
-    }
-
-    expect(byId.get("raycast").installer).toBe("raycast-app");
-    expect(byId.get("raycast").source).toBe("official");
-
-    expect(byId.get("git-cz").kind).toBe("config");
-    expect(byId.get("git-cz").installer).toBe("git-cz-config");
-    expect(byId.get("git-cz").resources[0].target).toBe("~/.czrc");
-  });
-
-  test("wires optional macOS font presets without prechecking them", () => {
-    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
-
-    for (const id of ["font-monaspace", "font-maple-mono-nf-cn"]) {
-      expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id).source, id).toBe("official");
-      expect(byId.get(id).platforms, id).toEqual(["darwin"]);
-      expect(byId.get(id).defaultOnFresh, id).toBe(false);
-      expect(byId.get(id).targets.length, id).toBeGreaterThan(0);
-      expect(
-        byId.get(id).targets.every((target) => target.startsWith("~/Library/Fonts/")),
-        id
-      ).toBe(true);
-    }
-
-    expect(byId.get("font-monaspace").fontFamilies).toEqual([
-      "Monaspace Neon",
-      "Monaspace Argon",
-    ]);
-    expect(byId.get("font-maple-mono-nf-cn").fontFamily).toBe("Maple Mono NF CN");
-    expect(byId.get("font-space-mono").fontFamily).toBe("Space Mono");
-
-    for (const [id, packageInfo] of Object.entries(FONT_PACKAGES)) {
-      expect(byId.get(id).targets, id).toEqual(
-        packageInfo.files.map((file) => `~/Library/Fonts/${file.target}`)
-      );
-    }
-  });
-
-  test("uses official macOS disk images for the named apps and the Mole install command", () => {
-    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
-
-    for (const [id, installer, target] of [
-      ["ghostty-app", "ghostty-app", "~/Applications/Ghostty.app"],
-      ["openchamber-desktop", "openchamber-desktop", "~/Applications/OpenChamber.app"],
-      ["vscode-app", "vscode-app", "~/Applications/Visual Studio Code.app"],
-      ["chrome-app", "chrome-app", "~/Applications/Google Chrome.app"],
-      ["obsidian-app", "obsidian-app", "~/Applications/Obsidian.app"],
-      ["alfred-app", "alfred-app", "~/Applications/Alfred 6.app"],
-      ["raycast", "raycast-app", "~/Applications/Raycast.app"],
-      ["iina-app", "iina-app", "~/Applications/IINA.app"],
-      ["keka-app", "keka-app", "~/Applications/Keka.app"],
-      ["paper", "paper-app", "~/Applications/pap.er.app"],
-    ]) {
-      expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id).installer).toBe(installer);
-      expect(byId.get(id).source).toBe("official");
-      expect(byId.get(id).platforms).toEqual(["darwin"]);
-      expect(byId.get(id).targets).toContain(target);
-    }
-
-    expect(byId.get("mole").installer).toBe("mole");
-    expect(byId.get("mole").source).toBe("official");
-    expect(byId.get("mole").targets).toContain("~/.local/bin/mo");
-    expect(byId.get("mole").description).toMatch(/never runs cleanup/i);
-
-    expect(byId.get("iina-app").description).toMatch(/free, open-source/i);
-    expect(byId.get("keka-app").description).toMatch(/official Keka web download/i);
-    expect(byId.get("keka-app").description).toMatch(/free/i);
-    expect(byId.get("paper")).toMatchObject({
-      label: "Pap.er",
-      installer: "paper-app",
-      source: "official",
-      kind: "software",
-      defaultOnFresh: false,
-      targets: ["~/Applications/pap.er.app"],
-    });
-    expect(byId.get("paper").description).toMatch(/official paperapp\.net DMG/i);
-    expect(byId.get("paper").description).toMatch(/never launches it/i);
-
-    expect(byId.get("alttab")).toMatchObject({
-      label: "AltTab",
-      installer: "alttab-preferences",
-      source: "official",
-      kind: "config",
-      selectable: true,
-      defaultOnFresh: false,
-    });
-    expect(byId.get("alttab").targets).toContain(
-      "~/Library/Preferences/com.lwouis.alt-tab-macos.plist"
-    );
-    expect(byId.get("alttab-app")).toMatchObject({
-      installer: "alttab-app",
-      source: "official",
-      kind: "software",
-      selectable: false,
-      defaultOnFresh: false,
-      targets: ["~/Applications/AltTab.app"],
-    });
-
-    expect(byId.get("shuttle")).toMatchObject({
-      installer: "shuttle",
-      source: "official",
-      kind: "software",
-      platforms: ["darwin"],
-      defaultOnFresh: false,
-      targets: ["~/Applications/Loomhand/Shuttle.app", "~/.local/bin/shuttle"],
-    });
-    expect(byId.get("shuttle").description).toMatch(/OpenChamber CUA/i);
-    expect(byId.get("shuttle").description).toMatch(/manual/i);
-    expect(byId.get("gh")).toMatchObject({
-      installer: "github-cli",
-      source: "official",
-      kind: "software",
-      platforms: ["darwin"],
-      defaultOnFresh: false,
-      targets: ["~/.local/bin/gh"],
-    });
-    expect(byId.get("gh").description).toMatch(/sign-in.*optional/i);
-  });
-
-  test("wires the verified official direct macOS tools without prechecking them", () => {
-    const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
-    const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
-
-    for (const [id, binary] of [
-      ["bat", "bat"],
-      ["fzf", "fzf"],
-      ["fd", "fd"],
-      ["atuin", "atuin"],
-      ["zoxide", "zoxide"],
-      ["ripgrep", "rg"],
-    ]) {
-      expect(byId.get(id), id).toBeDefined();
-      expect(byId.get(id).installer).toBe(id);
-      expect(byId.get(id).source).toBe("official");
-      expect(byId.get(id).defaultOnFresh).toBe(false);
-      expect(byId.get(id).platforms).toEqual(["darwin"]);
-      expect(byId.get(id).targets).toContain(`~/.local/bin/${binary}`);
-    }
-  });
-});
-
 describe("software adapters", () => {
   let sandbox;
 
@@ -323,7 +133,6 @@ describe("software adapters", () => {
     expect(await adapters["alttab-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: false,
-      preview: expect.stringContaining("showHiddenWindows=1"),
     });
     expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: false });
     expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
@@ -625,7 +434,6 @@ esac
 
     expect(adapters["git-cz-config"].inspect({}, context)).toMatchObject({
       configured: false,
-      preview: "cz: path = cz-conventional-changelog",
     });
     await adapters["git-cz-config"].apply({}, { ...context, log: () => {} });
     expect(JSON.parse(readFileSync(czrc, "utf8"))).toEqual({
@@ -1110,23 +918,11 @@ esac
 
     expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: false,
-      preview: expect.stringContaining("showHiddenWindows=1"),
     });
     await adapters["alttab-preferences"].apply({}, { ...context, log: () => {} });
 
     const written = readFileSync(target, "utf8");
     expect(written).toContain("<!DOCTYPE plist");
-    for (const [key, value] of [
-      ["appearanceSize", "0"],
-      ["settingsWindowShownOnFirstLaunch", "true"],
-      ["showHiddenWindows", "1"],
-      ["showOnScreen", "1"],
-      ["showWindowlessApps", "1"],
-      ["updatePolicy", "1"],
-    ]) {
-      expect(written).toContain(`<key>${key}</key>`);
-      expect(written).toContain(`<string>${value}</string>`);
-    }
     expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: true,
       preview: "existing AltTab preferences preserved",

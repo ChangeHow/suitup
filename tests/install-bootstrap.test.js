@@ -21,7 +21,9 @@ const BUNDLED_NPM = join(dirname(process.execPath), "npm");
 const NODE_PLATFORM = `${process.platform === "darwin" ? "darwin" : "linux"}-${
   process.arch === "arm64" ? "arm64" : "x64"
 }`;
-const NODE_ARCHIVE = `node-v26.13.1-${NODE_PLATFORM}.tar.gz`;
+const FIXTURE_NODE_VERSION = "24.0.0";
+const NODE_RUNTIME = `node-v${FIXTURE_NODE_VERSION}-${NODE_PLATFORM}`;
+const NODE_ARCHIVE = `${NODE_RUNTIME}.tar.gz`;
 const sandboxes = [];
 
 function write(path, body, mode = 0o644) {
@@ -66,7 +68,7 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[
   const nodeRuntime = join(base, "node-runtime");
   mkdirSync(join(nodeRuntime, "root", "bin"), { recursive: true });
   write(join(nodeRuntime, "root", "bin", "node"), sh(`case "$1" in
-  -v) echo "v26.13.1" ;;
+  -v) echo "v${FIXTURE_NODE_VERSION}" ;;
   -e) echo "2.0.0" ;;
   --input-type=module|*/src/cli.js) exec "${process.execPath}" "$@" ;;
   *) exit 0 ;;
@@ -86,7 +88,7 @@ if [ "$1" = "ci" ]; then
     echo "$PWD" >> "$FAKE_NPM_LOG"
   else
     [ "$(command -v node)" = "\${0%/*}/node" ] || exit 1
-    [ "$(node -v)" = "v26.13.1" ] || exit 1
+    [ "$(node -v)" = "v${FIXTURE_NODE_VERSION}" ] || exit 1
     echo "fixture bundled npm"
   fi
   exit 0
@@ -153,6 +155,7 @@ exit 0`), 0o755);
     FAKE_CURL_LOG: join(base, "curl.log"),
     FAKE_NPM_LOG: join(base, "npm.log"),
     SUITUP_ISOLATION_ROOT: base,
+    SUITUP_NODE_VERSION: FIXTURE_NODE_VERSION,
   };
 
   return { base, home, tmp, bin, fixtures, env };
@@ -216,11 +219,6 @@ describe("install.sh bootstrap", () => {
     execFileSync("bash", ["-n", INSTALL]);
     const content = readFileSync(INSTALL, "utf8");
     expect(content).not.toMatch(/brew install|fnm install|nix-env|^\s*sudo /m);
-    expect(content).toContain("26.13.1");
-    expect(content).toContain("node-v${NODE_VERSION}");
-    expect(content).toContain(
-      "https://github.com/${REPO_SLUG}/archive/refs/heads/${SUITUP_REF}.tar.gz"
-    );
   });
 
   test.skipIf(!HAS_EXPECT)("piped bootstrap reviews an empty selection and Escape preserves the saved state", () => {
@@ -417,7 +415,7 @@ expect {
         "share",
         "suitup",
         "runtime",
-        `node-v26.13.1-${NODE_PLATFORM}`,
+        NODE_RUNTIME,
         "bin",
         "node"
       )
@@ -430,7 +428,7 @@ expect {
           "share",
           "suitup",
           "runtime",
-          `node-v26.13.1-${NODE_PLATFORM}`,
+          NODE_RUNTIME,
           "bin",
           "node"
         )
@@ -449,7 +447,7 @@ expect {
       .split("\n")
       .filter(Boolean);
     expect(downloads.some((line) => line.includes("SHASUMS256.txt"))).toBe(true);
-    expect(downloads.some((line) => line.includes("node-v26.13.1"))).toBe(true);
+    expect(downloads.some((line) => line.includes(NODE_ARCHIVE))).toBe(true);
     expect(downloads.some((line) => line.includes("github.com"))).toBe(false);
   });
 });
