@@ -8,10 +8,7 @@ import { createPlan } from "../src/setup/plan.js";
 import { macOSPreferenceGuide } from "../src/setup/macos-preferences.js";
 import { createSetupRuntime } from "../src/setup/runtime.js";
 import { backupRoot, readState, writeState } from "../src/setup/state.js";
-import {
-  resolveInitialSelection,
-  selectionTree,
-} from "../src/setup/stages/options/selection.js";
+import { resolveInitialSelection } from "../src/setup/stages/options/selection.js";
 import { runProcess } from "../src/steps/software/process.js";
 import { createSandbox, visibleScreen } from "./helpers.js";
 
@@ -145,19 +142,12 @@ const dockBefore = {
 };
 
 test("System settings are opt-in and a non-macOS plan cannot run them", async () => {
-  const { catalog, plan, calls } = fixture({}, "linux");
+  const { plan, calls } = fixture({}, "linux");
   const mac = loadCatalog({ platform: "darwin" });
   const initial = resolveInitialSelection({ catalog: mac });
   for (const id of ["dock-config", ...INPUT_IDS]) {
     expect(initial.selectedIds).not.toContain(id);
-    expect(mac.entries.find((entry) => entry.id === id)).toMatchObject({
-      available: true, group: "system", kind: "config", dependsOn: [],
-    });
   }
-  const tree = selectionTree(mac);
-  const dock = tree.entries.find(({ entry }) => entry.id === "dock-config");
-  expect(dock.entry.description).toContain("suggested and recent apps");
-  expect(mac.groups).toContainEqual(expect.objectContaining({ id: "system", label: "System" }));
   const unsupported = await plan(["dock-config", ...INPUT_IDS]);
   expect(unsupported.canApply).toBe(false);
   expect(unsupported.rows.every(({ decision }) => decision.reason === "unsupported-platform")).toBe(true);

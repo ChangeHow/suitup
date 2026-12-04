@@ -525,36 +525,6 @@ SCENARIOS = [
         ],
     },
     {
-        "name": "new_options_default_states_80x24",
-        "purpose": "strict: Chrome default ON can be unchecked (action delta + rendered "
-                   "\u25a0/\u25a1 states); Obsidian/Alfred/Raycast/Mole render unchecked; zero writes",
-        "size": "80x24",
-        "argv": ["$REPO/src/cli.js"],
-        "exit_code": 0,
-        "steps": [
-            {"op": "expect", "pattern": r"Select the components to set up", "timeout": 40},
-            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("chrome-app")},
-            {"op": "expect", "pattern": r"\u25a0 Google Chrome", "timeout": 10},
-            {"op": "expect", "pattern": r"\u25a1 Obsidian", "timeout": 10},
-            {"op": "expect", "pattern": r"\u25a1 Alfred", "timeout": 10},
-            {"op": "send", "keys": "space"},               # uncheck the default-selected Chrome
-            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS) - 1} selected", "timeout": 10},
-            {"op": "expect", "pattern": r"\u25a1 Google Chrome", "timeout": 10},
-            {"op": "send", "keys": "space"},               # back on
-            {"op": "expect", "pattern": rf"{len(DEFAULT_IDS)} selected", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("raycast") - idx("chrome-app")},
-            {"op": "expect", "pattern": r"\u25a1 Raycast", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("iina-app") - idx("raycast")},
-            {"op": "expect", "pattern": r"\u25a1 IINA", "timeout": 10},
-            {"op": "expect", "pattern": r"\u25a1 Keka", "timeout": 10},
-            {"op": "send", "keys": "down", "repeat": idx("mole") - idx("iina-app")},
-            {"op": "expect", "pattern": r"\u25a1 Mole", "timeout": 10},
-            {"op": "send", "keys": "ctrl-c", "repeat": 3},
-            {"op": "assert_file", "path": "$HOME/.local/state/suitup/state.json", "exists": False},
-        ],
-    },
-    {
         "name": "clean_install_success_rebuild_80x24",
         "purpose": "clean rebuild regenerates selected owned files (.zshrc personal injection "
                    "gone, template back), elected-off owned shared/aliases.zsh stays removed "

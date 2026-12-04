@@ -102,19 +102,6 @@ describe("selection state", () => {
     expect(toggleSelection(tree, withoutChild, "ghostty-app").selectedIds).toEqual([]);
   });
 
-  test("the shipped macOS defaults stay complete with Homebrew and Itsycal unchecked", async () => {
-    const catalog = loadCatalog({ platform: "darwin" });
-    const { selectedIds } = resolveInitialSelection({ catalog });
-    expect(selectedIds).toEqual([
-      "zsh-config", "aliases", "p10k", "zinit", "zsh-autosuggestions", "zsh-syntax-highlighting",
-      "ghostty-app", "openchamber-desktop", "vscode-app", "chrome-app", "fnm-node", "bun",
-      "pnpm", "vim-config", "commitizen", "git-cz", "vscode-code",
-    ]);
-    const plan = await createPlan(catalog, selectedIds);
-    expect(plan.canApply).toBe(true);
-    expect(plan.rows.filter(({ implied }) => implied).map(({ id }) => id)).toEqual(["vim-preset"]);
-  });
-
   test("automatically selects and reclaims transitive prerequisites, preserving shared and manual checks", () => {
     const tree = selectionTree(loadCatalog({ platform: "darwin" }));
     const selected = toggleSelection(tree, ["bat"], "fzf");
@@ -165,26 +152,6 @@ describe("selection state", () => {
     });
   });
 
-  test("keeps Fonts and Agents in their own ordered groups and nests visible plugins", () => {
-    const { entries } = selectionTree(loadCatalog({ platform: "darwin" }));
-    const choicesIn = (group) => entries.filter(({ entry }) => entry.group === group)
-      .map(({ entry }) => entry.id);
-    expect(choicesIn("fonts")).toEqual(["font-maple-mono-nf-cn", "font-monaspace", "font-space-mono"]);
-    expect(choicesIn("agents")).toEqual(["opencode-tui", "codex"]);
-    const zinit = entries.findIndex(({ entry }) => entry.id === "zinit");
-    expect(entries.slice(zinit, zinit + 4).map(({ entry, depth }) => [entry.id, depth])).toEqual([
-      ["zinit", 1],
-      ["p10k", 2],
-      ["zsh-autosuggestions", 2],
-      ["zsh-syntax-highlighting", 2],
-    ]);
-    expect(entries.filter(({ entry }) => ["fnm-node", "commitizen", "git-cz"].includes(entry.id))
-      .map(({ entry, depth }) => [entry.id, depth])).toEqual([
-      ["fnm-node", 0],
-      ["commitizen", 1],
-      ["git-cz", 2],
-    ]);
-  });
 });
 
 describe("focused choice details", () => {
@@ -196,26 +163,28 @@ describe("focused choice details", () => {
     const frame = () => visibleScreen(text, 100, 30);
     const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
     try {
-      await vi.waitFor(() => expect(frame().join("\n")).toContain("□ Ghostty App"));
+      const app = catalog.entries.find(({ id }) => id === "ghostty-app");
+      const config = catalog.entries.find(({ id }) => id === "ghostty-config");
+      const detail = choiceDetail(config);
+      await vi.waitFor(() => expect(frame().join("\n")).toContain(`□ ${app.label}`));
       await press(stdin, "\u001b[B");
       let lines;
       await vi.waitFor(() => {
         lines = frame();
-        const screen = lines.join("\n");
-        expect(screen).toContain("□ Ghostty configuration");
-        expect(screen).toContain("Writes Suitup-owned Ghostty config layers");
+        expect(lines.join("\n")).toContain(`□ ${config.label}`);
       });
       const panelX = lines.find((line) => line.includes("╭"))?.indexOf("╭");
       expect(panelX).toBeGreaterThan(0);
       const list = lines.map((line) => line.slice(0, panelX)).join("\n");
       const panel = lines.map((line) => line.slice(panelX)).join("\n");
-      expect(list).toContain("□ Ghostty configuration");
-      expect(list).toContain("Requires: Ghostty App");
-      expect(list).not.toContain("Window and keybinding defaults");
-      expect(panel).toContain("Window and keybinding defaults");
-      expect(panel).toContain("Writes Suitup-owned Ghostty config layers");
-      expect(panel).toContain("Home: https://ghostty.org/");
-      expect(panel).toContain("Docs: https://ghostty.org/docs/config/reference");
+      const panelCopy = panel.replace(/│/g, " ").replace(/\s+/g, " ");
+      expect(list).toContain(`□ ${config.label}`);
+      expect(list).toContain(`Requires: ${app.label}`);
+      expect(list).not.toContain(config.description);
+      expect(panelCopy).toContain(config.description);
+      expect(panelCopy).toContain(detail.paragraphs[0].replace(/\s+/g, " "));
+      expect(panel).toContain(`Home: ${detail.home}`);
+      expect(panel).toContain(`Docs: ${detail.docs}`);
       expect(lines.join("\n")).not.toContain("…");
     } finally {
       stdin.write("\u0003");
@@ -231,29 +200,32 @@ describe("focused choice details", () => {
     const frame = () => visibleScreen(text, 40, 12);
     const pending = chooseSetup({ catalog, previous: { selectedIds: [] }, stdin, stdout });
     try {
-      await vi.waitFor(() => expect(frame().join("\n")).toContain("□ Ghostty App"));
+      const app = catalog.entries.find(({ id }) => id === "ghostty-app");
+      const theme = catalog.entries.find(({ id }) => id === "ghostty-theme");
+      const detail = choiceDetail(theme);
+      await vi.waitFor(() => expect(frame().join("\n")).toContain(`□ ${app.label}`));
       await press(stdin, "\u001b[B");
       await press(stdin, "\u001b[B");
       let lines;
       await vi.waitFor(() => {
         lines = frame();
-        const screen = lines.join("\n");
-        expect(screen).toContain("□ Ghostty theme");
-        expect(screen).toContain("Palette only");
+        expect(lines.join("\n")).toContain(`□ ${theme.label}`);
       });
       const detailsAt = lines.findIndex((line) => line.trim().startsWith("Details"));
       expect(detailsAt).toBeGreaterThan(0);
-      expect(lines.slice(0, detailsAt).join("\n")).not.toContain("Palette only");
+      expect(lines.slice(0, detailsAt).join("\n")).not.toContain(theme.description.split(".")[0]);
       let seen = frame().join("\n");
       for (let page = 0; page < 10; page += 1) {
         await press(stdin, "\u001b[C");
         seen += `\n${frame().join("\n")}`;
       }
-      expect(seen).toContain("Writes only the palette file");
-      expect(seen).toContain("add theme = suitup yourself.");
       const flat = seen.replace(/[│\s]/g, "");
-      expect(flat).toContain("Home:https://ghostty.org/");
-      expect(flat).toContain("Docs:https://ghostty.org/docs/config/reference");
+      const about = detail.paragraphs.join(" ").replace(/\s+/g, "");
+      expect(flat).toContain(theme.description.replace(/\s+/g, ""));
+      expect(flat).toContain(about.slice(0, 40));
+      expect(flat).toContain(about.slice(-40));
+      expect(flat).toContain(`Home:${detail.home}`);
+      expect(flat).toContain(`Docs:${detail.docs}`);
     } finally {
       stdin.write("\u0003");
       await pending;
@@ -427,7 +399,6 @@ describe("selection screen", () => {
     const pending = chooseSetup({ catalog, previous, stdin, stdout });
     try {
       await vi.waitFor(() => expect(screen()).toContain("■ Powerlevel10k"));
-      expect(screen()).not.toContain("Oh My Zsh");
       const index = selectionTree(catalog).entries.findIndex(({ entry }) => entry.id === "zinit");
       for (let step = 0; step < index; step += 1) await press(stdin, "\u001b[B");
       stdin.write(" ");

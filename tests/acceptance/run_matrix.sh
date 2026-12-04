@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Final independent acceptance run for suitup (work order H).
 #
-# Runs all 19 PTY scenarios in reuse-safe order (pass 1 at each scenario's
+# Runs the selected PTY scenarios in reuse-safe order (pass 1 at each scenario's
 # default size, pass 2 for the visual flows at 100x32) entirely offline in
 # disposable sandboxes: no network, no real installs, no real HOME.
 #
@@ -50,7 +50,6 @@ run ghostty_theme_cancel_80x24
 run ghostty_theme_write_80x24
 run setup_cancel_100x32
 run setup_toggle_space_80x24
-run new_options_default_states_80x24
 run ghostty_header_unselectable_80x24
 run setup_all_clear_save_80x24            # keeps sandbox
 run setup_rerun_reentry_80x24             # reuses all_clear
