@@ -134,7 +134,6 @@ describe("software adapters", () => {
     expect(await adapters["alttab-preferences"].inspect({}, context)).toMatchObject({
       configured: false,
     });
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: false });
     expect(await adapters["github-cli"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["openchamber-desktop"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["ghostty-app"].inspect({}, context)).toEqual({ installed: false });
@@ -176,9 +175,6 @@ describe("software adapters", () => {
     }
     const alfred = join(sandbox, "Applications", "Alfred 5.app");
     makeAppBundle(alfred);
-    const shuttle = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
-    makeAppBundle(shuttle, { executable: "shuttle" });
-    symlinkSync(join(shuttle, "Contents", "MacOS", "shuttle"), join(sandbox, ".local", "bin", "shuttle"));
     mkdirSync(join(sandbox, "Library", "Fonts"), { recursive: true });
     for (const file of [
       ...FONT_PACKAGES["font-monaspace"].files,
@@ -202,7 +198,6 @@ describe("software adapters", () => {
     expect(adapters["fnm-node"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["vscode-app"].inspect({}, context)).toMatchObject({ installed: true });
     expect(await adapters["alttab-app"].inspect({}, context)).toMatchObject({ installed: true });
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: true });
     expect(adapters["github-cli"].inspect({}, context)).toEqual({ installed: true });
     expect(await adapters["openchamber-desktop"].inspect({}, context)).toMatchObject({ installed: true });
     expect(await adapters["ghostty-app"].inspect({}, context)).toEqual({
@@ -727,132 +722,6 @@ esac
     expect(await adapter.inspect({}, context)).toMatchObject({ installed: true, targets: [userApp] });
     expect(existsSync(sharedApp)).toBe(true);
     expect(existsSync(executable)).toBe(false);
-  });
-
-  test("installs Shuttle from the official archive with checksum validation and no daemon start", async () => {
-    const downloads = [];
-    const archives = new Map();
-    const download = vi.fn(async (url, destination) => {
-      downloads.push(url);
-      if (url.endsWith(".tar.gz")) {
-        const body = "shuttle-archive";
-        archives.set(url, body);
-        writeFileSync(destination, body);
-        return;
-      }
-      if (url.endsWith("SHA256SUMS")) {
-        const archiveUrl = [...archives.keys()][0];
-        const asset = basename(archiveUrl);
-        const hash = createHash("sha256").update(archives.get(archiveUrl)).digest("hex");
-        writeFileSync(destination, `${hash}  ${asset}\n`);
-        return;
-      }
-      throw new Error(`Unexpected download: ${url}`);
-    });
-    let incomplete = true;
-    const runProcess = vi.fn(async (command, args, options) => {
-      if (command === "/usr/bin/plutil") return readFixturePlist(command, args, options);
-      if (command === "/usr/bin/sw_vers") {
-        return { code: 0, stdout: "15.0\n", stderr: "" };
-      }
-      if (command === "tar") {
-        const destination = args[args.indexOf("-C") + 1];
-        const bundle = join(destination, "Shuttle.app");
-        makeAppBundle(bundle, { executable: "shuttle" });
-        if (incomplete) rmSync(join(bundle, "Contents", "MacOS", "shuttle"));
-        return { code: 0, stdout: "", stderr: "" };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-    const adapters = createSoftwareAdapters({ runProcess, download, fetchJson: vi.fn() });
-    const context = makeContext(sandbox);
-    const app = join(sandbox, "Applications", "Loomhand", "Shuttle.app");
-    const bin = join(sandbox, ".local", "bin", "shuttle");
-    const command = join(app, "Contents", "MacOS", "shuttle");
-    mkdirSync(app, { recursive: true });
-    mkdirSync(dirname(bin), { recursive: true });
-    symlinkSync(command, bin);
-
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
-      installed: false,
-      preview: `Reinstall incomplete Shuttle at ${app}`,
-    });
-    await expect(adapters.shuttle.apply({}, context)).rejects.toThrow(/incomplete Shuttle\.app bundle/);
-    expect(readdirSync(app)).toEqual([]);
-    expect(readdirSync(dirname(app))).toEqual(["Shuttle.app"]);
-    expect(readlinkSync(bin)).toBe(command);
-    expect(existsSync(bin)).toBe(false);
-    downloads.length = 0;
-    incomplete = false;
-    rmSync(bin);
-    const link = fs.symlinkSync;
-    const failCommandLink = vi.spyOn(fs, "symlinkSync").mockImplementation((target, destination, type) => {
-      if (destination === bin) throw new Error("Shuttle link creation failed");
-      return link(target, destination, type);
-    });
-    syncBuiltinESMExports();
-    try {
-      await expect(adapters.shuttle.apply({}, context)).rejects.toThrow("Shuttle link creation failed");
-    } finally {
-      failCommandLink.mockRestore();
-      syncBuiltinESMExports();
-    }
-    expect(existsSync(command)).toBe(true);
-    expect(existsSync(bin)).toBe(false);
-
-    expect(downloads).toEqual([
-      "https://github.com/loomhand/shuttle/releases/download/v0.1.62/shuttle-v0.1.62-macos-arm64.tar.gz",
-      "https://github.com/loomhand/shuttle/releases/download/v0.1.62/SHA256SUMS",
-    ]);
-    expect(readdirSync(dirname(app))).toEqual(["Shuttle.app"]);
-    expect(
-      runProcess.mock.calls.some(([command]) => String(command).includes("serve"))
-    ).toBe(false);
-
-    downloads.length = 0;
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
-      installed: false,
-      preview: `Repair Shuttle command link at ${bin}`,
-    });
-    await adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} });
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({ installed: true });
-    expect(readlinkSync(bin)).toBe(command);
-    expect(existsSync(bin)).toBe(true);
-    expect(downloads).toEqual([]);
-
-    rmSync(bin);
-    makeExecutable(bin, "user command");
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
-      installed: false,
-      blocked: true,
-      blockReason: expect.stringContaining(bin),
-    });
-    await expect(adapters.shuttle.apply({}, context)).rejects.toThrow(/different shuttle command/);
-    expect(readFileSync(bin, "utf8")).toBe("user command");
-    expect(downloads).toEqual([]);
-  });
-
-  test("blocks Shuttle from installing older than macOS 13.5", async () => {
-    const runProcess = vi.fn(async () => ({
-      code: 0,
-      stdout: "13.4\n",
-      stderr: "",
-    }));
-    const adapters = createSoftwareAdapters({
-      runProcess,
-      download: vi.fn(),
-      fetchJson: vi.fn(),
-    });
-    const context = makeContext(sandbox);
-
-    expect(await adapters.shuttle.inspect({}, context)).toMatchObject({
-      installed: false,
-      blocked: true,
-      blockReason: "Shuttle requires macOS 13.5 or later",
-    });
-    await expect(
-      adapters.shuttle.apply({ id: "shuttle" }, { ...context, log: () => {} })
-    ).rejects.toThrow(/13\.5/);
   });
 
   test("installs GitHub CLI from the official macOS asset using its checksums", async () => {

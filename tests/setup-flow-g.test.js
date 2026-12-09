@@ -271,9 +271,9 @@ describe("setup flow", () => {
     expect(f.ui.runSetupSession.mock.calls[0][0].previous).toEqual(previous);
   });
 
-  test("drops a retired Oh My Zsh choice only when the remaining choices are accepted", async () => {
+  test("drops retired built-in choices only when the remaining choices are accepted", async () => {
     const f = await fixture();
-    const previous = { selectedIds: ["oh-my-zsh", "zsh-config"] };
+    const previous = { selectedIds: ["oh-my-zsh", "zsh-config", "shuttle"] };
     const { writeState } = await import("../src/setup/state.js");
     await writeState(previous.selectedIds, f.context);
 

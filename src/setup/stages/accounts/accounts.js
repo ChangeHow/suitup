@@ -17,14 +17,6 @@ function localGh(context) {
   return join(context.home, ".local", "bin", "gh");
 }
 
-function shuttleAppDir(context) {
-  return context.env.SHUTTLE_APP_DIR || join(context.home, "Applications", "Loomhand");
-}
-
-function shuttleAppPath(context) {
-  return join(shuttleAppDir(context), "Shuttle.app");
-}
-
 function executablePath(path) {
   try {
     accessSync(path, constants.X_OK);
@@ -159,7 +151,7 @@ function missingExecutables(requires, context, env) {
 
 /**
  * Read-only account status and explicit follow-ups. Suitup's built-in actions
- * never create SSH keys, grant permissions, or launch Shuttle.
+ * never create SSH keys or grant permissions.
  */
 export function createAccountsService({
   context,
@@ -213,18 +205,6 @@ export function createAccountsService({
             ? `${ssh.count} public key file${ssh.count === 1 ? "" : "s"} in ~/.ssh.`
             : "No public key files in ~/.ssh. Suitup does not create or upload keys.",
         ssh,
-      });
-    }
-
-    if (ready("shuttle")) {
-      const app = shuttleAppPath(context);
-      items.push({
-        id: "shuttle-permissions",
-        kind: "shuttle",
-        title: "Shuttle permissions",
-        status: "info",
-        detail: `Grant Accessibility and Screen Recording to ${app}, then run "shuttle mcp" yourself. Suitup did not launch Shuttle or grant permissions.`,
-        shuttle: { app },
       });
     }
 

@@ -9,7 +9,6 @@ import { deepFreeze } from "./immutable.js";
 
 const DEFAULT_INSPECT = async () => ({});
 const USER_APPLICATIONS = "~/Applications/";
-const SHUTTLE_APPLICATIONS = "~/Applications/Loomhand/";
 export const SPOTLIGHT_SHORTCUT_ID = "spotlight-shortcut";
 
 export function isSpotlightLauncher(id) {
@@ -18,10 +17,7 @@ export function isSpotlightLauncher(id) {
 
 /** Keep Review targets on the same explicit applications root the adapters use. */
 function applicationTarget(target, applicationsDir) {
-  if (!applicationsDir) return target;
-  if (!target.startsWith(USER_APPLICATIONS) || target.startsWith(SHUTTLE_APPLICATIONS)) {
-    return target;
-  }
+  if (!applicationsDir || !target.startsWith(USER_APPLICATIONS)) return target;
   return join(applicationsDir, target.slice(USER_APPLICATIONS.length));
 }
 
