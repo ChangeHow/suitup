@@ -9,7 +9,6 @@ function statusLabel(item) {
   if (item.status === "needs-attention") return "needs attention";
   if (item.status === "skipped") return "skipped";
   if (item.kind === "ssh") return "read-only";
-  if (item.kind === "shuttle") return "manual";
   return "info";
 }
 

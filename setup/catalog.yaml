@@ -570,19 +570,6 @@ entries:
     targets:
       - ~/.local/bin/mo
 
-  - id: shuttle
-    label: Shuttle
-    description: Runtime for OpenChamber CUA on macOS 13.5+. Permissions and MCP setup are manual.
-    group: developer-tools
-    source: official
-    installer: shuttle
-    kind: software
-    platforms: [darwin]
-    defaultOnFresh: false
-    targets:
-      - ~/Applications/Loomhand/Shuttle.app
-      - ~/.local/bin/shuttle
-
   - id: gh
     label: GitHub CLI
     description: Work with GitHub from the terminal. Sign-in is optional.

@@ -61,8 +61,6 @@ const KEKA_APP = "Keka.app";
 const KEKA_DMG_URL = "https://d.keka.io/";
 const MOLE_INSTALL_URL = "https://raw.githubusercontent.com/tw93/mole/main/install.sh";
 const MOLE_COMMAND = "mo";
-const SHUTTLE_VERSION = "v0.1.62";
-const SHUTTLE_APP = "Shuttle.app";
 const GITHUB_CLI_VERSION = "2.106.0";
 const OPENCODE_PACKAGE = "@opencode/cli";
 const CODEX_PACKAGE = "@openai/codex";
@@ -467,19 +465,6 @@ async function macosMajorVersion(context, deps) {
     });
     const match = String(result?.stdout ?? "").match(/^(\d+)(?:\.|$)/m);
     return match ? Number(match[1]) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function macosVersionParts(context, deps) {
-  try {
-    const result = await deps.runProcess("/usr/bin/sw_vers", ["-productVersion"], {
-      env: context.env,
-      signal: context.signal,
-    });
-    const match = String(result?.stdout ?? "").match(/^(\d+)(?:\.(\d+))?/m);
-    return match ? { major: Number(match[1]), minor: Number(match[2] ?? 0) } : null;
   } catch {
     return null;
   }
@@ -1596,95 +1581,6 @@ function moleAdapter(deps) {
   };
 }
 
-function shuttleRoots(context) {
-  const directory =
-    context.env.SHUTTLE_APP_DIR || join(context.home, "Applications", "Loomhand");
-  const shared = context.env.SHUTTLE_APP_DIR ? [] : applicationsDirs(context).slice(1);
-  return [directory, ...shared.flatMap((root) => [join(root, "Loomhand"), root])];
-}
-
-function shuttleBinPath(context) {
-  const prefix = context.env.SHUTTLE_PREFIX || join(context.home, ".local");
-  return join(prefix, "bin", "shuttle");
-}
-
-function shuttleArchiveUrl(context) {
-  const arch = context.arch === "arm64" ? "arm64" : "x64";
-  return {
-    asset: `shuttle-${SHUTTLE_VERSION}-macos-${arch}.tar.gz`,
-    base: `https://github.com/loomhand/shuttle/releases/download/${SHUTTLE_VERSION}`,
-  };
-}
-
-function shuttleAdapter(deps) {
-  const desktop = managedApp(deps, {
-    name: SHUTTLE_APP,
-    roots: shuttleRoots,
-    executableName: "shuttle",
-    async resolveBlock(context) {
-      const version = await macosVersionParts(context, deps);
-      if (version && (version.major < 13 || (version.major === 13 && version.minor < 5))) {
-        return "Shuttle requires macOS 13.5 or later";
-      }
-      return null;
-    },
-    async prepare(context, workDirectory, destination) {
-      const { asset, base } = shuttleArchiveUrl(context);
-      const archive = join(workDirectory, asset);
-      const checksums = join(workDirectory, "SHA256SUMS");
-      for (const [file, path] of [[asset, archive], ["SHA256SUMS", checksums]]) {
-        await deps.download(`${base}/${file}`, path, { fetchImpl: deps.fetchImpl, signal: context.signal });
-      }
-      const expected = parseChecksum(readFileSync(checksums, "utf8"), asset);
-      if (!expected) throw new Error(`No SHA-256 checksum found for ${asset}`);
-      if (sha256File(archive) !== expected) {
-        throw new Error(`Checksum mismatch for ${asset}`);
-      }
-      await extractTarGz(archive, destination, context, deps);
-    },
-  });
-
-  function launcher(context, executable) {
-    const bin = shuttleBinPath(context);
-    if (!pathExists(bin)) return { bin };
-    if (executable && isSymlinkTo(bin, executable) && isExecutable(bin)) return { bin, ready: true };
-    const owned = shuttleRoots(context).some((root) =>
-      isSymlinkTo(bin, join(root, SHUTTLE_APP, "Contents", "MacOS", "shuttle"))
-    );
-    return owned ? { bin, replace: true } : { bin, blocked: `A different shuttle command exists at ${bin}; left unchanged.` };
-  }
-
-  return {
-    lane: "applications",
-    async inspect(_entry, context) {
-      const { installed, target, executable, blocked, preview } = await desktop.inspectLocation(context);
-      const link = launcher(context, executable);
-      if (blocked || link.blocked) return { installed: false, blocked: true, blockReason: blocked || link.blocked };
-      if (link.ready) return { installed: true, targets: [installed, link.bin] };
-      const targets = [installed || target, link.bin];
-      if (installed) return { installed: false, targets, preview: `Repair Shuttle command link at ${link.bin}` };
-      if (preview) return { installed: false, targets, preview };
-      return { installed: false, targets };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") throw new Error("The Shuttle installer is scoped to macOS");
-      const initial = launcher(context);
-      if (initial.blocked) throw new Error(initial.blocked);
-      const { executable } = await desktop.apply(entry, context);
-      const link = launcher(context, executable);
-      if (link.blocked) throw new Error(link.blocked);
-      if (link.ready) return;
-
-      if (!isExecutable(executable)) throw new Error(`Shuttle's executable is missing at ${executable}`);
-      if (link.replace) rmSync(link.bin);
-      ensureShim(link.bin, executable);
-      if (!launcher(context, executable).ready) {
-        throw new Error(`Shuttle's command link does not point to its executable: ${link.bin}`);
-      }
-    },
-  };
-}
-
 function githubCliArchive(context) {
   const arch = context.arch === "arm64" ? "arm64" : "amd64";
   return {
@@ -1932,7 +1828,6 @@ export function createSoftwareAdapters({
     zoxide: directToolAdapter("zoxide", deps),
     ripgrep: directToolAdapter("ripgrep", deps),
     mole: moleAdapter(deps),
-    shuttle: shuttleAdapter(deps),
     "github-cli": githubCliAdapter(deps),
     pnpm: pnpmAdapter(deps),
     commitizen: commitizenAdapter(deps),

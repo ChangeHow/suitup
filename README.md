@@ -39,7 +39,7 @@ Choices are grouped as in the picker. Some are checked on a first run; review an
 - **Ghostty:** Ghostty app, configuration and theme. A managed appearance keeps the activated Maple Mono NF CN or Monaspace Neon primary font and adds macOS system PingFang SC as a Chinese glyph fallback; with no font preset, Ghostty's default font and system fallback stay unchanged.
 - **Apps:** OpenChamber Desktop, VS Code, Google Chrome, Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste and Bitwarden.
 - **Fonts:** Maple Mono NF CN, Monaspace Neon / Argon and Space Mono.
-- **Developer tools:** fnm and Node.js, Bun, pnpm, bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, htop, tree, jq, Vim configuration, Commitizen and git-cz.
+- **Developer tools:** fnm and Node.js, Bun, pnpm, bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, GitHub CLI, htop, tree, jq, Vim configuration, Commitizen and git-cz.
 - **Agents:** OpenCode TUI and Codex CLI.
 - **Integrations:** VS Code command.
 - **System:** Dock, pointer size, trackpad tap-to-click and three-finger drag settings.

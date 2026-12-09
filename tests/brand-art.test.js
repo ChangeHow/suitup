@@ -18,7 +18,7 @@ function parseColorCells(line) {
 
 const tasks = "Tasks: 1 succeeded, 0 skipped, 0 failed.";
 const manual = "Manual install required: Example Tool. Suitup did not install these.";
-const accounts = "Accounts & access: Git identity needs attention; Shuttle permissions manual follow-up.";
+const accounts = "Accounts & access: Git identity needs attention; GitHub CLI sign-in was skipped.";
 const diagnostic = `Clean & Install backup: /tmp/${"目录".repeat(17)}/suitup-backups.`;
 const longUrl = `https://example.invalid/${"long-segment/".repeat(8)}manual`;
 const recipe = 'Font preset: Example Font. Add font-family = "Example Font" to the Ghostty config.';

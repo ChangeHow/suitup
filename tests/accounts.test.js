@@ -87,7 +87,7 @@ describe("accounts service", () => {
     const runProcess = vi.fn();
     const accounts = createAccountsService({ context: context(), runProcess });
 
-    expect(await accounts.plan({ selectedIds: ["shuttle"], summary: summary("git-cz") })).toEqual({ items: [] });
+    expect(await accounts.plan({ selectedIds: ["bat"], summary: summary("git-cz") })).toEqual({ items: [] });
     expect(runProcess).not.toHaveBeenCalled();
 
     const complete = gitRunProcess({ name: "Ada", email: "ada@example.test" });
@@ -136,18 +136,18 @@ describe("accounts service", () => {
     expect(fake.runProcess).not.toHaveBeenCalled();
   });
 
-  test("GitHub CLI and Shuttle remain eligible after a partial failure without Git", async () => {
+  test("GitHub CLI and SSH remain eligible after a partial failure without Git", async () => {
     const runProcess = vi.fn(async (command, args) => {
       expect([command, ...args]).toEqual(["gh", "auth", "status", "--hostname", "github.com"]);
       return { stdout: "" };
     });
     const accounts = createAccountsService({ context: context(), runProcess });
     const result = await accounts.plan({
-      selectedIds: ["gh", "shuttle"],
-      summary: { ...summary("gh", "shuttle"), status: "failed", failed: ["cursor-size"] },
+      selectedIds: ["gh"],
+      summary: { ...summary("gh"), status: "failed", failed: ["cursor-size"] },
     });
     expect(result.items.map(({ id, status }) => [id, status])).toEqual([
-      ["github", "done"], ["ssh", "info"], ["shuttle-permissions", "info"],
+      ["github", "done"], ["ssh", "info"],
     ]);
     expect(runProcess).toHaveBeenCalledTimes(1);
   });
@@ -225,7 +225,7 @@ describe("accounts service", () => {
     expect(fake.config.get("user.email")).toBe("ada@example.test");
   });
 
-  test("reports GitHub auth, read-only SSH presence, and Shuttle manual instructions", async () => {
+  test("reports GitHub auth and read-only SSH presence", async () => {
     mkdirSync(join(sandbox, ".ssh"));
     const pub = join(sandbox, ".ssh", "id_ed25519.pub");
     writeFileSync(pub, "ssh-ed25519 not-a-real-key\n");
@@ -240,19 +240,15 @@ describe("accounts service", () => {
     });
 
     const plan = await accounts.plan({
-      selectedIds: ["gh", "shuttle"],
-      summary: summary("gh", "shuttle"),
+      selectedIds: ["gh"],
+      summary: summary("gh"),
     });
 
     expect(plan.items.map((item) => [item.id, item.status, item.kind])).toEqual([
       ["github", "done", "gh"],
       ["ssh", "info", "ssh"],
-      ["shuttle-permissions", "info", "shuttle"],
     ]);
     expect(plan.items.find((item) => item.id === "ssh").detail).toContain("1 public key file");
-    expect(plan.items.find((item) => item.id === "shuttle-permissions").detail).toContain(
-      "shuttle mcp"
-    );
     expect(readFileSync(pub, "utf8")).toBe("ssh-ed25519 not-a-real-key\n");
   });
 
@@ -312,14 +308,6 @@ describe("accounts view", () => {
       status: "info",
       detail: "1 public key file in ~/.ssh.",
     },
-    {
-      id: "shuttle-permissions",
-      kind: "shuttle",
-      title: "Shuttle permissions",
-      status: "info",
-      detail:
-        "Grant Accessibility and Screen Recording to ~/Applications/Loomhand/Shuttle.app, then run \"shuttle mcp\" yourself.",
-    },
   ];
 
   test("shows action hints and combined finish keys at 80x24 and 100x32", () => {
@@ -338,7 +326,6 @@ describe("accounts view", () => {
       expect(output).toContain("needs attention");
       expect(output).toContain("done");
       expect(output).toContain("read-only");
-      expect(output).toContain("manual");
       expect(output).toContain("enter edit");
       expect(output).toContain("s skip");
       expect(output).toContain("f finish");
@@ -350,12 +337,12 @@ describe("accounts view", () => {
     }
   });
 
-  test("omits enter for manual/read-only rows and keeps their guidance", () => {
+  test("omits enter for the read-only SSH row and keeps its guidance", () => {
     for (const [columns, rows] of [[80, 24], [100, 32]]) {
       const output = renderToString(
         createElement(AccountsView, {
           items,
-          focusIndex: 3,
+          focusIndex: 2,
           columns,
           rows,
         }),
@@ -364,7 +351,7 @@ describe("accounts view", () => {
 
       expect(output).not.toContain("enter edit");
       expect(output).not.toContain("enter sign in");
-      expect(output).toContain("shuttle mcp");
+      expect(output).toContain("1 public key file in ~/.ssh.");
       expect(output).toContain("s skip  \u00b7  f finish  \u00b7  esc / ctrl-c finish");
     }
   });

@@ -16,6 +16,8 @@ import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
 
+const RETIRED_SELECTION_IDS = new Set(["oh-my-zsh", "shuttle"]);
+
 function isCancelledResult(result) {
   return result === "cancelled" || result?.cancelled === true || result?.status === "cancelled";
 }
@@ -231,7 +233,7 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     const items = (Array.isArray(accounts.items) ? accounts.items : []).filter((item) =>
       item.kind === "extension" || (
         !cancelled &&
-        (item.kind === "shuttle" || item.status === "skipped" || item.status === "needs-attention")
+        (item.status === "skipped" || item.status === "needs-attention")
       )
     );
     if (items.length > 0) {
@@ -240,7 +242,7 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
         ...items.map((item) => {
           const complete = item.status === "done";
           const label = complete ? "script exited 0" : item.scriptFailed ? "script did not complete" :
-            item.status === "skipped" ? "skipped" : item.kind === "shuttle" ? "manual follow-up" : "needs attention";
+            item.status === "skipped" ? "skipped" : "needs attention";
           const guide = cancelled ? "" : accountGuide(item);
           return bullet(`${item.title}:`, `${label}.${guide ? ` ${redact(guide)}` : ""}`, complete ? "focusMuted" : "yellow");
         }),
@@ -279,9 +281,6 @@ function accountGuide(item) {
       : "Rerun `suitup setup` and use Accounts & access to fill the missing fields.";
   }
   if (item.kind === "gh") return "Run `gh auth login --hostname github.com --web --skip-ssh-key`.";
-  if (item.kind === "shuttle") {
-    return `In System Settings → Privacy & Security, grant Accessibility and Screen Recording to \`${item.shuttle?.app ?? "~/Applications/Loomhand/Shuttle.app"}\`, then run \`shuttle mcp\`.`;
-  }
   if (item.kind === "extension" && item.status !== "done") {
     const missing = item.detail?.startsWith("Missing: ") ? `${item.detail} ` : "";
     return `${missing}Rerun setup with the same \`--extension\` URL and review the script before retrying it in Accounts & access.`;
@@ -316,7 +315,7 @@ export async function runSetupFlow({
   const dormant = [];
   const previous = saved && {
     selectedIds: saved.selectedIds.filter((id, index) => {
-      if (id === "oh-my-zsh" && !knownIds.has(id)) return false;
+      if (RETIRED_SELECTION_IDS.has(id) && !knownIds.has(id)) return false;
       if (!unavailable.has(id) && (knownIds.has(id) || !isExtensionSelection(id))) return true;
       dormant.push({ id, index });
       return false;

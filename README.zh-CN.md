@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 - **Ghostty：**Ghostty 应用、配置和主题。受管外观会保留启用的 Maple Mono NF CN 或 Monaspace Neon 主字体，并用 macOS 系统 PingFang SC 补充中文字形回退；未选择字体预设时，保留 Ghostty 默认字体和系统回退。
 - **Apps：**OpenChamber Desktop、VS Code、Google Chrome、Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Postman、Pap.er、Snipaste 和 Bitwarden。
 - **Fonts：**Maple Mono NF CN、Monaspace Neon / Argon 和 Space Mono。
-- **Developer tools：**fnm 和 Node.js、Bun、pnpm、bat、eza、fzf、fd、atuin、zoxide、ripgrep、Mole、Shuttle、GitHub CLI、htop、tree、jq、Vim 配置、Commitizen 和 git-cz。
+- **Developer tools：**fnm 和 Node.js、Bun、pnpm、bat、eza、fzf、fd、atuin、zoxide、ripgrep、Mole、GitHub CLI、htop、tree、jq、Vim 配置、Commitizen 和 git-cz。
 - **Agents：**OpenCode TUI 和 Codex CLI。
 - **Integrations：**VS Code 命令。
 - **System：**Dock、指针大小、触控板轻点和三指拖移设置。

@@ -163,19 +163,17 @@ describe("installation plan", () => {
   test("resolves Review app targets to the explicit applications directory", async () => {
     const catalog = makeCatalog([
       { id: "app", targets: ["~/Applications/App.app"] },
-      { id: "shuttle", targets: ["~/Applications/Loomhand/Shuttle.app"] },
       { id: "cli", targets: ["~/.local/bin/thing"] },
       { id: "manual", installer: "manual", targets: ["/Applications/Manual.app"] },
     ]);
 
-    const overridden = await createPlan(catalog, ["app", "shuttle", "cli", "manual"], {
+    const overridden = await createPlan(catalog, ["app", "cli", "manual"], {
       applicationsDir: "/sandbox/user-apps",
     });
     const targets = new Map(
       overridden.rows.map((row) => [row.id, row.decision.targets])
     );
     expect(targets.get("app")).toEqual(["/sandbox/user-apps/App.app"]);
-    expect(targets.get("shuttle")).toEqual(["~/Applications/Loomhand/Shuttle.app"]);
     expect(targets.get("cli")).toEqual(["~/.local/bin/thing"]);
     expect(targets.get("manual")).toEqual(["/Applications/Manual.app"]);
 

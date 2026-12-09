@@ -105,7 +105,6 @@ After an uninterrupted real install, eligible built-in follow-ups are evaluated 
 
 - **Git identity:** offered for missing fields when an explicitly selected Commitizen, git-cz or GitHub CLI task succeeded or was reused and Git's global config is readable. Only missing fields are edited, and only on save.
 - **GitHub CLI and SSH:** a successful selected GitHub CLI task offers explicit foreground sign-in and a read-only count of public SSH keys. Suitup does not create or upload keys.
-- **Shuttle:** a successful selected task shows manual Accessibility, Screen Recording and `shuttle mcp` guidance. Suitup does not grant or verify permissions or launch the app.
 
 ## Cleanup before reinstalling
 

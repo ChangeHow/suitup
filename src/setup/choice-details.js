@@ -176,10 +176,6 @@ const DETAILS = Object.freeze({
     about: `Installs the mo cleanup command through its official installer into ~/.local/bin, or reuses an existing command. Suitup never runs cleanup; inspect and run mo yourself.`,
     home: "https://github.com/tw93/mole",
   },
-  shuttle: {
-    about: `Installs Shuttle v0.1.62 from the verified GitHub release into ~/Applications/Loomhand and writes a shuttle command shim at ~/.local/bin. Requires macOS 13.5 or later. Suitup never launches it, starts its daemon, grants permissions, or registers MCP.`,
-    home: "https://github.com/loomhand/shuttle",
-  },
   gh: {
     about: `Installs the verified GitHub CLI 2.106.0 into ~/.local/bin and reuses a usable gh already on PATH. Installing does not sign in; Accounts & access can start gh auth login --web only after a real install.`,
     home: "https://cli.github.com/",

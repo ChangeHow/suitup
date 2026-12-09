@@ -13,18 +13,18 @@ Current catalog groups, in list order. Setup hides choices unavailable on your p
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme |
 | Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden |
 | Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon, Space Mono |
-| Developer tools | fnm and Node.js, Bun, pnpm, Vim configuration, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, GitHub CLI, htop, tree, jq |
+| Developer tools | fnm and Node.js, Bun, pnpm, Vim configuration, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, GitHub CLI, htop, tree, jq |
 | Agents | — | OpenCode TUI, Codex CLI |
 | Integrations | VS Code command | — |
 | System (macOS) | — | [Dock configuration, Pointer size, Trackpad tap to click, Trackpad three-finger drag](setup.md#macos-system-settings) |
 
-Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. Shuttle keeps its explicit `~/Applications/Loomhand` location; CLI tools managed by Suitup use `~/.local/bin` except for Homebrew formulae. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
+Newly installed GUI apps go under the current user's `~/Applications`. Suitup reuses a bundle with a readable `Info.plist` and a nonempty executable in `Contents/MacOS` from either Applications folder. The shared `/Applications` folder stays read-only: if its copy is broken and the user destination is free, Suitup installs a user copy. CLI tools managed by Suitup use `~/.local/bin` except for Homebrew formulae. `SUITUP_APPLICATIONS_DIR` is an explicit sandbox/override path, not an automatic fallback to a shared location.
 
 If no usable copy exists, Review offers to reinstall a damaged bundle at the intended user path. Suitup validates direct downloads in a same-volume staging directory and checks the app produced by a Homebrew cask at the user destination. Only an empty `.app` folder or a recognized bundle can be replaced. If installation fails after the original is backed up, Suitup restores it or reports its recovery path. Unrecognized entries such as unrelated files or damaged symlinks are left untouched. These checks do not verify signatures or launch apps.
 
-Ghostty, the Apps, Fonts and System choices, the VS Code command, and developer tools such as bat, fzf, fd, atuin, zoxide, ripgrep, Mole, Shuttle, and GitHub CLI are not offered outside macOS. Appearance in the Linux picker is not a guarantee that the installer is supported or tested there.
+Ghostty, the Apps, Fonts and System choices, the VS Code command, and developer tools such as bat, fzf, fd, atuin, zoxide, ripgrep, Mole, and GitHub CLI are not offered outside macOS. Appearance in the Linux picker is not a guarantee that the installer is supported or tested there.
 
-Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Shuttle requires macOS 13.5 or later; on an older system its Review details explain why it is skipped. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
+Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
 Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
 
@@ -49,13 +49,6 @@ The [Postman cask](https://formulae.brew.sh/cask/postman) installs `~/Applicatio
 
 - [Snipaste](https://dl.snipaste.com/mac) uses the official stable Snipaste 2.x macOS download. Personal use is free; commercial use requires a license.
 - [Bitwarden](https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg) uses the official desktop DMG. Sign-in stays manual.
-
-## Shuttle
-
-Shuttle is an optional, unchecked Developer tools choice: the free local computer-use runtime for OpenChamber CUA. Suitup installs Shuttle v0.1.62 from the official GitHub release archive (SHA-256 verified) as `~/Applications/Loomhand/Shuttle.app` and writes a `shuttle` command shim at `~/.local/bin/shuttle`. Shuttle requires macOS 13.5 or later.
-
-- A valid `Shuttle.app` with a missing or stale Suitup link only needs a link repair. A broken app cannot produce a working command; it follows the reinstall path described above. An unrelated command at the target path is left untouched.
-- Suitup never launches Shuttle, starts its daemon, or registers it with OpenChamber. macOS permissions and MCP registration stay manual; the [`Accounts & access`](setup.md#accounts--access) stage only shows the reminder.
 
 ## GitHub CLI
 
