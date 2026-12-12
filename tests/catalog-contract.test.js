@@ -13,13 +13,11 @@ describe("catalog contract", () => {
     const catalog = loadCatalog({ platform: "darwin", arch: "arm64" });
     const byId = new Map(catalog.entries.map((entry) => [entry.id, entry]));
 
-    expect(byId.get("ghostty-config").dependsOn).toEqual(["ghostty-app"]);
-    expect(byId.get("ghostty-theme").dependsOn).toEqual(["ghostty-app"]);
-    expect(byId.get("ghostty-config").after).toEqual([
-      "ghostty-theme",
-      "font-maple-mono-nf-cn",
-      "font-monaspace",
+    expect(byId.get("ghostty-config").dependsOn).toEqual([
+      "ghostty-app", "font-monaspace-argon", "font-maple-mono-nf-cn",
     ]);
+    expect(byId.get("ghostty-theme").dependsOn).toEqual(["ghostty-app"]);
+    expect(byId.get("ghostty-config").after).toEqual(["ghostty-theme"]);
     expect(byId.get("p10k").dependsOn).toEqual(["zinit"]);
     expect(byId.get("git-cz").dependsOn).toContain("commitizen");
     expect(byId.get("vscode-code").dependsOn).toContain("vscode-app");

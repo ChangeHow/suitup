@@ -138,6 +138,9 @@ function appearanceSummary(appearance, window) {
  * those contents; the UI never keeps a second hand-written settings list.
  */
 function ghosttyModel(resources, contents, activation, { personal, alternateReason }) {
+  const byName = new Map(resources.map((resource, index) => [basename(resource.target), contents[index]]));
+  const appearance = parseSettings(byName.get("appearance.conf") ?? "");
+  const fontLines = appearance.filter(({ key }) => key === "font-family").map(formatSetting);
   if (personal) {
     const manual = [];
     if (activation.theme) {
@@ -145,9 +148,7 @@ function ghosttyModel(resources, contents, activation, { personal, alternateReas
     } else if (activation.themeSelected) {
       manual.push("manual: resolve the existing theme file before adding theme = suitup");
     }
-    for (const family of activation.fontFamilies) {
-      manual.push(`manual: font-family = "${family}"`);
-    }
+    for (const line of fontLines) manual.push(`manual: ${line}`);
     return {
       preview: "existing Ghostty configuration preserved",
       focus: ["existing Ghostty configuration preserved", alternateReason, ...manual].filter(Boolean),
@@ -155,9 +156,7 @@ function ghosttyModel(resources, contents, activation, { personal, alternateReas
     };
   }
 
-  const byName = new Map(resources.map((resource, index) => [basename(resource.target), contents[index]]));
   const keybindings = parseKeybindings(byName.get("keybindings.conf") ?? "");
-  const appearance = parseSettings(byName.get("appearance.conf") ?? "");
   const window = parseSettings(byName.get("window.conf") ?? "");
   const general = parseSettings(byName.get("general.conf") ?? "");
 
@@ -172,11 +171,7 @@ function ghosttyModel(resources, contents, activation, { personal, alternateReas
   } else {
     focus.push("appearance: theme left unchanged");
   }
-  if (activation.fontFamily) {
-    focus.push(`appearance: font-family = "${activation.fontFamily}"`);
-  } else {
-    focus.push("appearance: font-family left unchanged");
-  }
+  for (const line of fontLines) focus.push(`appearance: ${line}`);
 
   const details = [];
   if (keyLines.length > 0) details.push({ title: "Keybindings", lines: keyLines });
@@ -192,16 +187,8 @@ function ghosttyModel(resources, contents, activation, { personal, alternateReas
   if (window.length > 0) details.push({ title: "Window", lines: window.map(formatSetting) });
   if (general.length > 0) details.push({ title: "General", lines: general.map(formatSetting) });
 
-  const preview = [
-    keybindings.length > 0
-      ? `keys: ${keybindings.map((entry) => entry.key).join(" \u00b7 ")}`
-      : null,
-    activation.theme ? "theme = suitup" : null,
-    activation.fontFamily ? `font-family = "${activation.fontFamily}"` : null,
-  ].filter(Boolean);
-
   return {
-    preview: preview.length > 0 ? preview.join(" \u00b7 ") : "Ghostty configuration",
+    preview: "Ghostty configuration",
     focus,
     details,
   };
@@ -275,7 +262,7 @@ async function writeAtomic(target, contents) {
  *
  * Throws rather than mixing Suitup files into a user-owned configuration. The
  * appearance activation is written only when the co-selected theme/font is
- * ready; the plan orders this row after those optional rows.
+ * ready; the plan orders this row after those dependencies.
  */
 export async function applyGhosttyConfig(entry, context = {}) {
   const { files, personal, activation } = await resolveConfig(entry, context);
@@ -349,7 +336,7 @@ export async function applyGhosttyThemeAdapter(entry, context = {}) {
  *
  * Contract: `{ inspect(entry, context) => { configured }, apply(row, context) }`.
  * The engine supplies `context.signal`, `context.log(stream, text)`, and the
- * explicit `selectedIds` used to resolve optional theme/font activation.
+ * explicit `selectedIds` used to resolve optional theme activation.
  */
 export const ghosttyAdapters = Object.freeze({
   "ghostty-config": {

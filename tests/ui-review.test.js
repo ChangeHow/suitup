@@ -135,7 +135,10 @@ describe("review screen", () => {
   });
 
   test("shows hidden bundle side effects and order-only relationships in focused details", async () => {
-    const plan = await planFor(["alttab", "alfred-app", "ghostty-app", "ghostty-theme", "ghostty-config"],
+    const plan = await planFor([
+      "alttab", "alfred-app", "ghostty-app", "ghostty-theme", "ghostty-config",
+      "font-monaspace-argon", "font-maple-mono-nf-cn",
+    ],
       async (entry) => entry.id === "alttab-app" ? { installed: true } : {});
     const allDetails = (focus) => reviewFrames(plan, { focus, pages: 12, columns: 100, rows: 32 });
     const first = await reviewFrames(plan, { columns: 100, rows: 32 });
@@ -203,7 +206,7 @@ describe("review screen", () => {
     );
     expect(panelText(output)).toContain('font-family = "Maple Mono NF CN"');
     expect(panelText(output)).toContain("Font activation");
-    expect(panelText(output)).toContain("Suitup does not edit your Ghostty config or font size.");
+    expect(panelText(output)).toContain("The font installer alone does not edit Ghostty settings.");
   });
 
   test("shows extension details for the focused row without exposing kept file content", async () => {

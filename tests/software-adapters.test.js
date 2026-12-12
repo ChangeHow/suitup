@@ -144,10 +144,9 @@ describe("software adapters", () => {
     expect(await adapters["iina-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["keka-app"].inspect({}, context)).toEqual({ installed: false });
     expect(await adapters["paper-app"].inspect({}, context)).toEqual({ installed: false });
-    expect(await adapters["font-monaspace"].inspect({}, context)).toEqual({ installed: false });
-    expect(await adapters["font-maple-mono-nf-cn"].inspect({}, context)).toEqual({
-      installed: false,
-    });
+    for (const id of Object.keys(FONT_PACKAGES)) {
+      expect(await adapters[id].inspect({}, context), id).toEqual({ installed: false });
+    }
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: false });
 
     makeExecutable(join(sandbox, ".local", "bin", "pnpm"));
@@ -176,21 +175,17 @@ describe("software adapters", () => {
     const alfred = join(sandbox, "Applications", "Alfred 5.app");
     makeAppBundle(alfred);
     mkdirSync(join(sandbox, "Library", "Fonts"), { recursive: true });
-    for (const file of [
-      ...FONT_PACKAGES["font-monaspace"].files,
-      ...FONT_PACKAGES["font-maple-mono-nf-cn"].files,
-    ]) {
-      writeFileSync(join(sandbox, "Library", "Fonts", file.target), "font");
+    for (const [id, pkg] of Object.entries(FONT_PACKAGES)) {
+      for (const file of pkg.files) {
+        writeFileSync(join(sandbox, "Library", "Fonts", file.target), "font");
+      }
+      expect(await adapters[id].inspect({}, context), id).toEqual({ installed: true });
     }
 
     for (const id of ["chrome-app", "obsidian-app", "raycast-app", "iina-app", "keka-app", "paper-app"]) {
       expect(await adapters[id].inspect({}, context), id).toMatchObject({ installed: true });
     }
     expect(await adapters["alfred-app"].inspect({}, context)).toEqual({ installed: true, targets: [alfred] });
-    expect(await adapters["font-monaspace"].inspect({}, context)).toEqual({ installed: true });
-    expect(await adapters["font-maple-mono-nf-cn"].inspect({}, context)).toEqual({
-      installed: true,
-    });
     expect(await adapters.mole.inspect({}, context)).toEqual({ installed: true });
 
     expect(adapters.pnpm.inspect({}, context)).toEqual({ installed: true });

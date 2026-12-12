@@ -10,9 +10,9 @@ Current catalog groups, in list order. Setup hides choices unavailable on your p
 |-------|---------------------------|--------|
 | Foundations | — | Homebrew |
 | Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | — |
+| Fonts | — | Monaspace Argon, Neon, Krypton, Radon, Xenon, Maple Mono NF CN, Space Mono |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme |
 | Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden |
-| Fonts | — | Maple Mono NF CN, Monaspace Neon / Argon, Space Mono |
 | Developer tools | fnm and Node.js, Bun, pnpm, Vim configuration, Commitizen, git-cz | bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, GitHub CLI, htop, tree, jq |
 | Agents | — | OpenCode TUI, Codex CLI |
 | Integrations | VS Code command | — |
@@ -75,36 +75,23 @@ Pap.er is an optional, unchecked Apps choice: a macOS wallpaper app from the off
 
 ## Font presets
 
-Maple Mono NF CN and Monaspace are optional choices in **Fonts**. Suitup installs font files into `~/Library/Fonts`, reuses known files, and prints the exact `font-family` line for your Ghostty config. Selecting `Ghostty configuration` too adds the family to a fresh managed appearance. The font preset does not edit an existing config, change `font-size`, or launch Ghostty.
+Select individual families in **Fonts**. Suitup prints the exact `font-family` line for each installed or reused family. Installing fonts alone does not edit Ghostty settings or launch Ghostty. A saved selection of the former Monaspace bundle appears as Argon and Neon.
 
 | Preset | Families | Official package | Notes |
 |--------|----------|------------------|-------|
 | Maple Mono NF CN | `Maple Mono NF CN` | [Maple Mono 7.9](https://github.com/subframe7536/maple-font/releases/tag/v7.9) `MapleMono-NF-CN-unhinted.zip`, SHA-256 verified | NF-CN includes Nerd Font icons and CJK. Installs the Regular, Bold, Italic, and BoldItalic terminal faces. The archive is about 152 MB. |
-| Monaspace | `Monaspace Neon`, `Monaspace Argon` | [Monaspace 1.400](https://github.com/githubnext/monaspace/releases/tag/v1.400) `monaspace-static-v1.400.zip`, SHA-256 verified | Plain, unpatched Monaspace; not a Nerd Font. Installs the Regular, Bold, Italic, and BoldItalic faces for Neon and Argon. Krypton, Radon, and Xenon are upstream alternatives and are not installed by this preset. The archive is about 53 MB. |
+| Monaspace | `Monaspace Argon`, `Monaspace Neon`, `Monaspace Krypton`, `Monaspace Radon`, `Monaspace Xenon` | [Monaspace 1.400](https://github.com/githubnext/monaspace/releases/tag/v1.400) `monaspace-static-v1.400.zip`, SHA-256 verified | Each choice installs only that family's Regular, Bold, Italic, and BoldItalic faces, without Nerd Font patches. The shared archive is about 53 MB. |
 
 Both packages are free under the SIL Open Font License 1.1. Suitup writes only the current user's `~/Library/Fonts`; it never uses sudo and never overwrites a font file. A complete copy in `~/Library/Fonts` or `/Library/Fonts` is reused without downloading.
 
-To use a preset, install it and add the printed line to the Ghostty config layer that sets your font, such as `~/.config/ghostty/config` or an included `conf.d` file. If that layer already has a `font-family` line, leave it when it already names the installed family; otherwise replace it rather than adding a duplicate:
-
-```text
-font-family = "Maple Mono NF CN"
-```
-
-or:
-
-```text
-font-family = "Monaspace Neon"
-```
-
-or:
+For a personal Ghostty configuration, replace the `font-family` lines in `~/.config/ghostty/config` or the included file that sets your fonts. Put Argon first and Maple second so that missing glyphs, including Chinese characters, fall back to Maple:
 
 ```text
 font-family = "Monaspace Argon"
+font-family = "Maple Mono NF CN"
 ```
 
-The font preset does not write or change `font-size`; keep your current value. For an existing configuration, it does not add, replace, or reorder `font-family` lines. If Ghostty is already open, reopen it after installing the font so it sees the new family.
-
-`font-space-mono` remains a manual choice.
+Reload Ghostty with `Cmd+Shift+,`. To use Neon, Krypton, Radon, Xenon, or Space Mono instead, set the primary family manually.
 
 ## Ghostty
 
@@ -113,12 +100,11 @@ Ghostty configuration and theme can be selected separately. In setup, either req
 - The fresh managed configuration sets `font-size = 16`, [window padding](../setup/dotfiles/ghostty/conf.d/window.conf), `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
 - `Cmd+Shift+K` sends `Ctrl+L` to the running program, including a nested terminal (`keybind = "super+shift+k=text:\x0c"`).
 - `copy-on-select = false` keeps selecting text from replacing the clipboard. Use Ghostty's copy command to copy the selection.
-- For a fresh managed configuration, `Ghostty configuration` alone writes no `theme` or `font-family`; it applies the 16 pt/padding baseline and leaves the family and palette selection to you. Ghostty's default font selection, including the OS fallback, stays in effect.
+- `Ghostty configuration` automatically checks and requires both Monaspace Argon and Maple Mono NF CN. The managed appearance uses [the font order above](#font-presets), even if you install additional families.
 - Selecting `Ghostty configuration` together with `Ghostty theme` sets `theme = suitup` in the managed appearance when the palette is Suitup-owned. Selecting only `Ghostty theme` does not add activation or change padding; an existing activation can pick up a palette refresh on reload.
 - The Suitup theme sets ANSI bright black to `palette = 8=#808090`, the color used for inline Zsh suggestions when they use bright black.
-- Selecting `Ghostty configuration` together with `Maple Mono NF CN` adds `font-family = "Maple Mono NF CN"` and, on macOS, appends `font-family = "PingFang SC"` as a Chinese glyph fallback. `Monaspace` without Maple adds `Monaspace Neon` with the same fallback; Argon remains the documented alternative. The activated preset stays the primary family, and font size is unchanged. When both font presets are selected, Maple wins.
-- The configuration row runs after the selected theme/font rows. If one of them fails, the configuration row is skipped instead of writing a false activation; fix the failure and rerun.
-- When you select `Ghostty configuration`, setup replaces stale Suitup-owned fragments and leaves unchanged files in place. It preserves unowned configuration, including active settings from the macOS Application Support directory or `~/.config/ghostty/config.ghostty`. When `XDG_CONFIG_HOME` points elsewhere, setup leaves the configuration alone. Review shows the manual `theme = suitup` and `font-family` lines, including the PingFang SC fallback for an activated font preset, to add to your own config if needed.
+- The configuration row runs after the fonts it activates and the selected theme. If one of those tasks fails, setup skips the configuration; fix the failure and rerun.
+- When you select `Ghostty configuration`, setup replaces stale Suitup-owned fragments and leaves unchanged files in place. It preserves unowned configuration, including active settings from the macOS Application Support directory or `~/.config/ghostty/config.ghostty`. When `XDG_CONFIG_HOME` points elsewhere, setup leaves the configuration alone. Review shows the manual activation lines in the order to use in your own config.
 - `suitup ghostty-theme` writes only `~/.config/ghostty/themes/suitup`. It shows the preset name, exact path, and file contents before asking for confirmation.
 - If `~/.config/ghostty/config` already exists and Suitup does not own it, `suitup ghostty-theme` still stages only the preset at `~/.config/ghostty/themes/suitup`; it never edits that config.
 - The command refuses to overwrite a same-named theme file that Suitup does not own.

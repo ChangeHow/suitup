@@ -36,9 +36,9 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 
 - **Foundations：**Homebrew。
 - **Shell：**Zsh 配置、shell 别名、Zinit、Powerlevel10k、zsh-autosuggestions 和 zsh-syntax-highlighting。勾选 Powerlevel10k 后，受管提示符会将 OpenCode worktree 的项目哈希显示为 `01234567...`。
-- **Ghostty：**Ghostty 应用、配置和主题。受管外观会保留启用的 Maple Mono NF CN 或 Monaspace Neon 主字体，并用 macOS 系统 PingFang SC 补充中文字形回退；未选择字体预设时，保留 Ghostty 默认字体和系统回退。
+- **Fonts：**可单独勾选的五款 Monaspace 字体（Argon、Neon、Krypton、Radon、Xenon），以及 Maple Mono NF CN 和 Space Mono。
+- **Ghostty：**勾选 Ghostty 配置会自动选中应用、主字体 Monaspace Argon 和回退字体 Maple Mono NF CN（补充中文和图标）。主题可单独选配。
 - **Apps：**OpenChamber Desktop、VS Code、Google Chrome、Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Postman、Pap.er、Snipaste 和 Bitwarden。
-- **Fonts：**Maple Mono NF CN、Monaspace Neon / Argon 和 Space Mono。
 - **Developer tools：**fnm 和 Node.js、Bun、pnpm、bat、eza、fzf、fd、atuin、zoxide、ripgrep、Mole、GitHub CLI、htop、tree、jq、Vim 配置、Commitizen 和 git-cz。
 - **Agents：**OpenCode TUI 和 Codex CLI。
 - **Integrations：**VS Code 命令。

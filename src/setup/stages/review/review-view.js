@@ -82,7 +82,7 @@ function reviewDetails(choice, width, { rowsById, requirements, bundled, selecte
     if (fontRecipes.length > 0) {
       text("Font activation", theme.accent2, true);
       for (const recipe of fontRecipes) text(recipe);
-      text("Suitup does not edit your Ghostty config or font size.");
+      text("The font installer alone does not edit Ghostty settings.");
     }
     const describedTargets = new Set();
     for (const section of item.details ?? []) {

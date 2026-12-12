@@ -17,6 +17,9 @@ groups:
   - id: shell
     label: Shell
     description: Zsh startup files, prompt, and plugin manager.
+  - id: fonts
+    label: Fonts
+    description: Optional fonts and terminal font presets.
   - id: ghostty
     label: Ghostty
     description: The terminal app and its optional configuration and theme.
@@ -24,9 +27,6 @@ groups:
   - id: apps
     label: Apps
     description: Desktop applications.
-  - id: fonts
-    label: Fonts
-    description: Optional fonts and terminal font presets.
   - id: developer-tools
     label: Developer tools
     description: Runtimes and command-line tools.
@@ -181,17 +181,15 @@ entries:
 
   - id: ghostty-config
     label: Ghostty configuration
-    description: Window and keybinding defaults. Applies selected theme and font to a fresh config.
+    description: Monaspace Argon with Maple Mono NF CN fallback, window settings and keybindings.
     group: ghostty
     source: dotfile
     installer: ghostty-config
     kind: config
-    dependsOn: [ghostty-app]
+    dependsOn: [ghostty-app, font-monaspace-argon, font-maple-mono-nf-cn]
     defaultOnFresh: false
     after:
       - ghostty-theme
-      - font-maple-mono-nf-cn
-      - font-monaspace
     targets:
       - ~/.config/ghostty/config
       - ~/.config/ghostty/conf.d/general.conf
@@ -383,43 +381,47 @@ entries:
     targets:
       - ~/Applications/Bitwarden.app
 
+  - id: font-monaspace-argon
+    description: Humanist sans. Primary font for Ghostty configuration.
+    group: fonts
+    source: official
+    installer: font-monaspace-argon
+    platforms: [darwin]
+
+  - id: font-monaspace-neon
+    description: Neo-grotesque sans with a neutral appearance.
+    group: fonts
+    source: official
+    installer: font-monaspace-neon
+    platforms: [darwin]
+
+  - id: font-monaspace-krypton
+    description: Mechanical sans with angular letterforms.
+    group: fonts
+    source: official
+    installer: font-monaspace-krypton
+    platforms: [darwin]
+
+  - id: font-monaspace-radon
+    description: Handwriting-inspired monospace.
+    group: fonts
+    source: official
+    installer: font-monaspace-radon
+    platforms: [darwin]
+
+  - id: font-monaspace-xenon
+    description: Slab serif with prominent finishing strokes.
+    group: fonts
+    source: official
+    installer: font-monaspace-xenon
+    platforms: [darwin]
+
   - id: font-maple-mono-nf-cn
-    label: Maple Mono NF CN
-    description: Four terminal faces with Nerd Font icons and CJK. Prints the font-family line.
+    description: Ghostty fallback for Chinese characters and Nerd Font icons.
     group: fonts
     source: official
     installer: font-maple-mono-nf-cn
-    kind: software
     platforms: [darwin]
-    defaultOnFresh: false
-    fontFamily: Maple Mono NF CN
-    targets:
-      - ~/Library/Fonts/MapleMono-NF-CN-Regular.ttf
-      - ~/Library/Fonts/MapleMono-NF-CN-Bold.ttf
-      - ~/Library/Fonts/MapleMono-NF-CN-Italic.ttf
-      - ~/Library/Fonts/MapleMono-NF-CN-BoldItalic.ttf
-
-  - id: font-monaspace
-    label: Monaspace Neon / Argon
-    description: Neon and Argon terminal faces without Nerd Font icons. Prints the font-family line.
-    group: fonts
-    source: official
-    installer: font-monaspace
-    kind: software
-    platforms: [darwin]
-    defaultOnFresh: false
-    fontFamilies:
-      - Monaspace Neon
-      - Monaspace Argon
-    targets:
-      - ~/Library/Fonts/MonaspaceNeon-Regular.otf
-      - ~/Library/Fonts/MonaspaceNeon-Bold.otf
-      - ~/Library/Fonts/MonaspaceNeon-Italic.otf
-      - ~/Library/Fonts/MonaspaceNeon-BoldItalic.otf
-      - ~/Library/Fonts/MonaspaceArgon-Regular.otf
-      - ~/Library/Fonts/MonaspaceArgon-Bold.otf
-      - ~/Library/Fonts/MonaspaceArgon-Italic.otf
-      - ~/Library/Fonts/MonaspaceArgon-BoldItalic.otf
 
   - id: font-space-mono
     label: Space Mono

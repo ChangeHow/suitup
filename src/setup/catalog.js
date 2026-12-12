@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { CATALOG_PATH, SETUP_DIR } from "../constants.js";
+import { FONT_PACKAGES } from "./font-preset.js";
 import { deepFreeze } from "./immutable.js";
 
 function asArray(value) {
@@ -19,18 +20,19 @@ function normalizeGroup(group, index) {
 }
 
 function normalizeEntry(entry, index, platform) {
+  const font = FONT_PACKAGES[entry.installer];
   const resources = asArray(entry.resources).map((resource) => ({
     source: resolve(SETUP_DIR, resource.from),
     target: resource.to,
   }));
   const platforms = asArray(entry.platforms);
-  const targets = [
-    ...new Set([...asArray(entry.targets), ...resources.map((resource) => resource.target)]),
-  ];
+  const targets = font
+    ? font.files.map(({ target }) => `~/Library/Fonts/${target}`)
+    : [...new Set([...asArray(entry.targets), ...resources.map((resource) => resource.target)])];
 
   return {
     id: entry.id,
-    label: entry.label ?? entry.id,
+    label: entry.label ?? font?.label ?? entry.id,
     description: entry.description ?? "",
     group: entry.group,
     source: entry.source,
@@ -45,7 +47,7 @@ function normalizeEntry(entry, index, platform) {
     defaultOnFresh: entry.defaultOnFresh === true,
     targets,
     resources,
-    fontFamily: entry.fontFamily ?? null,
+    fontFamily: entry.fontFamily ?? font?.label ?? null,
     fontFamilies: asArray(entry.fontFamilies),
     order: index,
   };
