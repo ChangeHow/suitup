@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
@@ -25,7 +24,7 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { createFontAdapters, spaceMonoFontAdapter } from "./fonts.js";
 import { SETUP_DIR } from "../../constants.js";
-import { downloadFile, runProcess as runProcessDefault } from "./process.js";
+import { downloadFile, extractArchive, runProcess as runProcessDefault, verifyChecksum, withTempDirectory } from "./process.js";
 
 const FNM_INSTALL_URL = "https://fnm.vercel.app/install";
 const BUN_VERSION = "1.4.5";
@@ -37,28 +36,15 @@ const GHOSTTY_APP = "Ghostty.app";
 const ALTTAB_APP = "AltTab.app";
 const ALTTAB_ZIP_URL =
   "https://github.com/lwouis/alt-tab-macos/releases/download/v11.10.2/AltTab-11.10.2.zip";
-const PAPER_APP = "pap.er.app";
-const PAPER_DMG_FILE = "pap.er_v5.6.5_71_f9947c843c7e65.dmg";
-const PAPER_DMG_URL = `https://updates.paperapp.net/app/${PAPER_DMG_FILE}`;
 const OPENCHAMBER_APP = "OpenChamber.app";
 const OPENCHAMBER_DOWNLOAD_BASE = "https://downloads.openchamber.dev/desktop/stable/";
-const CHROME_APP = "Google Chrome.app";
-const CHROME_DMG_URL = "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg";
 const OBSIDIAN_APP = "Obsidian.app";
 const OBSIDIAN_RELEASE_URL =
   "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json";
-const ALFRED_VERSION = "6.0.3";
-const ALFRED_BUILD = "3225";
-const ALFRED_DMG_URL = `https://cachefly.alfredapp.com/Alfred_${ALFRED_VERSION}_${ALFRED_BUILD}.dmg`;
-const ALFRED_APP = "Alfred 6.app";
 const RAYCAST_APP = "Raycast.app";
 const RAYCAST_ARM64_DMG_URL =
   "https://x.raycast-releases.com/download/web?platform=macos&architecture=arm64";
 const RAYCAST_V1_DMG_URL = "https://releases.raycast.com/download";
-const IINA_APP = "IINA.app";
-const IINA_DMG_URL = "https://dl.iina.io/IINA.v1.5.1.dmg";
-const KEKA_APP = "Keka.app";
-const KEKA_DMG_URL = "https://d.keka.io/";
 const MOLE_INSTALL_URL = "https://raw.githubusercontent.com/tw93/mole/main/install.sh";
 const MOLE_COMMAND = "mo";
 const GITHUB_CLI_VERSION = "2.106.0";
@@ -66,6 +52,13 @@ const OPENCODE_PACKAGE = "@opencode/cli";
 const CODEX_PACKAGE = "@openai/codex";
 
 const DIRECT_TOOL_RELEASES = Object.freeze({
+  "github-cli": {
+    repo: "cli/cli",
+    tag: `v${GITHUB_CLI_VERSION}`,
+    binary: "gh",
+    asset: (context) => `gh_${GITHUB_CLI_VERSION}_macOS_${macArch(context) === "arm64" ? "arm64" : "amd64"}.zip`,
+    checksum: () => `gh_${GITHUB_CLI_VERSION}_checksums.txt`,
+  },
   bat: {
     repo: "sharkdp/bat",
     tag: "v0.27.0",
@@ -193,16 +186,16 @@ function xdgCacheHome(context) {
   return context.env.XDG_CACHE_HOME || join(context.home, ".cache");
 }
 
-function localBin(context) {
-  return join(context.home, ".local", "bin");
-}
-
 function npmPrefix(context) {
   return join(context.home, ".local");
 }
 
-function npmBin(context) {
+function localBin(context) {
   return join(npmPrefix(context), "bin");
+}
+
+function localCommand(context, name) {
+  return findCommand(context, name, [join(localBin(context), name)]);
 }
 
 function npmCache(context) {
@@ -242,7 +235,7 @@ function npmEnvironment(context, prefix = npmPrefix(context)) {
     npm_config_userconfig: npmrc,
     NPM_CONFIG_USERCONFIG: npmrc,
     PNPM_HOME: pnpmHome(context),
-    PATH: withPath(context, [fnmDefaultBin(context), npmBin(context)]),
+    PATH: withPath(context, [fnmDefaultBin(context), localBin(context)]),
   };
 }
 
@@ -250,7 +243,7 @@ function npmCommand(context) {
   return (
     findCommand(context, "npm", [
       join(fnmDefaultBin(context), "npm"),
-      join(npmBin(context), "npm"),
+      join(localBin(context), "npm"),
     ]) || "npm"
   );
 }
@@ -286,24 +279,6 @@ function appBinary(appPath) {
   return join(appPath, "Contents", "Resources", "app", "bin", "code");
 }
 
-async function extractZip(archive, destination, context, deps) {
-  mkdirSync(destination, { recursive: true });
-  if (context.platform === "darwin") {
-    await deps.runProcess("/usr/bin/ditto", ["-x", "-k", archive, destination], {
-      env: context.env,
-      signal: context.signal,
-      log: context.log,
-    });
-    return;
-  }
-
-  await deps.runProcess("unzip", ["-q", "-o", archive, "-d", destination], {
-    env: context.env,
-    signal: context.signal,
-    log: context.log,
-  });
-}
-
 function bundleCandidates(directory, name, matchesName) {
   if (!matchesName) return [join(directory, name)];
   try {
@@ -313,10 +288,6 @@ function bundleCandidates(directory, name, matchesName) {
     if (error.code !== "ENOENT") throw error;
     return [join(directory, name)];
   }
-}
-
-function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function parseChecksum(text, asset) {
@@ -347,84 +318,53 @@ function findFileNamed(directory, name) {
   return null;
 }
 
-async function extractTarGz(archive, destination, context, deps) {
-  mkdirSync(destination, { recursive: true });
-  await deps.runProcess("tar", ["-xzf", archive, "-C", destination], {
-    env: context.env,
-    signal: context.signal,
-    log: context.log,
-  });
+function installBinary(source, target) {
+  mkdirSync(dirname(target), { recursive: true });
+  cpSync(source, target);
+  chmodSync(target, 0o755);
+  if (!isExecutable(target)) throw new Error(`Installation finished without an executable ${basename(target)}`);
 }
 
-function directToolAdapter(id, deps) {
-  const release = DIRECT_TOOL_RELEASES[id];
-
+function localToolAdapter(binary, install) {
   return {
     lane: "local-bin",
-    inspect(entry, context) {
-      return {
-        installed: Boolean(
-          findCommand(context, release.binary, [join(localBin(context), release.binary)])
-        ),
-      };
+    inspect(_entry, context) {
+      return { installed: Boolean(localCommand(context, binary)) };
     },
-    async apply(entry, context) {
-      const existing = findCommand(context, release.binary, [
-        join(localBin(context), release.binary),
-      ]);
+    async apply(_entry, context) {
+      if (context.platform !== "darwin") throw new Error(`The ${binary} installer is scoped to macOS`);
+      const existing = localCommand(context, binary);
       if (existing) {
-        context.log("stdout", `${release.binary} is already available at ${existing}\n`);
+        context.log?.("stdout", `${binary} is already available at ${existing}\n`);
         return;
       }
-
-      const asset = release.asset(context);
-      const base = `https://github.com/${release.repo}/releases/download/${release.tag}`;
-      const workDirectory = mkdtempSync(join(tmpdir(), `suitup-${id}-`));
-      const archive = join(workDirectory, asset);
-
-      try {
-        await deps.download(`${base}/${asset}`, archive, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-
-        if (release.checksum) {
-          const checksumName = release.checksum(asset);
-          const checksumFile = join(workDirectory, checksumName);
-          await deps.download(`${base}/${checksumName}`, checksumFile, {
-            fetchImpl: deps.fetchImpl,
-            signal: context.signal,
-          });
-          const expected = parseChecksum(readFileSync(checksumFile, "utf8"), asset);
-          if (!expected) {
-            throw new Error(`No SHA-256 checksum found for ${asset}`);
-          }
-          const actual = sha256File(archive);
-          if (actual !== expected) {
-            throw new Error(`Checksum mismatch for ${asset}`);
-          }
-        }
-
-        const extractDirectory = join(workDirectory, "extract");
-        await extractTarGz(archive, extractDirectory, context, deps);
-
-        const source = findFileNamed(extractDirectory, release.binary);
-        if (!source) {
-          throw new Error(`${asset} did not contain the ${release.binary} binary`);
-        }
-
-        const target = join(localBin(context), release.binary);
-        mkdirSync(dirname(target), { recursive: true });
-        cpSync(source, target);
-        chmodSync(target, 0o755);
-        if (!isExecutable(target)) {
-          throw new Error(`${release.binary} installation finished without an executable binary`);
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
+      await install(context);
     },
   };
+}
+
+function directToolAdapter(release, deps) {
+  const { binary, repo, tag, checksum } = release;
+  const base = `https://github.com/${repo}/releases/download/${tag}`;
+  return localToolAdapter(binary, (context) => withTempDirectory(binary, async (directory) => {
+    const asset = release.asset(context);
+    const archive = join(directory, asset);
+    const options = { fetchImpl: deps.fetchImpl, signal: context.signal };
+    await deps.download(`${base}/${asset}`, archive, options);
+    if (checksum) {
+      const name = checksum(asset);
+      const file = join(directory, name);
+      await deps.download(`${base}/${name}`, file, options);
+      const expected = parseChecksum(readFileSync(file, "utf8"), asset);
+      if (!expected) throw new Error(`No SHA-256 checksum found for ${asset}`);
+      await verifyChecksum(archive, expected);
+    }
+    const extracted = join(directory, "extract");
+    await extractArchive(archive, extracted, context, deps);
+    const source = findFileNamed(extracted, binary);
+    if (!source) throw new Error(`${asset} did not contain the ${binary} binary`);
+    installBinary(source, join(localBin(context), binary));
+  }));
 }
 
 async function stageDmgApp({ dmg, destination, name, matchesName, context, deps }) {
@@ -470,20 +410,17 @@ async function macosMajorVersion(context, deps) {
   }
 }
 
-/**
- * Stage the expected bundle from the vendor's disk image. The shared app
- * installer owns inspection, validation and publication.
- */
-function dmgAppAdapter(deps, { name, matchesName, resolveDmg, resolveBlock }) {
+function downloadedApp(deps, { name, matchesName, url, format = "dmg", resolveBlock }) {
   return managedApp(deps, {
     name,
     matchesName,
     resolveBlock,
     async prepare(context, workDirectory, destination) {
-      const { url, filename } = await resolveDmg(context);
-      const dmg = join(workDirectory, filename);
-      await deps.download(url, dmg, { fetchImpl: deps.fetchImpl, signal: context.signal });
-      await stageDmgApp({ dmg, destination, name, matchesName, context, deps });
+      const source = typeof url === "function" ? await url(context) : url;
+      const archive = join(workDirectory, `app.${format}`);
+      await deps.download(source, archive, { fetchImpl: deps.fetchImpl, signal: context.signal });
+      if (format === "zip") return extractArchive(archive, destination, context, deps);
+      await stageDmgApp({ dmg: archive, destination, name, matchesName, context, deps });
     },
   });
 }
@@ -619,9 +556,8 @@ function homebrewAdapter(deps) {
         // set. Use cached credentials if available, but never prompt via askpass.
         env.SUDO_ASKPASS = "/usr/bin/false";
       }
-      const installDirectory = mkdtempSync(join(tmpdir(), "suitup-homebrew-"));
-      const script = join(installDirectory, "install.sh");
-      try {
+      return withTempDirectory("homebrew", async (directory) => {
+        const script = join(directory, "install.sh");
         const timeout = AbortSignal.timeout(downloadTimeoutSeconds * 1000);
         const downloadSignal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
         try {
@@ -662,13 +598,10 @@ function homebrewAdapter(deps) {
           failure.exitCode = error?.exitCode;
           throw failure;
         }
-      } finally {
-        rmSync(installDirectory, { recursive: true, force: true });
-      }
-
-      if (!reuseExisting()) {
-        throw new Error(`Homebrew installation finished without creating its launcher and core files. ${manualRetry}`);
-      }
+        if (!reuseExisting()) {
+          throw new Error(`Homebrew installation finished without creating its launcher and core files. ${manualRetry}`);
+        }
+      });
     },
   };
 }
@@ -706,62 +639,43 @@ function brewFormulaAdapter(homebrew, name) {
   };
 }
 
+function runInstallScript(deps, context, url, args, env) {
+  return withTempDirectory("installer", async (directory) => {
+    const script = join(directory, "install.sh");
+    await deps.download(url, script, { fetchImpl: deps.fetchImpl, signal: context.signal });
+    await deps.runProcess("/bin/bash", [script, ...args], { env, signal: context.signal, log: context.log });
+  });
+}
+
 function fnmNodeAdapter(deps) {
   function hasDefaultRuntime(context) {
     const bin = fnmDefaultBin(context);
     return isExecutable(join(bin, "node")) && isExecutable(join(bin, "npm"));
   }
 
+  function findFnm(context) {
+    return findCommand(context, "fnm", [join(localBin(context), "fnm"), join(fnmDir(context), "fnm")]);
+  }
+
   async function ensureFnm(context) {
-    const candidates = [join(localBin(context), "fnm"), join(fnmDir(context), "fnm")];
-    let fnm = findCommand(context, "fnm", candidates);
-    if (fnm) return fnm;
-
-    const workDirectory = mkdtempSync(join(tmpdir(), "suitup-fnm-"));
-    const script = join(workDirectory, "install");
-    try {
-      await deps.download(FNM_INSTALL_URL, script, {
-        fetchImpl: deps.fetchImpl,
-        signal: context.signal,
-      });
-      await deps.runProcess(
-        "/bin/bash",
-        [script, "--install-dir", fnmDir(context), "--skip-shell"],
-        {
-          env: {
-            ...context.env,
-            PATH: withPath(context, [localBin(context), fnmDir(context)]),
-            FNM_DIR: fnmDir(context),
-          },
-          signal: context.signal,
-          log: context.log,
-        }
-      );
-    } finally {
-      rmSync(workDirectory, { recursive: true, force: true });
-    }
-
-    fnm = candidates.find(isExecutable) || findCommand(context, "fnm") || null;
+    const existing = findFnm(context);
+    if (existing) return existing;
+    const directory = fnmDir(context);
+    await runInstallScript(deps, context, FNM_INSTALL_URL, ["--install-dir", directory, "--skip-shell"], {
+      ...context.env,
+      PATH: withPath(context, [localBin(context), directory]),
+      FNM_DIR: directory,
+    });
+    const fnm = findFnm(context);
     if (!fnm) throw new Error("fnm installation finished without creating the fnm command");
-    if (fnm !== join(localBin(context), "fnm")) {
-      ensureShim(join(localBin(context), "fnm"), fnm, {
-        log: context.log,
-        keepOnConflict: true,
-      });
-    }
+    ensureShim(join(localBin(context), "fnm"), fnm, { log: context.log, keepOnConflict: true });
     return fnm;
   }
 
   return {
     lane: "local-bin",
     inspect(entry, context) {
-      const fnm = findCommand(context, "fnm", [
-        join(localBin(context), "fnm"),
-        join(fnmDir(context), "fnm"),
-      ]);
-      return {
-        installed: Boolean(fnm) && hasDefaultRuntime(context),
-      };
+      return { installed: Boolean(findFnm(context)) && hasDefaultRuntime(context) };
     },
     async apply(entry, context) {
       const fnm = await ensureFnm(context);
@@ -772,21 +686,14 @@ function fnmNodeAdapter(deps) {
         PATH: withPath(context, [fnmDir(context), fnmDefaultBin(context), localBin(context)]),
       };
 
-      const installed = await deps.runProcess(fnm, ["install", "--lts"], {
-        env: environment,
-        signal: context.signal,
-        log: context.log,
-      });
+      const options = { env: environment, signal: context.signal, log: context.log };
+      const installed = await deps.runProcess(fnm, ["install", "--lts"], options);
       const version = installed.stdout.match(/v(\d+\.\d+\.\d+)/)?.[1];
       if (!version) {
         throw new Error("fnm did not report the installed Node.js LTS version");
       }
 
-      await deps.runProcess(fnm, ["default", version], {
-        env: environment,
-        signal: context.signal,
-        log: context.log,
-      });
+      await deps.runProcess(fnm, ["default", version], options);
 
       if (!hasDefaultRuntime(context)) {
         throw new Error("fnm did not provide both node and npm in its default runtime");
@@ -813,20 +720,19 @@ function bunAdapter(deps) {
       return {
         installed:
           isExecutable(join(bunInstall(context), "bin", "bun")) ||
-          Boolean(findCommand(context, "bun", [join(localBin(context), "bun")])),
+          Boolean(localCommand(context, "bun")),
       };
     },
     async apply(entry, context) {
       const asset = assetName(context);
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-bun-"));
-      const archive = join(workDirectory, `${asset}.zip`);
-      try {
+      await withTempDirectory("bun", async (workDirectory) => {
+        const archive = join(workDirectory, `${asset}.zip`);
         await deps.download(
           `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${asset}.zip`,
           archive,
           { fetchImpl: deps.fetchImpl, signal: context.signal }
         );
-        await extractZip(archive, workDirectory, context, deps);
+        await extractArchive(archive, workDirectory, context, deps);
 
         const source = join(workDirectory, asset, "bun");
         if (!existsSync(source)) {
@@ -834,44 +740,11 @@ function bunAdapter(deps) {
         }
 
         const target = join(bunInstall(context), "bin", "bun");
-        mkdirSync(dirname(target), { recursive: true });
-        cpSync(source, target);
-        chmodSync(target, 0o755);
-        if (!isExecutable(target)) {
-          throw new Error("Bun installation finished without an executable binary");
-        }
+        installBinary(source, target);
         ensureShim(join(localBin(context), "bun"), target, {
           log: context.log,
           keepOnConflict: true,
         });
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
-    },
-  };
-}
-
-function pnpmAdapter(deps) {
-  return {
-    lane: ["npm-prefix", "local-bin"],
-    inspect(entry, context) {
-      return {
-        installed:
-          isExecutable(join(npmBin(context), "pnpm")) ||
-          isExecutable(join(localBin(context), "pnpm")) ||
-          Boolean(findCommand(context, "pnpm", [join(localBin(context), "pnpm")])),
-      };
-    },
-    async apply(entry, context) {
-      await npmInstall([`pnpm@${PNPM_VERSION}`], context, deps);
-
-      const target = join(npmBin(context), "pnpm");
-      if (!isExecutable(target)) {
-        throw new Error("pnpm installation finished without creating the pnpm binary");
-      }
-      ensureShim(join(localBin(context), "pnpm"), target, {
-        log: context.log,
-        keepOnConflict: true,
       });
     },
   };
@@ -902,7 +775,7 @@ function commitizenAdapter(deps) {
   }
 
   function inspect(entry, context) {
-    const bin = npmBin(context);
+    const bin = localBin(context);
     const commands = ["cz", "git-cz"];
     const [cz, gitCz] = commands.map((name) => findCommand(context, name) ?? join(bin, name));
     if (isCommitizen(cz, gitCz)) return { installed: true };
@@ -1013,17 +886,6 @@ function gitCzConfigAdapter() {
       }
     },
   };
-}
-
-function zipAppAdapter(deps, name, urlFor) {
-  return managedApp(deps, {
-    name,
-    async prepare(context, workDirectory, destination) {
-      const archive = join(workDirectory, "app.zip");
-      await deps.download(urlFor(context), archive, { fetchImpl: deps.fetchImpl, signal: context.signal });
-      await extractZip(archive, destination, context, deps);
-    },
-  });
 }
 
 function managedApp(deps, {
@@ -1347,20 +1209,20 @@ function vscodeCodeAdapter(desktop) {
   };
 }
 
+async function releaseFeed(deps, context, url, label) {
+  const response = await deps.fetchImpl(url, { signal: context.signal, headers: { "user-agent": "suitup" } });
+  if (!response.ok) throw new Error(`Could not read the ${label} (HTTP ${response.status}): ${url}`);
+  return response.text();
+}
+
 function openchamberAdapter(deps) {
-  return dmgAppAdapter(deps, {
+  return downloadedApp(deps, {
     name: OPENCHAMBER_APP,
-    async resolveDmg(context) {
+    async url(context) {
       const architecture = macArch(context);
       const manifestUrl = `${OPENCHAMBER_DOWNLOAD_BASE}latest-mac.yml`;
-      const response = await deps.fetchImpl(manifestUrl, {
-        signal: context.signal,
-        headers: { "user-agent": "suitup" },
-      });
-      if (!response.ok) {
-        throw new Error(`Could not read the OpenChamber stable macOS manifest (HTTP ${response.status}): ${manifestUrl}`);
-      }
-      const manifest = parseYaml(await response.text(), { maxAliasCount: 0 });
+      const feed = await releaseFeed(deps, context, manifestUrl, "OpenChamber stable macOS manifest");
+      const manifest = parseYaml(feed, { maxAliasCount: 0 });
       const version = manifest?.version;
       if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
         throw new Error(`The OpenChamber stable macOS manifest has no valid version: ${manifestUrl}`);
@@ -1369,28 +1231,21 @@ function openchamberAdapter(deps) {
       if (!Array.isArray(manifest.files) || !manifest.files.some((file) => file?.url === filename)) {
         throw new Error(`OpenChamber ${version} has no macOS ${architecture} disk image in its stable manifest`);
       }
-      return { url: `${OPENCHAMBER_DOWNLOAD_BASE}${filename}`, filename };
+      return `${OPENCHAMBER_DOWNLOAD_BASE}${filename}`;
     },
   });
 }
 
 function ghosttyAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
+  return downloadedApp(deps, {
     name: GHOSTTY_APP,
     async resolveBlock(context) {
       const major = await macosMajorVersion(context, deps);
       return major !== null && major < 13 ? "Ghostty requires macOS 13 or later" : null;
     },
-    async resolveDmg(context) {
+    async url(context) {
       const appcastUrl = "https://release.files.ghostty.org/appcast.xml";
-      const response = await deps.fetchImpl(appcastUrl, {
-        signal: context.signal,
-        headers: { "user-agent": "suitup" },
-      });
-      if (!response.ok) {
-        throw new Error(`Could not read the Ghostty stable appcast (HTTP ${response.status}): ${appcastUrl}`);
-      }
-      const appcast = await response.text();
+      const appcast = await releaseFeed(deps, context, appcastUrl, "Ghostty stable appcast");
       // The feed includes old releases. Accept only stable DMG enclosures from Ghostty.
       const releases = [...appcast.matchAll(
         /<enclosure\b[^>]*\surl=["'](https:\/\/release\.files\.ghostty\.org\/\d+\.\d+\.\d+\/Ghostty\.dmg)["']/g
@@ -1398,22 +1253,15 @@ function ghosttyAppAdapter(deps) {
       releases.sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
       const [url] = releases;
       if (!url) throw new Error(`No stable Ghostty DMG found in the official appcast: ${appcastUrl}`);
-      return { url, filename: "Ghostty.dmg" };
+      return url;
     },
   });
 }
 
-function chromeAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
-    name: CHROME_APP,
-    resolveDmg: () => ({ url: CHROME_DMG_URL, filename: "GoogleChrome.dmg" }),
-  });
-}
-
 function obsidianAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
+  return downloadedApp(deps, {
     name: OBSIDIAN_APP,
-    async resolveDmg(context) {
+    async url(context) {
       const release = await deps.fetchJson(OBSIDIAN_RELEASE_URL, {
         fetchImpl: deps.fetchImpl,
         signal: context.signal,
@@ -1422,19 +1270,8 @@ function obsidianAppAdapter(deps) {
       if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
         throw new Error("The Obsidian release feed did not report a usable version");
       }
-      return {
-        url: `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.dmg`,
-        filename: "Obsidian.dmg",
-      };
+      return `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.dmg`;
     },
-  });
-}
-
-function alfredAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
-    name: ALFRED_APP,
-    matchesName: (name) => /^Alfred(?: \d+)?\.app$/.test(name),
-    resolveDmg: () => ({ url: ALFRED_DMG_URL, filename: "Alfred.dmg" }),
   });
 }
 
@@ -1448,24 +1285,18 @@ function raycastAppAdapter(deps) {
     return null;
   }
 
-  return dmgAppAdapter(deps, {
+  return downloadedApp(deps, {
     name: RAYCAST_APP,
     resolveBlock,
-    async resolveDmg(context) {
+    async url(context) {
       const major = await macosMajorVersion(context, deps);
       if (major === null) {
         throw new Error("Suitup could not determine this Mac's macOS version");
       }
-      if (context.arch === "arm64") {
-        return {
-          url: major >= 26 ? RAYCAST_ARM64_DMG_URL : RAYCAST_V1_DMG_URL,
-          filename: "Raycast.dmg",
-        };
+      if (context.arch !== "arm64" && context.arch !== "x64") {
+        throw new Error(`Raycast does not provide a verified installer for ${context.arch}`);
       }
-      if (context.arch === "x64") {
-        return { url: RAYCAST_V1_DMG_URL, filename: "Raycast.dmg" };
-      }
-      throw new Error(`Raycast does not provide a verified installer for ${context.arch}`);
+      return context.arch === "arm64" && major >= 26 ? RAYCAST_ARM64_DMG_URL : RAYCAST_V1_DMG_URL;
     },
   });
 }
@@ -1485,168 +1316,25 @@ function iinaAppAdapter(deps) {
     return null;
   }
 
-  return dmgAppAdapter(deps, {
-    name: IINA_APP,
+  return downloadedApp(deps, {
+    name: "IINA.app",
     resolveBlock,
-    resolveDmg: () => ({ url: IINA_DMG_URL, filename: "IINA.dmg" }),
-  });
-}
-
-function kekaAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
-    name: KEKA_APP,
-    resolveDmg: () => ({ url: KEKA_DMG_URL, filename: "Keka.dmg" }),
-  });
-}
-
-function snipasteAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
-    name: "Snipaste.app",
-    resolveDmg: () => ({ url: "https://dl.snipaste.com/mac", filename: "Snipaste.dmg" }),
-  });
-}
-
-function bitwardenAppAdapter(deps) {
-  return dmgAppAdapter(deps, {
-    name: "Bitwarden.app",
-    resolveDmg: () => ({
-      url: "https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg",
-      filename: "Bitwarden.dmg",
-    }),
-  });
-}
-
-function paperAppAdapter(deps) {
-  async function resolveBlock(context) {
-    const major = await macosMajorVersion(context, deps);
-    if (major !== null && major < 11) {
-      return "Pap.er 5.x requires macOS 11 or later";
-    }
-    return null;
-  }
-
-  return dmgAppAdapter(deps, {
-    name: PAPER_APP,
-    resolveBlock,
-    resolveDmg: () => ({ url: PAPER_DMG_URL, filename: PAPER_DMG_FILE }),
+    url: "https://dl.iina.io/IINA.v1.5.1.dmg",
   });
 }
 
 function moleAdapter(deps) {
-  return {
-    lane: "local-bin",
-    inspect(entry, context) {
-      return {
-        installed: Boolean(
-          findCommand(context, MOLE_COMMAND, [join(localBin(context), MOLE_COMMAND)])
-        ),
-      };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The Mole installer is scoped to macOS");
-      }
-      const existing = findCommand(context, MOLE_COMMAND, [
-        join(localBin(context), MOLE_COMMAND),
-      ]);
-      if (existing) {
-        context.log("stdout", `${MOLE_COMMAND} is already available at ${existing}\n`);
-        return;
-      }
-
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-mole-"));
-      const script = join(workDirectory, "install.sh");
-      try {
-        mkdirSync(localBin(context), { recursive: true });
-        await deps.download(MOLE_INSTALL_URL, script, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await deps.runProcess("/bin/bash", [script, "--prefix", localBin(context)], {
-          env: {
-            ...context.env,
-            PATH: withPath(context, [localBin(context)]),
-          },
-          signal: context.signal,
-          log: context.log,
-        });
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
-
-      if (!findCommand(context, MOLE_COMMAND, [join(localBin(context), MOLE_COMMAND)])) {
-        throw new Error("Mole installation finished without creating the mo command");
-      }
-    },
-  };
-}
-
-function githubCliArchive(context) {
-  const arch = context.arch === "arm64" ? "arm64" : "amd64";
-  return {
-    asset: `gh_${GITHUB_CLI_VERSION}_macOS_${arch}.zip`,
-    checksums: `gh_${GITHUB_CLI_VERSION}_checksums.txt`,
-    base: `https://github.com/cli/cli/releases/download/v${GITHUB_CLI_VERSION}`,
-  };
-}
-
-function githubCliAdapter(deps) {
-  return {
-    lane: "local-bin",
-    inspect(entry, context) {
-      return {
-        installed: Boolean(
-          findCommand(context, "gh", [join(localBin(context), "gh")])
-        ),
-      };
-    },
-    async apply(entry, context) {
-      if (context.platform !== "darwin") {
-        throw new Error("The GitHub CLI installer is currently scoped to macOS");
-      }
-      const existing = findCommand(context, "gh", [join(localBin(context), "gh")]);
-      if (existing) {
-        context.log("stdout", `gh is already available at ${existing}\n`);
-        return;
-      }
-
-      const { asset, checksums, base } = githubCliArchive(context);
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-gh-"));
-      const archive = join(workDirectory, asset);
-      const checksumFile = join(workDirectory, checksums);
-      try {
-        await deps.download(`${base}/${asset}`, archive, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        await deps.download(`${base}/${checksums}`, checksumFile, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
-        const expected = parseChecksum(readFileSync(checksumFile, "utf8"), asset);
-        if (!expected) throw new Error(`No SHA-256 checksum found for ${asset}`);
-        if (sha256File(archive) !== expected) {
-          throw new Error(`Checksum mismatch for ${asset}`);
-        }
-
-        const extractDirectory = join(workDirectory, "extract");
-        await extractZip(archive, extractDirectory, context, deps);
-        const source = findFileNamed(extractDirectory, "gh");
-        if (!source) {
-          throw new Error(`${asset} did not contain the gh binary`);
-        }
-        const target = join(localBin(context), "gh");
-        mkdirSync(dirname(target), { recursive: true });
-        cpSync(source, target);
-        chmodSync(target, 0o755);
-        if (!isExecutable(target)) {
-          throw new Error("GitHub CLI installation finished without an executable gh");
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
-      }
-    },
-  };
+  return localToolAdapter(MOLE_COMMAND, async (context) => {
+    const bin = localBin(context);
+    mkdirSync(bin, { recursive: true });
+    await runInstallScript(deps, context, MOLE_INSTALL_URL, ["--prefix", bin], {
+      ...context.env,
+      PATH: withPath(context, [bin]),
+    });
+    if (!localCommand(context, MOLE_COMMAND)) {
+      throw new Error("Mole installation finished without creating the mo command");
+    }
+  });
 }
 
 function openCodeAdapter(deps) {
@@ -1685,7 +1373,7 @@ function openCodeAdapter(deps) {
   }
 
   async function inspect(_entry, context) {
-    const bin = npmBin(context);
+    const bin = localBin(context);
     const launcher = join(bin, "opencode");
     const active = findCommand(context, "opencode") ?? launcher;
     if (await isSupportedVersion(active, context)) return { installed: true };
@@ -1730,7 +1418,7 @@ function openCodeAdapter(deps) {
         throw new Error(`${OPENCODE_PACKAGE} did not provide a working OpenCode executable`);
       }
 
-      const bin = npmBin(context);
+      const bin = localBin(context);
       const launcher = join(bin, "opencode");
       if (!isLegacyLink(context, launcher)) {
         ensureShim(launcher, executable);
@@ -1748,27 +1436,17 @@ function openCodeAdapter(deps) {
   };
 }
 
-function npmPackageAdapter({ packageName, command, deps }) {
+function npmPackageAdapter(deps, command, packageName) {
   return {
     lane: ["npm-prefix", "local-bin"],
     inspect(entry, context) {
-      return {
-        installed:
-          isExecutable(join(npmBin(context), command)) ||
-          isExecutable(join(localBin(context), command)) ||
-          Boolean(findCommand(context, command, [join(localBin(context), command)])),
-      };
+      return { installed: Boolean(localCommand(context, command)) };
     },
     async apply(entry, context) {
       await npmInstall([packageName], context, deps);
-      const target = join(npmBin(context), command);
-      if (!isExecutable(target)) {
+      if (!isExecutable(join(localBin(context), command))) {
         throw new Error(`${packageName} installation finished without creating ${command}`);
       }
-      ensureShim(join(localBin(context), command), target, {
-        log: context.log,
-        keepOnConflict: true,
-      });
     },
   };
 }
@@ -1805,9 +1483,10 @@ export function createSoftwareAdapters({
     fetchImpl,
     fetchJson: fetchJson ?? ((url, options) => defaultFetchJson(url, { fetchImpl, ...options })),
   };
-  const vscode = zipAppAdapter(deps, VSCODE_APP, (context) => {
-    const architecture = context.arch === "arm64" ? "darwin-arm64" : "darwin";
-    return `https://update.code.visualstudio.com/latest/${architecture}/stable`;
+  const vscode = downloadedApp(deps, {
+    name: VSCODE_APP,
+    format: "zip",
+    url: ({ arch }) => `https://update.code.visualstudio.com/latest/${arch === "arm64" ? "darwin-arm64" : "darwin"}/stable`,
   });
   const homebrew = homebrewAdapter(deps);
 
@@ -1817,24 +1496,15 @@ export function createSoftwareAdapters({
     homebrew,
     "fnm-node": fnmNodeAdapter(deps),
     bun: bunAdapter(deps),
-    bat: directToolAdapter("bat", deps),
-    eza: brewFormulaAdapter(homebrew, "eza"),
-    htop: brewFormulaAdapter(homebrew, "htop"),
-    tree: brewFormulaAdapter(homebrew, "tree"),
-    jq: brewFormulaAdapter(homebrew, "jq"),
-    fzf: directToolAdapter("fzf", deps),
-    fd: directToolAdapter("fd", deps),
-    atuin: directToolAdapter("atuin", deps),
-    zoxide: directToolAdapter("zoxide", deps),
-    ripgrep: directToolAdapter("ripgrep", deps),
+    ...Object.fromEntries(Object.entries(DIRECT_TOOL_RELEASES).map(([id, release]) => [id, directToolAdapter(release, deps)])),
+    ...Object.fromEntries(["eza", "htop", "tree", "jq"].map((name) => [name, brewFormulaAdapter(homebrew, name)])),
     mole: moleAdapter(deps),
-    "github-cli": githubCliAdapter(deps),
-    pnpm: pnpmAdapter(deps),
+    pnpm: npmPackageAdapter(deps, "pnpm", `pnpm@${PNPM_VERSION}`),
     commitizen: commitizenAdapter(deps),
     "git-cz-config": gitCzConfigAdapter(),
     "vscode-app": vscode,
     "vscode-code": vscodeCodeAdapter(vscode),
-    "alttab-app": zipAppAdapter(deps, ALTTAB_APP, () => ALTTAB_ZIP_URL),
+    "alttab-app": downloadedApp(deps, { name: ALTTAB_APP, format: "zip", url: ALTTAB_ZIP_URL }),
     "itsycal-app": brewAppAdapter(deps, homebrew, "itsycal", {
       executableName: "Itsycal",
       bundleId: "com.mowglii.ItsycalApp",
@@ -1844,19 +1514,36 @@ export function createSoftwareAdapters({
       bundleId: "com.postmanlabs.mac",
     }),
     "alttab-preferences": alttabPreferencesAdapter(),
-    "chrome-app": chromeAppAdapter(deps),
+    "chrome-app": downloadedApp(deps, {
+      name: "Google Chrome.app",
+      url: "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
+    }),
     "obsidian-app": obsidianAppAdapter(deps),
-    "alfred-app": alfredAppAdapter(deps),
+    "alfred-app": downloadedApp(deps, {
+      name: "Alfred 6.app",
+      matchesName: (name) => /^Alfred(?: \d+)?\.app$/.test(name),
+      url: "https://cachefly.alfredapp.com/Alfred_6.0.3_3225.dmg",
+    }),
     "raycast-app": raycastAppAdapter(deps),
     "iina-app": iinaAppAdapter(deps),
-    "keka-app": kekaAppAdapter(deps),
-    "snipaste-app": snipasteAppAdapter(deps),
-    "bitwarden-app": bitwardenAppAdapter(deps),
-    "paper-app": paperAppAdapter(deps),
+    "keka-app": downloadedApp(deps, { name: "Keka.app", url: "https://d.keka.io/" }),
+    "snipaste-app": downloadedApp(deps, { name: "Snipaste.app", url: "https://dl.snipaste.com/mac" }),
+    "bitwarden-app": downloadedApp(deps, {
+      name: "Bitwarden.app",
+      url: "https://vault.bitwarden.com/download/?app=desktop&platform=macos&variant=dmg",
+    }),
+    "paper-app": downloadedApp(deps, {
+      name: "pap.er.app",
+      url: "https://updates.paperapp.net/app/pap.er_v5.6.5_71_f9947c843c7e65.dmg",
+      async resolveBlock(context) {
+        const major = await macosMajorVersion(context, deps);
+        return major !== null && major < 11 ? "Pap.er 5.x requires macOS 11 or later" : null;
+      },
+    }),
     "openchamber-desktop": openchamberAdapter(deps),
     "ghostty-app": ghosttyAppAdapter(deps),
     "opencode-tui": openCodeAdapter(deps),
-    codex: npmPackageAdapter({ packageName: CODEX_PACKAGE, command: "codex", deps }),
+    codex: npmPackageAdapter(deps, "codex", CODEX_PACKAGE),
     manual: manualAdapter(),
   };
 }

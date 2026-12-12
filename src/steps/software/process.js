@@ -1,8 +1,37 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, createWriteStream, mkdirSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, createWriteStream, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+
+export async function withTempDirectory(name, run) {
+  const directory = mkdtempSync(join(tmpdir(), `suitup-${name}-`));
+  try {
+    return await run(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export async function verifyChecksum(path, expected) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  if (hash.digest("hex") !== expected) throw new Error(`Checksum mismatch for ${basename(path)}`);
+}
+
+export async function extractArchive(archive, destination, context, deps) {
+  mkdirSync(destination, { recursive: true });
+  const { env, signal, log } = context;
+  if (archive.endsWith(".tar.gz")) {
+    return deps.runProcess("tar", ["-xzf", archive, "-C", destination], { env, signal, log });
+  }
+  if (context.platform === "darwin") {
+    return deps.runProcess("/usr/bin/ditto", ["-x", "-k", archive, destination], { env, signal, log });
+  }
+  return deps.runProcess("unzip", ["-q", "-o", archive, "-d", destination], { env, signal, log });
+}
 
 /**
  * Run one program without a shell. Arguments are passed as an argv array, so
