@@ -46,6 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 
           clone_at() {
             local repository="$1"
@@ -89,6 +90,11 @@ jobs:
             cp -R "$zinit_template" "$fixture_template/.local/share/fnm" "$home/.local/share/"
             cp "$config/zshrc.template" "$home/.zshrc"
             cp "$config/zshenv.template" "$home/.zshenv"
+            cp "$config/zprofile.template" "$home/.zprofile"
+            # Match the prompt assembled by the P10k adapter, including older refs.
+            if [[ -f "$config/shared/p10k-worktree.zsh" ]]; then
+              { echo; cat "$config/shared/p10k-worktree.zsh"; } >> "$home/.config/zsh/shared/prompt.zsh"
+            fi
           }
 
           prepare_ref HEAD current
@@ -127,6 +133,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 
           current="current ($(git rev-parse --short HEAD))"
           main="main ($(git rev-parse --short origin/main))"
@@ -154,16 +161,22 @@ jobs:
             --command-name "$main" "$main_command" \
             --command-name "$previous" "$previous_command"
 
+          # Count actual .zshrc loads for both source- and exec-based reloads.
+          sed -i '1i export SUITUP_BENCH_LOADS=$((SUITUP_BENCH_LOADS + 1))' "$RUNNER_TEMP"/home-{current,main,previous}/.zshrc
+          python3 .github/scripts/benchmark-pty.py "$current" "$main" "$previous"
+
           {
             echo "## Zsh startup benchmark"
             echo
             echo "Ubuntu 24.04 with Linuxbrew, atuin, fnm, fzf, zoxide, zinit, and the shipped plugins. Lower is better."
             echo
-            echo "### Warm startup (daily use)"
+            cat pty-benchmark.md
+            echo
+            echo '### Warm startup scripts (`zsh -i -c exit`)'
             echo
             cat warm-benchmark.md
             echo
-            echo "### Cache-miss startup"
+            echo '### Cache-miss startup scripts (`zsh -i -c exit`)'
             echo
             echo "Completion and tool-init caches are removed before every run; installed tools and plugins remain."
             echo
@@ -181,6 +194,8 @@ jobs:
         with:
           name: zsh-startup-benchmark
           path: |
+            pty-benchmark.json
+            pty-benchmark.md
             warm-benchmark.json
             warm-benchmark.md
             cache-miss-benchmark.json
