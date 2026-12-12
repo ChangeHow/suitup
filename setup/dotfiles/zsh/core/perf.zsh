@@ -44,7 +44,8 @@ _stage() {
 _print_duration_row() {
   local name="$1"
   local raw_ms="$2"
-  local rounded_ms=$(printf '%.0f' "$raw_ms")
+  local rounded_ms
+  printf -v rounded_ms '%.0f' "$raw_ms"
 
   if (( rounded_ms > 1000 )); then
     local sec=$(( rounded_ms / 1000 ))
@@ -84,7 +85,7 @@ _zsh_report() {
   done
 
   echo '├────────────────────────────┤'
-  _print_duration_row 'total' "$total_ms"
+  _print_duration_row 'config' "$total_ms"
   echo '└────────────────────────────┘'
 
   if [[ "$show_completion_hint" == 'true' ]]; then

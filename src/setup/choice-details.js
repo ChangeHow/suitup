@@ -34,12 +34,18 @@ const DETAILS = Object.freeze({
     home: "https://github.com/zdharma-continuum/zinit",
   },
   "zsh-autosuggestions": {
-    about: `Loads history-based command suggestions through Zinit. Requires Zinit. Unchecking the plugin in ordinary Setup does not remove its loader from an existing managed shell; leave it unchecked in Clean & Install to rebuild without it.`,
+    about: `Loads history-based command suggestions directly from the copy installed by Zinit. Unchecking the plugin in ordinary Setup does not remove its loader from an existing managed shell; leave it unchecked in Clean & Install to rebuild without it.`,
     home: "https://github.com/zsh-users/zsh-autosuggestions",
   },
   "zsh-syntax-highlighting": {
-    about: `Highlights valid and invalid Zsh commands as you type, loaded through Zinit. Requires Zinit. It adds styling only and leaves your personal prompt and startup files alone.`,
+    about: `Highlights valid and invalid Zsh commands as you type. Zsh loads the copy installed by Zinit. It adds styling only and leaves your personal prompt and startup files alone.`,
     home: "https://github.com/zsh-users/zsh-syntax-highlighting",
+  },
+  "zsh-startup-protection": {
+    about: [
+      `Protects Suitup-managed ~/.zshrc, ~/.zprofile, and ~/.zshenv. macOS tries uchg first. Linux and filesystems without uchg use read-only permissions, which block direct edits but not replacement.`,
+      `Unchecking does not remove protection. Setup shows how to unlock each file. Keep personal and third-party settings in ~/.config/zsh/local/.`,
+    ],
   },
   "ghostty-app": {
     about: `Installs the latest stable Ghostty DMG from the official appcast into ~/Applications, or reuses a healthy copy without upgrading it. Requires macOS 13 or later. Suitup never launches Ghostty; its configuration and theme choices require this app.`,

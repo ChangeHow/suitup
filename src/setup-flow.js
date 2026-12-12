@@ -5,6 +5,7 @@ import { createRebuildPlan } from "./setup/rebuild.js";
 import {
   backupRebuild,
   createBackupDirectory,
+  relockRebuiltStartup,
   removeRebuildTargets,
   restoreRebuild,
   selectRebuildFiles,
@@ -15,6 +16,7 @@ import { macOSPreferenceGuide, SPOTLIGHT_RELOAD } from "./setup/macos-preference
 import { readState, writeState } from "./setup/state.js";
 import { createAccountsService } from "./setup/stages/accounts/accounts.js";
 import { taskDiagnosticLines, taskSkipExplanation } from "./setup/stages/install/install.js";
+import { startupProtectionGuide } from "./utils/zsh-startup-lock.js";
 
 const RETIRED_SELECTION_IDS = new Set(["oh-my-zsh", "shuttle"]);
 
@@ -63,7 +65,7 @@ function taskOutcomes(plan, summary) {
   });
 }
 
-async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, status, reason, stdout, env }) {
+async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, status, reason, stdout, context }) {
   const outcomes = taskOutcomes(plan, summary);
   const succeeded = outcomes.filter((row) => row.status === "succeeded").length;
   const failed = outcomes.filter((row) => row.status === "failed");
@@ -133,6 +135,12 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     ));
   }
   if (status !== "cancelled" && !(rebuild && status === "failed")) {
+    const protection = outcomes.find(({ id }) => id === "zsh-startup-protection");
+    if (protection?.status === "succeeded") {
+      for (const line of startupProtectionGuide(context, protection.row.decision.targets)) {
+        changes.push(bullet("Zsh startup protection:", line));
+      }
+    }
     if (manualStartup && zshSucceeded) {
       changes.push(bullet("Zsh startup:", redact(zsh.row.details[0].lines.join(" ")), "yellow"));
     }
@@ -267,7 +275,7 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
     ]);
   }
   const { printCompletion } = await import("./setup/shared/completion.js");
-  printCompletion(stdout, env, sections, { status });
+  printCompletion(stdout, context.env ?? process.env, sections, { status });
 }
 
 function accountGuide(item) {
@@ -373,7 +381,7 @@ export async function runSetupFlow({
           directory: rebuild.backup.directory,
         });
         rebuildOutcome = { backedUp: true, restored: false, directory: backup.directory };
-        await removeRebuildTargets(rebuildFiles);
+        await removeRebuildTargets(backup);
       }
     };
 
@@ -393,6 +401,7 @@ export async function runSetupFlow({
         await restore();
         return { ...summary, restored: rebuildOutcome.restored };
       }
+      if (backup) relockRebuiltStartup(backup);
       return summary;
     } catch (error) {
       if (rebuild && backup) await restore();
@@ -483,7 +492,7 @@ export async function runSetupFlow({
     status: resultStatus,
     reason: resultStatus === "cancelled" ? "install" : null,
     stdout,
-    env: context.env ?? process.env,
+    context,
   });
 
   if (isCancelledResult(summary)) {

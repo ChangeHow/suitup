@@ -71,7 +71,20 @@ Ordinary Setup applies selected modules and their dependencies, refreshing recog
 
 Select **Zsh configuration** and optionally **Shell aliases**. For an eligible personal `~/.zshrc`, Review shows a sibling backup path; after confirmation Suitup verifies the backup before replacing the file. Restore by copying that backup to `~/.zshrc`. Existing personal `.zprofile` and `.zshenv` remain untouched. Unsafe startup files and a custom exported `ZDOTDIR` receive manual instructions instead. Open a new Zsh tab to load changes.
 
-Use `~/.config/zsh/local/machine.zsh` for machine-specific settings and `local/aliases.zsh` for personal aliases. To load a personal tool module after completion setup, put `_load_tool_config mole "$ZSH_CONFIG/local/tools"` in `machine.zsh`. Missing modules produce a warning without stopping startup.
+**Shell → Protect Zsh startup files** is off by default on Linux and macOS and requires **Zsh configuration** (`zsh-config`). It protects only Suitup-managed copies of `~/.zshrc`, `~/.zprofile` and `~/.zshenv`. Suitup restores existing protection after updates. Unchecking the option does not remove it.
+
+- On macOS, Suitup first tries the immutable flag (`uchg`). To clear it, run `chflags nouchg ~/.zshrc`.
+- On Linux or when `uchg` is unavailable, Suitup removes write permissions. This cannot prevent file replacement. To restore owner write access, run `chmod u+w ~/.zshrc`.
+
+Substitute the path of the file you want to unlock. If neither protection method works, Setup warns you and continues installing.
+
+The ASCII warning at the top of the managed `~/.zshrc` points to `~/.config/zsh/local/`. Suitup does not redirect installer writes or automatically load arbitrary scripts. Use these paths under `local/`:
+
+- `machine.zsh`: personal settings and tool initialization. To load a module after completion setup, add `_load_tool_config mole "$ZSH_CONFIG/local/tools"`. Missing modules produce a warning without stopping startup.
+- `aliases.zsh`: personal aliases.
+- `completions/`: Zsh completion files such as `_tool`. Suitup adds this directory to `fpath` before running `compinit`; avoid a second `compinit`.
+
+Zsh refreshes the cache when you add or remove completion files or reorder directories. The `config` time in the startup report covers Suitup's configuration scripts; it excludes history loading, prompt rendering and the first keystroke.
 
 Powerlevel10k requires Zinit and is installed during setup, not fetched at shell startup. The prompt loads last; existing `~/.p10k.zsh` takes precedence over `~/.config/zsh/local/p10k.zsh`. Personal prompt or plugin-manager configuration may require manual activation.
 

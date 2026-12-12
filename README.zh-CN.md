@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 以下分组与选择页一致。首次运行会预选部分选项，可在安装前调整；实际可用项取决于平台。
 
 - **Foundations：**Homebrew。
-- **Shell：**Zsh 配置、shell 别名、Zinit、Powerlevel10k、zsh-autosuggestions 和 zsh-syntax-highlighting。勾选 Powerlevel10k 后，受管提示符会将 OpenCode worktree 的项目哈希显示为 `01234567...`。
+- **Shell：**Zsh 配置、[Protect Zsh startup files](docs/setup.md#managed-files-and-personal-settings)（Linux 和 macOS，默认不勾选）、shell 别名、Zinit、Powerlevel10k、zsh-autosuggestions 和 zsh-syntax-highlighting。Zsh 直接加载已安装的自动建议和语法高亮插件，并在补全目录发生变化时刷新补全映射。勾选 Powerlevel10k 后，受管提示符会将 OpenCode worktree 的项目哈希显示为 `01234567...`。
 - **Fonts：**可单独勾选的五款 Monaspace 字体（Argon、Neon、Krypton、Radon、Xenon），以及 Maple Mono NF CN 和 Space Mono。
 - **Ghostty：**勾选 Ghostty 配置会自动选中应用、主字体 Monaspace Argon 和回退字体 Maple Mono NF CN（补充中文和图标）。主题可单独选配。
 - **Apps：**OpenChamber Desktop、VS Code、Google Chrome、Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Postman、Pap.er、Snipaste 和 Bitwarden。
@@ -45,6 +45,12 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 - **System：**Dock、指针大小、触控板轻点和三指拖移设置。
 
 详见[选项、默认值、依赖与应用详情](docs/apps.md)，或[完整 catalog 源文件](setup/catalog.yaml)。Itsycal、Postman、Space Mono、eza、htop、tree 和 jq 需要 Homebrew，选择时会自动勾上。已有应用和个人文件的保留规则见 [Setup 指南](docs/setup.md#managed-files-and-personal-settings)。
+
+**Protect Zsh startup files** 依赖 **Zsh configuration**，只保护 Suitup 管理的 `~/.zshrc`、`~/.zprofile` 和 `~/.zshenv`。macOS 优先使用 `uchg`；在 Linux 上或 `uchg` 不可用时，Suitup 会移除写权限，但这无法阻止文件被替换。两种方式都不可用时，Setup 会提示并继续安装。
+
+更新后会恢复已有保护，取消勾选不会解除保护。手动解锁时请指定文件路径：用 `chflags nouchg ~/.zshrc` 解除 `uchg`，或用 `chmod u+w ~/.zshrc` 恢复写权限。
+
+受管 `~/.zshrc` 顶部的 ASCII 警告会提示你使用 `~/.config/zsh/local/`。个人设置和工具初始化放在 `machine.zsh`，别名放在 `aliases.zsh`，`_tool` 这类补全文件放在 `completions/`。Suitup 会自动将补全目录加入 `fpath`，不会重定向安装器的写入，也不会自动加载任意脚本。
 
 ## 要求
 

@@ -4,6 +4,7 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, 
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { ZSH_DOTFILES_DIR } from "../../../src/constants.js";
 import { isPathOwnedZshConfig, isSuitupOwnedFile } from "../../../src/utils/config-diff.js";
+import { protectStartup, startupProtection, ZSH_STARTUP_FILES } from "../../../src/utils/zsh-startup-lock.js";
 import { DISPATCHER, dispatcherContent, dispatcherState, inspectActivationFile, inspectStartup, restoreStartup, startupReview, writeActivationFile, writeDispatcher, writeStartup, zshFileSnapshot } from "./startup.js";
 
 const SOURCE_ROOT = ZSH_DOTFILES_DIR;
@@ -17,7 +18,6 @@ const V3_P10K_PROMPT = "4f2a0f54b0cc9ea27ae303191c620118b42933b5f3ffbf9daea0d3ca
 const LEGACY_ZINIT_PLUGINS = "950a43818a77a942ca8774e57337a30a68d66817b486830acf1a22b0be80d83b";
 const LEGACY_MANAGER_TEMPLATE = "5eaeea408403d742c8e10a7b311d11c5f7773d58c0609477ac088012cbcfee20";
 const LEGACY_ZINIT_MARKER = "62bd8a0ddf016c24d9f6a03cd8194d122563045310507dfd83e32e0972793fa4";
-const ANCILLARY_STARTUP = [".zprofile", ".zshenv"];
 
 const DEFAULT_ZSH_CONFIG_FILES = [
   ["zshrc.template", ".zshrc"],
@@ -432,8 +432,7 @@ function aliasesTarget(entry, context) {
 }
 
 function pluginLoaderTarget(entry, context, name) {
-  const source =
-    name === "zsh-autosuggestions" ? "shared/plugins-standalone.zsh" : "shared/syntax-highlighting.zsh";
+  const source = pluginSpec(name).loader;
   return namedResource(entry, context, {
     targetSuffix: source.replace("shared/", ".config/zsh/shared/"),
     source,
@@ -571,18 +570,24 @@ function pluginSpec(name) {
       name,
       url: "https://github.com/zsh-users/zsh-autosuggestions.git",
       zinitDir: "zsh-users---zsh-autosuggestions",
+      loader: "shared/plugins-standalone.zsh",
     };
   }
   return {
     name,
     url: "https://github.com/zsh-users/zsh-syntax-highlighting.git",
     zinitDir: "zsh-users---zsh-syntax-highlighting",
+    loader: "shared/syntax-highlighting.zsh",
   };
 }
 
 function zinitPluginLoaderEnabled(name, target) {
+  const content = readIfExists(target);
+  if (content && content === shippedText(pluginSpec(name).loader)) return true;
+
+  // Personal and older loaders may still delegate startup to Zinit.
   const declaration = new RegExp(`^\\s*zinit\\s+(?:light|load)\\s+['"]?zsh-users/${name}(?:['"]|\\s|$)`, "m");
-  return declaration.test(readIfExists(target));
+  return declaration.test(content);
 }
 
 function reportLegacyStandaloneClone(name, context, log) {
@@ -591,7 +596,7 @@ function reportLegacyStandaloneClone(name, context, log) {
   emit(
     log,
     "stdout",
-    `Kept existing standalone ${name} clone at ${clone}; the selected plugin manager loads its own copy`
+    `Kept existing standalone ${name} clone at ${clone}; Zsh loads the Zinit checkout`
   );
 }
 
@@ -947,6 +952,62 @@ const zshConfigAdapter = {
   },
 };
 
+function inspectStartupProtection(entry, context) {
+  const home = contextHome(context);
+  const removed = context.removedTargets;
+  const startup = inspectStartup(home, contextEnv(context), removed);
+  const targets = [];
+  const lines = [];
+  let configured = true;
+  for (const name of ZSH_STARTUP_FILES) {
+    const path = join(home, name);
+    const eligible = name === ".zshrc"
+      ? startup.kind !== "manual"
+      : ["missing", "managed"].includes(inspectManagedTarget(path, home, removed).state);
+    if (!eligible) {
+      lines.push(`Leave unchanged: ~/${name}`);
+      continue;
+    }
+    targets.push(`~/${name}`);
+    const current = !removed?.includes(path) && startupProtection(path, context.platform);
+    if (!current) configured = false;
+    lines.push(`${current ? `Keep ${current}` : "Protect after Zsh configuration"}: ~/${name}`);
+  }
+  if (!configured) lines.push(context.platform === "darwin"
+    ? "Try uchg, then read-only permissions. Skip unsupported files."
+    : "Remove write permissions. Skip unsupported files.");
+  return { configured, targets, details: [{ title: "Startup protection", targets, lines }] };
+}
+
+const startupProtectionAdapter = {
+  lane: ZSH_LANE,
+  inspect: inspectStartupProtection,
+  review: inspectStartupProtection,
+  apply(entry, context) {
+    const home = contextHome(context);
+    const targets = entry.decision?.targets ?? inspectStartupProtection(entry, context).targets;
+    let changed = false;
+    for (const name of ZSH_STARTUP_FILES) {
+      if (!targets.includes(`~/${name}`)) continue;
+      const path = join(home, name);
+      try {
+        const snapshot = zshFileSnapshot(home, path);
+        if (snapshot?.bytes.toString("utf8") !== shippedText(`${name.slice(1)}.template`)) {
+          throw new Error("Zsh startup changed after Review.");
+        }
+        if (startupProtection(path, context.platform)) continue;
+        const method = protectStartup(path, context.platform);
+        if (!method) throw new Error("The filesystem did not retain read-only permissions.");
+        changed = true;
+        emit(context.log, "stdout", `Protected ~/${name} (${method})`);
+      } catch (error) {
+        emit(context.log, "stderr", `Skipped protection for ~/${name}: ${error.message}`);
+      }
+    }
+    return { changed };
+  },
+};
+
 const aliasesAdapter = {
   lane: ZSH_LANE,
   review: inspectAliases,
@@ -1103,6 +1164,7 @@ export const zshAdapters = Object.freeze({
   zinit: zinitAdapter,
   "zsh-autosuggestions": zshAutosuggestionsAdapter,
   "zsh-syntax-highlighting": zshSyntaxHighlightingAdapter,
+  "zsh-startup-protection": startupProtectionAdapter,
 });
 
 /**
@@ -1115,7 +1177,7 @@ export function managedZshFiles(context = {}) {
   const startup = inspectStartup(home, contextEnv(context));
   return MANAGED_FILES.filter(([, target]) => {
     if (target === ".zshrc") return startup.kind === "standard";
-    if (ANCILLARY_STARTUP.includes(target)) {
+    if (ZSH_STARTUP_FILES.includes(target)) {
       try {
         const { state } = inspectManagedTarget(join(home, target), home);
         return state === "missing" || state === "managed";

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -13,6 +14,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { backupRoot } from "./state.js";
 import { isPathOwnedZshConfig, isSuitupManagedZshrc, isSuitupOwnedFile } from "../utils/config-diff.js";
+import { setStartupImmutable, setStartupMode, startupImmutable, ZSH_STARTUP_FILES } from "../utils/zsh-startup-lock.js";
 
 const LOCAL_CONFIG = join(".config", "zsh", "local");
 
@@ -30,9 +32,7 @@ function isLocalConfig(home, target) {
 
 function isKnownManagedPath(home, target) {
   const relativeTarget = relative(resolve(home), resolve(target));
-  if (relativeTarget === ".zshrc" || relativeTarget === ".zprofile" || relativeTarget === ".zshenv") {
-    return true;
-  }
+  if (ZSH_STARTUP_FILES.includes(relativeTarget)) return true;
   if (!relativeTarget.endsWith(".zsh")) return false;
   return (
     relativeTarget.startsWith(`${join(".config", "zsh", "core")}${sep}`) ||
@@ -142,14 +142,17 @@ export async function backupRebuild({ files, context, directory = createBackupDi
       throw error;
     }
 
-    await copyFile(target, destination);
+    const locked = ZSH_STARTUP_FILES.includes(relativeTarget) && startupImmutable(target);
+    // A backup must remain writable even if the original has the immutable flag.
+    if (locked) await writeFile(destination, body, { mode, flag: "wx" });
+    else await copyFile(target, destination);
     const copy = await readFile(destination);
     const expected = sha256(body);
     if (sha256(copy) !== expected) {
       throw new Error(`Backup verification failed for ${target}`);
     }
 
-    entries.push({ target, relative: relativeTarget, existed: true, mode, sha256: expected });
+    entries.push({ target, relative: relativeTarget, existed: true, mode, sha256: expected, ...(locked && { locked }) });
   }
 
   await writeFile(
@@ -162,9 +165,26 @@ export async function backupRebuild({ files, context, directory = createBackupDi
 }
 
 /** Remove rebuild targets after a verified backup. */
-export async function removeRebuildTargets(files) {
-  for (const file of files) {
-    await rm(file.target, { force: true });
+export async function removeRebuildTargets(backup) {
+  for (const entry of backup.entries) {
+    if (entry.locked) setStartupImmutable(entry.target, false);
+    await rm(entry.target, { force: true });
+  }
+}
+
+export function relockRebuiltStartup(backup) {
+  for (const { target, relative, mode, locked } of backup.entries) {
+    if (!ZSH_STARTUP_FILES.includes(relative) || mode === null || !existsSync(target)) continue;
+    if ((mode & 0o222) === 0) {
+      const immutable = startupImmutable(target);
+      if (immutable) setStartupImmutable(target, false);
+      try {
+        setStartupMode(target, mode);
+      } finally {
+        if (immutable) setStartupImmutable(target, true);
+      }
+    }
+    if (locked) setStartupImmutable(target, true);
   }
 }
 
@@ -181,9 +201,15 @@ export async function restoreRebuild(backup) {
 
     const source = join(backup.directory, entry.relative);
     await mkdir(dirname(entry.target), { recursive: true, mode: 0o700 });
-    await copyFile(source, entry.target);
-    if (entry.mode !== null) {
-      await chmod(entry.target, entry.mode);
+    if (ZSH_STARTUP_FILES.includes(entry.relative) && existsSync(entry.target)) {
+      if (startupImmutable(entry.target)) setStartupImmutable(entry.target, false);
+      if (!((await lstat(entry.target)).mode & 0o200)) setStartupMode(entry.target, 0o600);
+    }
+    try {
+      await copyFile(source, entry.target);
+      if (entry.mode !== null) await chmod(entry.target, entry.mode);
+    } finally {
+      if (entry.locked) setStartupImmutable(entry.target, true);
     }
   }
 }
