@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createFontPackageAdapter } from "../src/steps/software/fonts.js";
+import { createFontAdapters, createFontPackageAdapter, FONT_PACKAGES } from "../src/steps/software/fonts.js";
+import { loadCatalog } from "../src/setup/catalog.js";
 
 const sandboxes = [];
 
@@ -67,6 +68,36 @@ afterEach(() => {
 });
 
 describe("font presets", () => {
+  test("installs Monaspace families independently from one verified ZIP per setup", async () => {
+    const choices = loadCatalog({ platform: "darwin" }).entries.filter(({ id }) => id.startsWith("font-monaspace-"));
+    expect(choices.map(({ fontFamily }) => fontFamily)).toEqual([
+      "Monaspace Argon", "Monaspace Neon", "Monaspace Krypton", "Monaspace Radon", "Monaspace Xenon",
+    ]);
+    const packages = Object.fromEntries(choices.map(({ installer }) => [
+      installer, { ...FONT_PACKAGES[installer], sha256: sha256("font-archive") },
+    ]));
+    const deps = fakeDeps({ files: Object.values(packages).flatMap(({ files }) => files) });
+    const adapters = createFontAdapters(deps, packages);
+    const ctx = context(sandbox());
+    const directory = join(ctx.home, "Library", "Fonts");
+    const expected = [];
+    for (const choice of choices) {
+      const adapter = adapters[choice.installer];
+      expect(adapter.inspect({}, ctx)).toEqual({ installed: false });
+      await adapter.apply(choice, ctx);
+      expect(choice.targets).toHaveLength(4);
+      expected.push(...choice.targets.map((path) => path.split("/").at(-1)));
+      expect(readdirSync(directory).sort()).toEqual(expected.sort());
+    }
+    expect(deps.download).toHaveBeenCalledTimes(1);
+    expect(deps.runProcess).toHaveBeenCalledTimes(1);
+    expect(existsSync(deps.download.mock.calls[0][1])).toBe(false);
+
+    const next = createFontAdapters(deps, packages);
+    await next["font-monaspace-neon"].apply({}, context(sandbox()));
+    expect(deps.download).toHaveBeenCalledTimes(2);
+  });
+
   test("installs the missing faces into the user font directory and prints the recipe", async () => {
     const home = sandbox();
     const packageInfo = testPackage();
@@ -91,7 +122,6 @@ describe("font presets", () => {
     expect(log.map(([stream, text]) => `${stream}:${text}`).join("")).toContain(
       'font-family = "Test Font"'
     );
-    expect(log.map(([, text]) => text).join("")).toContain("Suitup does not edit it");
     expect(existsSync(join(home, ".config", "ghostty", "config"))).toBe(false);
 
     await adapter.apply({ fontFamily: "Test Font" }, ctx);

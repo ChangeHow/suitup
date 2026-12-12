@@ -47,7 +47,7 @@ function ghosttyCatalog() {
   const shipped = loadCatalog({ platform: "darwin" });
   return {
     ...shipped,
-    entries: shipped.entries.filter(({ group }) => group === "ghostty"),
+    entries: shipped.entries.filter(({ group }) => group === "ghostty" || group === "fonts"),
     groups: shipped.groups.filter(({ id }) => id === "ghostty"),
   };
 }
@@ -150,6 +150,19 @@ describe("selection state", () => {
       selectedIds: ["zsh-config", "zinit", "p10k"],
       notice: "Required by Powerlevel10k. Uncheck it first.",
     });
+  });
+
+  test("Ghostty configuration checks and locks only its two font families", () => {
+    const tree = selectionTree(loadCatalog({ platform: "darwin" }));
+    const fonts = ["font-monaspace-argon", "font-maple-mono-nf-cn"];
+    const selection = toggleSelection(tree, ["ghostty-app"], "ghostty-config");
+    expect(selection.autoSelectedIds).toEqual(fonts);
+    for (const id of fonts) {
+      expect(toggleSelection(tree, selection.selectedIds, id, selection.autoSelectedIds)).toMatchObject({
+        selectedIds: selection.selectedIds,
+        notice: "Required by Ghostty configuration. Uncheck it first.",
+      });
+    }
   });
 
 });

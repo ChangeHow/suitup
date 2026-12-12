@@ -9,7 +9,7 @@ import {
   restoreRebuild,
   selectRebuildFiles,
 } from "./setup/rebuild-files.js";
-import { fontPresetLine, fontRecipeLines } from "./setup/font-preset.js";
+import { fontRecipeLines } from "./setup/font-preset.js";
 import { GHOSTTY_THEME_ACTIVATION } from "./setup/ghostty-activation.js";
 import { macOSPreferenceGuide, SPOTLIGHT_RELOAD } from "./setup/macos-preferences.js";
 import { readState, writeState } from "./setup/state.js";
@@ -171,17 +171,16 @@ async function printOutcome({ plan, summary, rebuild, rebuildOutcome, accounts, 
       }
       changes.push(bullet("Ghostty theme:", `${palette} ${activation}`));
     }
-    const recipe = row.decision.action !== "skip" ? fontPresetLine(row) : null;
-    if (recipe) {
-      const [command] = fontRecipeLines(row);
-      const commandStart = recipe.indexOf(command);
+    const recipes = fontRecipeLines(row);
+    if (recipes.length && row.decision.action !== "skip") {
+      const [command] = recipes;
       const active = ghosttyFocus?.includes(`appearance: ${command}`);
-      if (!active) reportedGhosttyNotes.add(`manual: ${command}`);
+      reportedGhosttyNotes.add(`${active ? "appearance" : "manual"}: ${command}`);
       changes.push({
         parts: [
-          part(active ? `- Font preset: ${row.title}. Already set in Ghostty: ` : `- ${recipe.slice(0, commandStart)}`, "focusMuted"),
-          part(command, "focusMuted", true),
-          part(active ? "." : recipe.slice(commandStart + command.length), "focusMuted"),
+          part(`- Font preset: ${row.title}. ${active ? "Already set in Ghostty" : "To use in Ghostty"}: `, "focusMuted"),
+          part(active ? command : recipes.join(" or "), "focusMuted", true),
+          part(".", "focusMuted"),
         ],
         hanging: 2,
       });
@@ -309,12 +308,16 @@ export async function runSetupFlow({
   signal,
 }) {
   const saved = await readState(context);
+  // The former Monaspace preset installed exactly these two families.
+  const savedIds = saved?.selectedIds.flatMap((id) =>
+    id === "font-monaspace" ? ["font-monaspace-argon", "font-monaspace-neon"] : [id]
+  );
   const knownIds = new Set(catalog.entries.map(({ id }) => id));
   const unavailable = platformUnavailableIds(catalog);
   // Keep off-platform and unloaded extension choices in state, not in this plan.
   const dormant = [];
   const previous = saved && {
-    selectedIds: saved.selectedIds.filter((id, index) => {
+    selectedIds: savedIds.filter((id, index) => {
       if (RETIRED_SELECTION_IDS.has(id) && !knownIds.has(id)) return false;
       if (!unavailable.has(id) && (knownIds.has(id) || !isExtensionSelection(id))) return true;
       dormant.push({ id, index });

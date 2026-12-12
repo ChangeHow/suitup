@@ -227,7 +227,7 @@ describe("setup flow", () => {
     const f = await fixture({
       ui: makeUi({
         selection: {
-          selectedIds: ["font-maple-mono-nf-cn", "font-monaspace"],
+          selectedIds: ["font-maple-mono-nf-cn", "font-monaspace-radon"],
           clean: false,
         },
       }),
@@ -236,15 +236,14 @@ describe("setup flow", () => {
     const result = await run(f);
     const byId = new Map(f.catalog.entries.map((entry) => [entry.id, entry]));
     const maple = byId.get("font-maple-mono-nf-cn");
-    const monaspace = byId.get("font-monaspace");
+    const monaspace = byId.get("font-monaspace-radon");
 
     expect(result.status).toBe("applied");
     expect(f.stdout.text).toContain(`Font preset: ${maple.label}.`);
     expect(f.stdout.text).toContain(`font-family = "${maple.fontFamily}"`);
     expect(f.stdout.text).toContain(`Font preset: ${monaspace.label}.`);
-    expect(f.stdout.text).toContain(`font-family = "${monaspace.fontFamilies[0]}"`);
-    expect(f.stdout.text).toContain(`"${monaspace.fontFamilies[1]}"`);
-    expect(f.stdout.text).toContain("Suitup does not edit it");
+    expect(f.stdout.text).toContain(`font-family = "${monaspace.fontFamily}"`);
+    expect(f.stdout.text).toContain("To use in Ghostty:");
   });
 
   test("review cancel never writes state and never reopens the picker", async () => {
@@ -269,6 +268,16 @@ describe("setup flow", () => {
     await run(f);
 
     expect(f.ui.runSetupSession.mock.calls[0][0].previous).toEqual(previous);
+  });
+
+  test("offers both former Monaspace families without rewriting state on cancellation", async () => {
+    const f = await fixture();
+    await writeState(["font-monaspace"], f.context);
+    await run(f);
+    expect(f.ui.runSetupSession.mock.calls[0][0].previous.selectedIds).toEqual([
+      "font-monaspace-argon", "font-monaspace-neon",
+    ]);
+    expect(JSON.parse(await readFile(statePath(f.context), "utf8")).selectedIds).toEqual(["font-monaspace"]);
   });
 
   test("drops retired built-in choices only when the remaining choices are accepted", async () => {
@@ -859,7 +868,7 @@ describe("final outcome summary", () => {
     const formulae = ["eza", "htop", "tree", "jq"];
     const dependents = ["itsycal", "postman", "font-space-mono", ...formulae];
     const allIds = ["homebrew", ...dependents];
-    const labels = ["Itsycal", "Postman", "Space Mono", ...formulae];
+    const labels = ["Space Mono", "Itsycal", "Postman", ...formulae];
     const fontFiles = ["Bold", "BoldItalic", "Italic", "Regular"].map((face) => `SpaceMono-${face}.ttf`);
     const context = {
       ...f.context,
@@ -971,14 +980,11 @@ describe("final outcome summary", () => {
       if (scenario !== "saved preview") {
         await printed("□ Homebrew");
         if (scenario === "install") {
-          await press("\u001b[B");
-          await press(" ");
-          await printed("■ Homebrew");
-          await printed(`■ ${labels[0]}`);
-          for (const label of labels.slice(1)) {
+          for (const label of labels) {
             await press("\u001b[B");
             await press(" ");
             await printed(`■ ${label}`);
+            await printed("■ Homebrew");
           }
         } else {
           for (const label of labels) expect(frame()).toContain(`■ ${label}`);

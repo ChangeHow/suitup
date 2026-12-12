@@ -1,73 +1,18 @@
-import { createHash } from "node:crypto";
 import {
   accessSync,
   constants,
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FONT_PACKAGES, fontRecipeLines } from "../../setup/font-preset.js";
+import { extractArchive, verifyChecksum, withTempDirectory } from "./process.js";
 
-const MAPLE_FILES = Object.freeze(
-  [
-    "MapleMono-NF-CN-Regular.ttf",
-    "MapleMono-NF-CN-Bold.ttf",
-    "MapleMono-NF-CN-Italic.ttf",
-    "MapleMono-NF-CN-BoldItalic.ttf",
-  ].map((name) => Object.freeze({ source: name, target: name }))
-);
-
-const MONASPACE_FAMILIES = Object.freeze(["Neon", "Argon"]);
-const MONASPACE_FACES = Object.freeze(["Regular", "Bold", "Italic", "BoldItalic"]);
-const MONASPACE_FILES = Object.freeze(
-  MONASPACE_FAMILIES.flatMap((family) =>
-    MONASPACE_FACES.map((face) =>
-      Object.freeze({
-        source: `Static Fonts/Monaspace ${family}/Monaspace${family}-${face}.otf`,
-        target: `Monaspace${family}-${face}.otf`,
-      })
-    )
-  )
-);
-
-/**
- * Verified official font packages.
- *
- * The ZIP names, face paths, and SHA-256 values are the published upstream
- * release metadata (also used by the Homebrew font casks). Only the terminal
- * faces are installed; no package is downloaded unless its row is selected
- * and none of its files are already present.
- */
-export const FONT_PACKAGES = Object.freeze({
-  "font-maple-mono-nf-cn": Object.freeze({
-    label: "Maple Mono NF CN",
-    version: "7.9",
-    asset: "MapleMono-NF-CN-unhinted.zip",
-    url: "https://github.com/subframe7536/maple-font/releases/download/v7.9/MapleMono-NF-CN-unhinted.zip",
-    // MapleMono-NF-CN-unhinted.sha256, published by the same release.
-    sha256: "ab88522932cf4015dffeaef6dedc59a22a5fefecdcc6e583d9fcd997da5b7cac",
-    files: MAPLE_FILES,
-  }),
-  "font-monaspace": Object.freeze({
-    label: "Monaspace Neon / Argon",
-    version: "1.400",
-    asset: "monaspace-static-v1.400.zip",
-    url: "https://github.com/githubnext/monaspace/releases/download/v1.400/monaspace-static-v1.400.zip",
-    // GitHub release asset digest for this ZIP (also in the Homebrew cask).
-    sha256: "ab66d71be751495f679727332a3345597943bd4d7beebca03f5cde04bf994de7",
-    files: MONASPACE_FILES,
-  }),
-});
-
-function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
+export { FONT_PACKAGES };
 
 function isFontFile(path) {
   try {
@@ -150,12 +95,22 @@ export function fontPackageInstalled(context, packageInfo) {
   return packageInfo.files.every((file) => hasFont(context, file.target));
 }
 
-async function extractZip(archive, destination, context, deps) {
-  mkdirSync(destination, { recursive: true });
-  await deps.runProcess("/usr/bin/ditto", ["-x", "-k", archive, destination], {
-    env: context.env,
-    signal: context.signal,
-    log: context.log,
+function readFontFiles(deps, context, packageInfo, files) {
+  return withTempDirectory("font", async (workDirectory) => {
+    const archive = join(workDirectory, packageInfo.asset);
+    await deps.download(packageInfo.url, archive, {
+      fetchImpl: deps.fetchImpl,
+      signal: context.signal,
+    });
+    await verifyChecksum(archive, packageInfo.sha256);
+    const destination = join(workDirectory, "extract");
+    await extractArchive(archive, destination, context, deps);
+    const contents = new Map();
+    for (const { source } of files) {
+      const path = join(destination, source);
+      if (existsSync(path)) contents.set(source, readFileSync(path));
+    }
+    return contents;
   });
 }
 
@@ -166,7 +121,7 @@ async function extractZip(archive, destination, context, deps) {
  * reused and never overwritten. The adapter only writes font files: it never
  * edits Ghostty configuration or changes font size.
  */
-export function createFontPackageAdapter(deps, packageInfo) {
+export function createFontPackageAdapter(deps, packageInfo, sharedArchive) {
   return {
     lane: "fonts",
     inspect(entry, context) {
@@ -181,74 +136,47 @@ export function createFontPackageAdapter(deps, packageInfo) {
       const missing = packageInfo.files.filter((file) => !hasFont(context, file.target));
       if (missing.length === 0) return;
 
-      const workDirectory = mkdtempSync(join(tmpdir(), "suitup-font-"));
-      try {
-        const archive = join(workDirectory, packageInfo.asset);
-        await deps.download(packageInfo.url, archive, {
-          fetchImpl: deps.fetchImpl,
-          signal: context.signal,
-        });
+      const contents = sharedArchive
+        ? await (sharedArchive.contents ??= readFontFiles(deps, context, packageInfo, sharedArchive.files))
+        : await readFontFiles(deps, context, packageInfo, missing);
+      const fontDirectory = join(context.home, "Library", "Fonts");
+      mkdirSync(fontDirectory, { recursive: true, mode: 0o700 });
 
-        const actual = sha256File(archive);
-        if (actual !== packageInfo.sha256) {
-          throw new Error(`Checksum mismatch for ${packageInfo.asset}`);
+      for (const file of missing) {
+        if (hasFont(context, file.target)) continue;
+        if (!contents.has(file.source)) {
+          throw new Error(`${packageInfo.asset} did not contain ${file.source}`);
         }
-
-        const extractDirectory = join(workDirectory, "extract");
-        await extractZip(archive, extractDirectory, context, deps);
-
-        const fontDirectory = join(context.home, "Library", "Fonts");
-        mkdirSync(fontDirectory, { recursive: true, mode: 0o700 });
-
-        for (const file of missing) {
-          if (hasFont(context, file.target)) continue;
-          const source = join(extractDirectory, file.source);
-          if (!existsSync(source)) {
-            throw new Error(`${packageInfo.asset} did not contain ${file.source}`);
-          }
-          const target = join(fontDirectory, file.target);
-          try {
-            copyFileSync(source, target, constants.COPYFILE_EXCL);
-          } catch (error) {
-            // A concurrent or user-provided file at this path wins.
-            if (error?.code !== "EEXIST") throw error;
-          }
+        try {
+          writeFileSync(join(fontDirectory, file.target), contents.get(file.source), { flag: "wx" });
+        } catch (error) {
+          // A concurrent or user-provided file at this path wins.
+          if (error?.code !== "EEXIST") throw error;
         }
-
-        const absent = packageInfo.files.filter((file) => !hasFont(context, file.target));
-        if (absent.length > 0) {
-          throw new Error(
-            `Font installation finished without ${absent.map((file) => file.target).join(", ")}`
-          );
-        }
-
-        const families =
-          Array.isArray(entry?.fontFamilies) && entry.fontFamilies.length > 0
-            ? entry.fontFamilies
-            : entry?.fontFamily
-              ? [entry.fontFamily]
-              : [];
-        if (families.length > 0) {
-          context.log?.(
-            "stdout",
-            `${packageInfo.label}: add ${families
-              .map((family) => `font-family = "${family}"`)
-              .join(" or ")} to the Ghostty config that sets your font (Suitup does not edit it).\n`
-          );
-        }
-      } finally {
-        rmSync(workDirectory, { recursive: true, force: true });
       }
+
+      const absent = packageInfo.files.filter((file) => !hasFont(context, file.target));
+      if (absent.length > 0) {
+        throw new Error(
+          `Font installation finished without ${absent.map((file) => file.target).join(", ")}`
+        );
+      }
+
+      const recipe = fontRecipeLines(entry).join(" or ");
+      if (recipe) context.log?.("stdout", `${packageInfo.label}: ${recipe}\n`);
     },
   };
 }
 
-export function createFontAdapters(deps) {
-  return {
-    "font-maple-mono-nf-cn": createFontPackageAdapter(
-      deps,
-      FONT_PACKAGES["font-maple-mono-nf-cn"]
-    ),
-    "font-monaspace": createFontPackageAdapter(deps, FONT_PACKAGES["font-monaspace"]),
-  };
+export function createFontAdapters(deps, packages = FONT_PACKAGES) {
+  // One adapter set per setup. Keep only the terminal faces of shared ZIPs in memory.
+  const byDigest = Map.groupBy(Object.entries(packages), ([, pkg]) => pkg.sha256);
+  const adapters = {};
+  for (const group of byDigest.values()) {
+    const shared = group.length > 1 ? { files: group.flatMap(([, pkg]) => pkg.files) } : undefined;
+    for (const [id, pkg] of group) {
+      adapters[id] = createFontPackageAdapter(deps, pkg, shared);
+    }
+  }
+  return adapters;
 }

@@ -14,6 +14,7 @@ import {
   inspectGhosttyConfig,
 } from "../src/setup/ghostty-adapters.js";
 import { runGhosttyTheme } from "../src/setup/theme-command.js";
+import { FONT_PACKAGES } from "../src/steps/software/fonts.js";
 
 const sandboxes = [];
 
@@ -160,6 +161,15 @@ describe("ghostty behavior adapter", () => {
     expect(await inspectGhosttyConfig(entry, ctx)).toMatchObject({
       configured: false,
     });
+
+    const fonts = join(ctx.home, "Library", "Fonts");
+    await mkdir(fonts, { recursive: true });
+    for (const id of ["font-monaspace-argon", "font-maple-mono-nf-cn"]) {
+      const font = FONT_PACKAGES[id];
+      await expect(ghosttyAdapters["ghostty-config"].apply(entry, ctx)).rejects.toThrow(font.label);
+      await expect(readFile(ghosttyConfigPath(ctx))).rejects.toMatchObject({ code: "ENOENT" });
+      for (const { target } of font.files) await writeFile(join(fonts, target), "font");
+    }
 
     const logs = [];
     await ghosttyAdapters["ghostty-config"].apply(entry, {

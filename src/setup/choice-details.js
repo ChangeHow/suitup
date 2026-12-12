@@ -1,3 +1,8 @@
+const MONASPACE = {
+  about: `Installs Regular, Bold, Italic, and BoldItalic in ~/Library/Fonts, reusing existing files. Ghostty configuration requires Argon. Other families are available for manual use.`,
+  home: "https://github.com/githubnext/monaspace",
+};
+
 /**
  * Curated selection-panel copy for built-in choices.
  *
@@ -44,7 +49,7 @@ const DETAILS = Object.freeze({
   "ghostty-config": {
     about: [
       `Writes Suitup-owned Ghostty config layers with 16 pt text, window padding, blur and opacity, split dimming, and keybindings including Cmd+Shift+K to send Ctrl+L. It preserves unowned Ghostty configuration, including alternate config locations, and never launches Ghostty.`,
-      `On a fresh managed config it adds theme = suitup or a font-family only when the matching Ghostty theme or font preset is also selected and succeeds; the config row runs after those rows. Requires Ghostty App. With a custom XDG_CONFIG_HOME, Suitup leaves the config alone and reports manual steps.`,
+      `Automatically selects Ghostty App and both fonts. Argon is primary; Maple supplies missing glyphs such as Chinese characters and icons. Select Ghostty theme to enable theme = suitup. A custom XDG_CONFIG_HOME requires manual setup.`,
     ],
     home: "https://ghostty.org/",
     docs: "https://ghostty.org/docs/config/reference",
@@ -116,16 +121,9 @@ const DETAILS = Object.freeze({
   "font-maple-mono-nf-cn": {
     about: [
       `Installs four Maple Mono NF CN terminal faces (Regular, Bold, Italic, and BoldItalic) into your user ~/Library/Fonts and reuses known files without overwriting. The family includes Nerd Font icons and CJK.`,
-      `Suitup prints the exact font-family line for Ghostty. Selecting Ghostty configuration too adds it to a fresh managed appearance; it does not change font size or edit unowned configuration.`,
+      `Ghostty configuration requires Maple as the fallback after Monaspace Argon. Selecting Maple alone only installs the font.`,
     ],
     home: "https://github.com/subframe7536/maple-font",
-  },
-  "font-monaspace": {
-    about: [
-      `Installs Monaspace Neon and Argon terminal faces into your user ~/Library/Fonts and reuses known files. These are plain, unpatched faces, not Nerd Fonts.`,
-      `Suitup prints font-family = "Monaspace Neon" and documents Argon as the alternative. Ghostty configuration can activate Neon in a fresh managed appearance; it does not change font size.`,
-    ],
-    home: "https://github.com/githubnext/monaspace",
   },
   "font-space-mono": {
     about: `Installs the four Space Mono faces through Homebrew Cask into your user ~/Library/Fonts, reuses a complete set, and leaves an incomplete set untouched. Suitup prints the exact font-family line; applying it in Ghostty stays manual. Requires Homebrew.`,
@@ -232,7 +230,7 @@ const DETAILS = Object.freeze({
 
 /** Resolve curated copy for a catalog entry. Extensions keep their description. */
 export function choiceDetail(entry) {
-  const detail = entry && DETAILS[entry.id];
+  const detail = entry?.id?.startsWith("font-monaspace-") ? MONASPACE : DETAILS[entry?.id];
   if (!detail) return null;
   return {
     paragraphs: (Array.isArray(detail.about) ? detail.about : [detail.about])
