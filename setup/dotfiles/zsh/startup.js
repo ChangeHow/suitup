@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isSuitupManagedZshrc } from "../../../src/utils/config-diff.js";
+import { setStartupImmutable, startupImmutable, ZSH_STARTUP_FILES } from "../../../src/utils/zsh-startup-lock.js";
 
 export const DISPATCHER = ".config/zsh/shared/startup.zsh";
 const SOURCE = `\\builtin source "$HOME/${DISPATCHER}"`;
@@ -56,6 +57,7 @@ export function inspectStartup(home, env, removed = [], template) {
   if (!snapshot || isSuitupManagedZshrc(snapshot.bytes.toString("utf8"))) {
     return { kind: "standard", fingerprint, current: snapshot?.bytes.equals(Buffer.from(template ?? "")) === true };
   }
+  if (startupImmutable(path)) return { kind: "manual" };
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   return { kind: "replace", fingerprint, backup: join(home, `.zshrc.suitup-backup-${stamp}-${randomUUID().slice(0, 8)}`) };
 }
@@ -164,7 +166,27 @@ function writeExclusive(path, bytes, mode) {
   }
 }
 
-function publishStartup(path, bytes, mode, expected, verify) {
+function replaceStartup(staged, path, expected, restorePersonal) {
+  sameStartup(path, expected);
+  // Atomic replacement already preserves the reviewed mode, including read-only.
+  if (!ZSH_STARTUP_FILES.includes(basename(path)) || !startupImmutable(path)) {
+    return renameSync(staged, path);
+  }
+  setStartupImmutable(path, false);
+  let replaced = false;
+  try {
+    // chflags changes ctime. Recheck identity, mode, mtime and content.
+    const unlocked = startupSnapshot(path);
+    const withoutCtime = (key) => key.split(":").toSpliced(-2, 1).join(":");
+    if (!unlocked || withoutCtime(unlocked.fingerprint) !== withoutCtime(expected)) throw changedStartup(path);
+    renameSync(staged, path);
+    replaced = true;
+  } finally {
+    if (!replaced || !restorePersonal) setStartupImmutable(path, true);
+  }
+}
+
+function publishStartup(path, bytes, mode, expected, { verify, restorePersonal } = {}) {
   const staged = `${path}.suitup-${randomUUID()}.tmp`;
   writeExclusive(staged, bytes, mode);
   try {
@@ -172,8 +194,7 @@ function publishStartup(path, bytes, mode, expected, verify) {
     if (expected === null) {
       linkSync(staged, path);
     } else {
-      sameStartup(path, expected);
-      renameSync(staged, path);
+      replaceStartup(staged, path, expected, restorePersonal);
     }
   } finally {
     rmSync(staged, { force: true });
@@ -213,7 +234,9 @@ export function writeActivationFile(home, path, template, expected) {
   checkActivationParent(home, path);
   const current = sameStartup(path, expected);
   mkdirSync(dirname(path), { recursive: true });
-  publishStartup(path, Buffer.from(template), current?.mode ?? (0o644 & ~process.umask()), expected, () => checkActivationParent(home, path));
+  publishStartup(path, Buffer.from(template), current?.mode ?? (0o644 & ~process.umask()), expected, {
+    verify: () => checkActivationParent(home, path),
+  });
 }
 
 function replacementBackup(home, startup) {
@@ -237,7 +260,7 @@ export function writeStartup(home, startup, template) {
   if (!current) throw changedStartup(path);
   const backupFingerprint = writeExclusive(backup, current.bytes, current.mode);
   try {
-    publishStartup(path, bytes, current.mode, startup.fingerprint, () => sameStartup(backup, backupFingerprint));
+    publishStartup(path, bytes, current.mode, startup.fingerprint, { verify: () => sameStartup(backup, backupFingerprint) });
   } catch (error) {
     throw new Error(`${error.message} Your verified Zsh startup backup is at ${backup}.`);
   }
@@ -257,5 +280,5 @@ export function restoreStartup(home, startup, template) {
       current?.bytes.toString("utf8") !== template) {
     throw new Error(`Cannot safely restore ~/.zshrc; the startup file or backup changed. Backup: ${backup}`);
   }
-  publishStartup(path, prior.bytes, prior.mode, current.fingerprint);
+  publishStartup(path, prior.bytes, prior.mode, current.fingerprint, { restorePersonal: true });
 }

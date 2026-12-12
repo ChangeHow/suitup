@@ -106,6 +106,63 @@ describe("independent zsh process resolution", () => {
     expect(existsSync(join(sandbox.path, ".cache", "zsh", "fnm-init.zsh"))).toBe(false);
   }, 30000);
 
+  test("interactive startup discovers personal completions after the cache is built", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"));
+    delete env.FPATH;
+    await setupHome(home, env);
+    const completions = join(home, ".config/zsh/local/completions");
+    const inspect = () =>
+      runZsh(env, ["-dic", 'print -r -- "$_zsh_completion_cache_mode"; "${_comps[suitup-fixture]}"']);
+
+    expect(await runZsh(env, ["-dic", "print -r -- $_zsh_completion_cache_mode"])).toBe("refresh");
+    mkdirSync(completions);
+    writeFileSync(join(completions, "_tool"), "#compdef suitup-fixture\nprint -r -- personal\n");
+    expect(await inspect()).toBe("refresh\npersonal");
+    expect(await inspect()).toBe("cache-hit\npersonal");
+  }, 30000);
+
+  test("completion cache follows new files and changes in fpath precedence", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"));
+    delete env.FPATH;
+    await setupHome(home, env);
+    const first = join(home, "first");
+    const second = join(home, "second");
+    for (const dir of [first, second]) mkdirSync(dir);
+    writeFileSync(join(first, "_fixture"), "#compdef first-command\n");
+    writeFileSync(join(second, "_fixture"), "#compdef second-command\n");
+
+    const inspect = (dirs) =>
+      runZsh(env, [
+        "-dfc",
+        `fpath=("$@" $fpath)
+         source "$HOME/.config/zsh/shared/completion.zsh"
+         print -r -- "$_zsh_completion_cache_mode:\${_comps[first-command]}:\${_comps[second-command]}:\${_comps[added-command]}"`,
+        "zsh",
+        ...dirs,
+      ]);
+    mkdirSync(join(env.XDG_CACHE_HOME, "zsh"), { recursive: true });
+    expect(await inspect([first, second])).toBe("refresh:_fixture::");
+    expect(await inspect([first, first, second])).toBe("cache-hit:_fixture::");
+    writeFileSync(join(first, "_added"), "#compdef added-command\n");
+    expect(await inspect([first, second])).toBe("refresh:_fixture::_added");
+    const reload = await runZsh(env, [
+      "-dfc",
+      `module="$HOME/.config/zsh/shared/completion.zsh"
+       fpath=("$HOME/first" "$HOME/second" $fpath)
+       source "$module"
+       compdef _fixture custom-command
+       source "$module"
+       print -r -- "\${_comps[custom-command]}"
+       fpath=("$HOME/second" $fpath)
+       source "$module"
+       print -r -- "$_zsh_completion_cache_mode:\${_comps[first-command]}:\${_comps[second-command]}"`,
+    ]);
+    expect(reload).toBe("_fixture\nrefresh::_fixture");
+    expect(await inspect([second, first])).toBe("cache-hit::_fixture:_added");
+  }, 30000);
+
   test("non-interactive shells resolve stable npm and pnpm locations", async () => {
     const bin = join(sandbox.path, "bin");
     createFnmStub(bin);

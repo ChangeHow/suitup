@@ -167,6 +167,18 @@ entries:
       - from: dotfiles/zsh/shared/syntax-highlighting.zsh
         to: ~/.config/zsh/shared/syntax-highlighting.zsh
 
+  - id: zsh-startup-protection
+    label: Protect Zsh startup files
+    description: Lock Suitup-managed Zsh entry points against accidental edits.
+    group: shell
+    source: dotfile
+    installer: zsh-startup-protection
+    kind: config
+    platforms: [darwin, linux]
+    dependsOn: [zsh-config]
+    defaultOnFresh: false
+    targets: [~/.zshrc, ~/.zprofile, ~/.zshenv]
+
   - id: ghostty-app
     label: Ghostty App
     description: Native terminal emulator for macOS.

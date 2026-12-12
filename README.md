@@ -35,7 +35,7 @@ Use `↑`/`↓` to focus, `space` to select, and `enter` to continue. Prerequisi
 Choices are grouped as in the picker. Some are checked on a first run; review and change them before installation. Availability depends on the platform.
 
 - **Foundations:** Homebrew.
-- **Shell:** Zsh configuration, shell aliases, Zinit, Powerlevel10k, zsh-autosuggestions and zsh-syntax-highlighting. With Powerlevel10k selected, the managed prompt shows OpenCode worktree project hashes as `01234567...`.
+- **Shell:** Zsh configuration, [Protect Zsh startup files](docs/setup.md#managed-files-and-personal-settings) (Linux and macOS, off by default), shell aliases, Zinit, Powerlevel10k, zsh-autosuggestions and zsh-syntax-highlighting. Zsh loads the two editing plugins from their installed copies and refreshes completion bindings when completion directories change. With Powerlevel10k selected, the managed prompt shows OpenCode worktree project hashes as `01234567...`.
 - **Fonts:** Five individually selectable Monaspace families (Argon, Neon, Krypton, Radon, Xenon), Maple Mono NF CN, and Space Mono.
 - **Ghostty:** Selecting Ghostty configuration also selects the app, Monaspace Argon (primary), and Maple Mono NF CN (fallback for Chinese characters and icons). The theme is optional.
 - **Apps:** OpenChamber Desktop, VS Code, Google Chrome, Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste and Bitwarden.
@@ -45,6 +45,12 @@ Choices are grouped as in the picker. Some are checked on a first run; review an
 - **System:** Dock, pointer size, trackpad tap-to-click and three-finger drag settings.
 
 See [choices, defaults, dependencies and app details](docs/apps.md), or the full [catalog source](setup/catalog.yaml). Homebrew is required for Itsycal, Postman, Space Mono, eza, htop, tree and jq; the picker adds it when needed. Existing applications and personal files are preserved according to the [setup guide](docs/setup.md#managed-files-and-personal-settings).
+
+**Protect Zsh startup files** requires **Zsh configuration** and covers only Suitup-managed copies of `~/.zshrc`, `~/.zprofile` and `~/.zshenv`. Suitup tries `uchg` first on macOS. On Linux or when `uchg` is unavailable, it removes write permissions, which cannot prevent file replacement. If neither works, Setup warns you and continues.
+
+Updates restore existing protection. Unchecking the option does not remove it. To unlock a file, use `chflags nouchg ~/.zshrc` for `uchg` or `chmod u+w ~/.zshrc` for read-only permissions, substituting the file's path.
+
+The ASCII warning atop Suitup's `~/.zshrc` points to `~/.config/zsh/local/`. Use `machine.zsh` for personal settings and tool initialization, `aliases.zsh` for aliases and `completions/` for files like `_tool`. Suitup adds `completions/` to `fpath` without redirecting installer writes or auto-loading arbitrary scripts.
 
 ## Requirements
 

@@ -375,7 +375,8 @@ export async function createPlan(
       decision: {
         action,
         reason,
-        targets: (action === "reuse" || action === "install" || inspection.zshStartup || inspection.zshActivationSnapshots) && Array.isArray(inspection.targets)
+        targets: (action === "reuse" || action === "install" || inspection.zshStartup || inspection.zshActivationSnapshots ||
+          entry.installer === "zsh-startup-protection") && Array.isArray(inspection.targets)
           ? [...inspection.targets]
           : entry.targets.map((target) => applicationTarget(target, applicationsDir)),
       },

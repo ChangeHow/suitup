@@ -9,7 +9,7 @@ Current catalog groups, in list order. Setup hides choices unavailable on your p
 | Group | Prechecked on a first run | Opt-in |
 |-------|---------------------------|--------|
 | Foundations | — | Homebrew |
-| Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | — |
+| Shell | Zsh configuration, Shell aliases, Zinit and its Powerlevel10k theme and zsh-autosuggestions and zsh-syntax-highlighting plugins | [Protect Zsh startup files](setup.md#managed-files-and-personal-settings) (Linux and macOS) |
 | Fonts | — | Monaspace Argon, Neon, Krypton, Radon, Xenon, Maple Mono NF CN, Space Mono |
 | Ghostty | Ghostty app | Ghostty configuration, Ghostty theme |
 | Apps | OpenChamber Desktop, VS Code, Google Chrome | Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste, Bitwarden |
@@ -26,9 +26,9 @@ Ghostty, the Apps, Fonts and System choices, the VS Code command, and developer 
 
 Raycast uses the official Raycast 1 universal build on macOS 13 through 15 and on Intel, and the Raycast 2 Apple Silicon build on macOS Tahoe or later. Raycast requires macOS 13 or later and is skipped on older systems. IINA requires macOS 12 on Apple Silicon and macOS 11 on Intel. AltTab requires macOS 12 or later and supports Apple Silicon and Intel. Keka uses its free official web download, not the paid App Store listing. Mole is installed with its official script and is never run by Suitup.
 
-Powerlevel10k and the two Zsh plugins require Zinit. Zinit and Shell aliases require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
+Powerlevel10k and the two Zsh plugins require Zinit. Zinit, Shell aliases and Protect Zsh startup files require Zsh configuration. pnpm, OpenCode TUI, Codex CLI, and Commitizen require fnm and Node.js; git-cz adds Commitizen configuration and requires both Commitizen and its Node.js runtime. The VS Code command requires VS Code, and AltTab pulls in the bundled app.
 
-On a fresh setup, Zinit loads the two plugins if selected. Unchecking a plugin in ordinary Setup does not remove its loader. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
+On a fresh setup, Zinit installs the selected plugins. Zsh loads autosuggestions and syntax highlighting directly from those checkouts before the first prompt. Unchecking a plugin in ordinary Setup does not remove its loader. To rebuild the managed shell files without a plugin, leave it unchecked in Clean & Install.
 
 - **fzf:** Selecting it also checks `fd`, `bat`, `eza`, and Homebrew (required by `eza`) if needed. In Suitup's Zsh configuration, press `Ctrl-T` to find paths with `fd`; the preview shows file contents with `bat` or a directory tree with `eza`. You can select these tools individually without selecting `fzf`.
 - **Commitizen:** Review shows **Reuse** for a compatible installation on `PATH` or in Suitup's managed npm prefix (`~/.local`). For each command, Setup checks `PATH` first and falls back to `~/.local/bin`, even if that directory is absent from the current `PATH`. Without running either command, Setup checks that `cz` and `git-cz` point to the executable declared by the Commitizen npm package and that the package can locate `cz-conventional-changelog`. A standalone `git-cz` command does not qualify. The **git-cz** configuration choice preserves an existing `~/.czrc`.
