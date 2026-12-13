@@ -123,6 +123,7 @@ entries:
     defaultOnFresh: true
     targets:
       - ~/.config/zsh/shared/prompt.zsh
+      - ~/.config/zsh/shared/p10k-instant-prompt.zsh
       - ~/.config/zsh/shared/plugins.zsh
 
   - id: zinit

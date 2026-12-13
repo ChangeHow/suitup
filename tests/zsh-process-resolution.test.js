@@ -91,6 +91,51 @@ describe("independent zsh process resolution", () => {
     sandbox.cleanup();
   });
 
+  test("reports the slowest stage once per interactive startup or reload, including work outside Suitup", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"), {
+      TERM: "xterm-256color", NO_COLOR: "1", ZDOTDIR: home, SUITUP_STARTUP_REPORT_THRESHOLD_MS: "100",
+    });
+    await setupHome(home, env);
+    await zshAdapters.aliases.apply({}, { home, env });
+    // Use the shipped timer and alias without the machine's plugins or history.
+    writeFileSync(join(home, ".zshrc"), `
+      zmodload zsh/zselect
+      if [[ -z $phase ]]; then
+        SECONDS=5
+      elif [[ $phase == prefix ]]; then
+        zselect -t 20
+      fi
+      source ~/.config/zsh/core/perf.zsh
+      _stage env
+      source ~/.config/zsh/shared/aliases.zsh
+      precmd() { if [[ $phase == prompt ]]; then zselect -t 20; fi; return 0 }
+      PROMPT='fixture> '
+      _zsh_report
+    `);
+    const drive = join(home, "report.exp");
+    writeFileSync(drive, String.raw`
+      set timeout 5
+      spawn -noecho zsh -di
+      foreach cmd {{true} {phase=prefix; reload-zsh} {phase=prompt; reload-zsh} {SUITUP_STARTUP_REPORT_THRESHOLD_MS=999999; reload-zsh} {exit 0}} {
+        expect {
+          -exact "\033\[?2004h" { send -- "$cmd\r" }
+          timeout { exit 2 }
+          eof { exit 3 }
+        }
+      }
+      expect eof
+    `);
+    const { stdout } = await execFileAsync("expect", ["-f", drive], { env, cwd: home, timeout: 15000 });
+    const reports = [...stdout.matchAll(/zsh (\d+)ms \(total\) · (\w+) (\d+)ms \(slowest\)/g)];
+    expect(reports.map((match) => match[2])).toEqual(["bootstrap", "bootstrap", "ready"]);
+    expect(Number(reports[0][3])).toBeGreaterThanOrEqual(5000);
+    for (const [, total, , slowest] of reports.slice(1)) {
+      expect(Number(slowest)).toBeGreaterThanOrEqual(190);
+      expect(Number(total)).toBeLessThan(5000);
+    }
+  }, 20000);
+
   test("simultaneous shells get separate fnm multishell paths without a shared cache", async () => {
     const bin = join(sandbox.path, "bin");
     createFnmStub(bin);
@@ -106,21 +151,80 @@ describe("independent zsh process resolution", () => {
     expect(existsSync(join(sandbox.path, ".cache", "zsh", "fnm-init.zsh"))).toBe(false);
   }, 30000);
 
+  test("selecting P10k enables its cached prompt before local settings on startup only", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"), { ZDOTDIR: home });
+    await setupHome(home, env);
+    const account = (await execFileAsync("id", ["-un"], { env, encoding: "utf8" })).stdout.trim();
+    mkdirSync(env.XDG_CACHE_HOME, { recursive: true });
+    writeFileSync(join(env.XDG_CACHE_HOME, `p10k-instant-prompt-${account}.zsh`), "print -r -- instant >> ~/.prompt-order\n");
+    writeFileSync(join(home, ".config/zsh/local/machine.zsh"), "print -r -- local >> ~/.prompt-order\n");
+
+    const readOrder = () => runZsh(env, [
+      "-dic",
+      '_suitup_reload_start=$EPOCHREALTIME source ~/.zshrc; /bin/cat ~/.prompt-order',
+    ]);
+    expect(await readOrder()).toBe("local\nlocal");
+
+    const zinit = join(env.XDG_DATA_HOME, "zinit");
+    const checkout = join(zinit, "plugins/romkatv---powerlevel10k");
+    mkdirSync(join(zinit, "zinit.git"), { recursive: true });
+    mkdirSync(checkout, { recursive: true });
+    writeFileSync(join(zinit, "zinit.git/zinit.zsh"), "zinit() { :; }\n");
+    writeFileSync(join(checkout, "powerlevel10k.zsh-theme"), "");
+    const context = { home, env };
+    const review = zshAdapters.p10k.review({}, context);
+    expect(review.configureInstalled).toBe(true);
+    await zshAdapters.p10k.apply({ zshActivationSnapshots: review.zshActivationSnapshots }, context);
+
+    writeFileSync(join(home, ".prompt-order"), "");
+    expect(await readOrder()).toBe("instant\nlocal\nlocal");
+  }, 20000);
+
   test("interactive startup discovers personal completions after the cache is built", async () => {
     const home = sandbox.path;
-    const env = processEnv(home, join(home, "bin"));
+    const env = processEnv(home, join(home, "bin"), { SUITUP_STARTUP_REPORT_THRESHOLD_MS: "0" });
     delete env.FPATH;
     await setupHome(home, env);
     const completions = join(home, ".config/zsh/local/completions");
-    const inspect = () =>
-      runZsh(env, ["-dic", 'print -r -- "$_zsh_completion_cache_mode"; "${_comps[suitup-fixture]}"']);
+    const inspect = () => runZsh(env, ["-dic", '"${_comps[suitup-fixture]}"']);
 
-    expect(await runZsh(env, ["-dic", "print -r -- $_zsh_completion_cache_mode"])).toBe("refresh");
+    expect(await runZsh(env, ["-dic", "exit"])).toMatch(/^zsh \d+ms \(total\) · \w+ \d+ms \(slowest\) · cache refresh$/);
     mkdirSync(completions);
     writeFileSync(join(completions, "_tool"), "#compdef suitup-fixture\nprint -r -- personal\n");
-    expect(await inspect()).toBe("refresh\npersonal");
-    expect(await inspect()).toBe("cache-hit\npersonal");
+    expect(await inspect()).toMatch(/ · cache refresh\npersonal$/);
+    expect(await inspect()).toMatch(/ · cache hit\npersonal$/);
   }, 30000);
+
+  test("Tab highlights a completion candidate and moves the highlight on the next Tab", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"), { TERM: "xterm-256color", ZDOTDIR: home });
+    await setupHome(home, env);
+    const local = join(home, ".config/zsh/local");
+    const completions = join(local, "completions");
+    mkdirSync(completions);
+    writeFileSync(join(completions, "_fixture"), "#compdef suitup-fixture\ncompadd -- fixture-alpha fixture-beta\n");
+    writeFileSync(join(local, "machine.zsh"), "PROMPT='completion> '\n");
+
+    const drive = join(home, "completion.exp");
+    writeFileSync(drive, String.raw`
+      set timeout 5
+      spawn -noecho zsh -di
+      expect {
+        -exact "\033\[?2004h" { send -- "suitup-fixture \t" }
+        timeout { error "Zsh did not become ready" }
+        eof { error "Zsh exited before becoming ready" }
+      }
+      foreach candidate {alpha beta} {
+        expect {
+          -re "\033\\\[(0;)?0?7mfixture-$candidate" { send -- "\t" }
+          timeout { error "No highlight for fixture-$candidate" }
+          eof { error "Zsh exited before highlighting fixture-$candidate" }
+        }
+      }
+    `);
+    await execFileAsync("expect", ["-f", drive], { env, cwd: home, timeout: 15000 });
+  }, 20000);
 
   test("completion cache follows new files and changes in fpath precedence", async () => {
     const home = sandbox.path;

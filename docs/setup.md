@@ -84,9 +84,17 @@ The ASCII warning at the top of the managed `~/.zshrc` points to `~/.config/zsh/
 - `aliases.zsh`: personal aliases.
 - `completions/`: Zsh completion files such as `_tool`. Suitup adds this directory to `fpath` before running `compinit`; avoid a second `compinit`.
 
-Zsh refreshes the cache when you add or remove completion files or reorder directories. The `config` time in the startup report covers Suitup's configuration scripts; it excludes history loading, prompt rendering and the first keystroke.
+Zsh refreshes the cache when you add or remove completion files or reorder directories.
+
+When startup or `reload-zsh` takes at least 100 ms, Zsh shows one line, for example `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`. The last label tells you whether Zsh reused completions (`cache hit`) or rescanned them (`cache refresh`). Set `SUITUP_STARTUP_REPORT_THRESHOLD_MS` to change the threshold in milliseconds. To update both the report and `reload-zsh`, select **Zsh configuration** and **Shell aliases** in Setup.
+
+For a new shell, timing begins at Zsh launch. For `reload-zsh`, it begins just before sourcing `~/.zshrc` again. Both stop when the interactive line editor (ZLE) is ready, excluding the first keystroke's echo. `bootstrap` includes time before Suitup starts; `local` tracks personal configuration separately.
 
 Powerlevel10k requires Zinit and is installed during setup, not fetched at shell startup. The prompt loads last; existing `~/.p10k.zsh` takes precedence over `~/.config/zsh/local/p10k.zsh`. Personal prompt or plugin-manager configuration may require manual activation.
+
+Selecting Powerlevel10k sets up **Instant Prompt** in `~/.config/zsh/shared/p10k-instant-prompt.zsh`. The managed `.zshrc` calls it at the start of a new interactive shell and loads the available cache. Seeing the cached prompt does not mean Zsh has finished initializing.
+
+You can run `p10k configure` with startup protection enabled. Choose **Verbose**, **Quiet**, or **Off** as usual. To replace the prompt config, answer **Yes** when the wizard asks to overwrite that file. If it asks **Apply changes to ~/.zshrc?**, answer **No**: Suitup already integrates the prompt and Instant Prompt.
 
 Selecting Powerlevel10k shortens the 40-digit hexadecimal project directory under `~/.local/share/opencode/worktree/` to its first eight digits plus `...` in the managed prompt. For example, the directory segment can show `worktree/01234567.../feature`. The working directory and Git segment keep their real values. Powerlevel10k still styles and shortens the rest of the path; if its layout hides the project directory, it stays hidden.
 

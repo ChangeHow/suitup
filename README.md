@@ -50,7 +50,11 @@ See [choices, defaults, dependencies and app details](docs/apps.md), or the full
 
 Updates restore existing protection. Unchecking the option does not remove it. To unlock a file, use `chflags nouchg ~/.zshrc` for `uchg` or `chmod u+w ~/.zshrc` for read-only permissions, substituting the file's path.
 
-The ASCII warning atop Suitup's `~/.zshrc` points to `~/.config/zsh/local/`. Use `machine.zsh` for personal settings and tool initialization, `aliases.zsh` for aliases and `completions/` for files like `_tool`. Suitup adds `completions/` to `fpath` without redirecting installer writes or auto-loading arbitrary scripts.
+Selecting **Powerlevel10k** also sets up Instant Prompt for new interactive shells. The loader lives in `~/.config/zsh/shared/p10k-instant-prompt.zsh`; it uses Powerlevel10k's cache when available and respects **Off**. If `p10k configure` asks to apply changes to `~/.zshrc`, choose **No**. See [how to update the separate prompt config](docs/setup.md#managed-files-and-personal-settings).
+
+The ASCII warning atop Suitup's `~/.zshrc` points to `~/.config/zsh/local/`. Use `machine.zsh` for personal settings and tool initialization, `aliases.zsh` for aliases and `completions/` for files like `_tool`. Suitup adds `completions/` to `fpath` without redirecting installer writes or auto-loading arbitrary scripts. When Tab finds multiple matches, Zsh highlights the current choice; press Tab again or use the arrow keys to move through the list.
+
+When Zsh startup or `reload-zsh` takes at least 100 ms, one line shows total time, the slowest stage and completion cache status, e.g. `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`. Set `SUITUP_STARTUP_REPORT_THRESHOLD_MS` to adjust the threshold.
 
 ## Requirements
 

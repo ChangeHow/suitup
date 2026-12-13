@@ -4,7 +4,7 @@
 # ============================================================================
 
 # utilities
-alias reload-zsh="source ~/.zshrc"
+alias reload-zsh='_suitup_reload_start=${EPOCHREALTIME:-} source ~/.zshrc'
 alias edit-zsh="${EDITOR:-vi} ~/.zshrc"
 alias edit-plugins="${EDITOR:-vi} ~/.config/zsh/shared/plugins.zsh"
 alias edit-aliases="${EDITOR:-vi} ~/.config/zsh/shared/aliases.zsh"

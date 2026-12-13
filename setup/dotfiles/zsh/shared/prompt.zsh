@@ -40,7 +40,11 @@
     fi
     if [[ -f $POWERLEVEL9K_CONFIG_FILE && -r $POWERLEVEL9K_CONFIG_FILE ]] &&
        (( ! $+POWERLEVEL9K_LEFT_PROMPT_ELEMENTS && ! $+POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS )); then
-      \builtin source "$POWERLEVEL9K_CONFIG_FILE"
+      if (( $+functions[_suitup_source_p10k_config] )); then
+        _suitup_source_p10k_config
+      else
+        \builtin source "$POWERLEVEL9K_CONFIG_FILE"
+      fi
     elif [[ ! -f $POWERLEVEL9K_CONFIG_FILE && -n $default_prompt && $PROMPT == "$default_prompt" && -z $RPROMPT ]]; then
       PROMPT='%F{cyan}%n@%m%f:%F{yellow}%~%f %# '
     fi

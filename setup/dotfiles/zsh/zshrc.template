@@ -18,6 +18,12 @@
 
 export ZSH_CONFIG="$HOME/.config/zsh"
 
+# Keep the cache source here so the Powerlevel10k wizard can detect it.
+if [[ -f "$ZSH_CONFIG/shared/p10k-instant-prompt.zsh" ]] &&
+   \builtin source "$ZSH_CONFIG/shared/p10k-instant-prompt.zsh"; then
+  \builtin source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+fi
+
 # ---------------------------------------------------------------------------
 # Shared config loader
 # ---------------------------------------------------------------------------
@@ -84,6 +90,7 @@ source_if_exists "$ZSH_CONFIG/shared/syntax-highlighting.zsh"
 # ---------------------------------------------------------------------------
 # Personal overrides: secrets, machine settings, and aliases
 # ---------------------------------------------------------------------------
+_stage "local"
 source_if_exists "$ZSH_CONFIG/local/secrets.zsh"
 source_if_exists "$ZSH_CONFIG/local/machine.zsh"
 source_if_exists "$ZSH_CONFIG/local/aliases.zsh"
@@ -92,7 +99,12 @@ source_if_exists "$ZSH_CONFIG/local/aliases.zsh"
 # Prompt and theme (last, after other shell setup)
 # ---------------------------------------------------------------------------
 _stage "prompt"
+# The p10k wizard looks for the config's source command in .zshrc itself.
+_suitup_source_p10k_config() {
+  \builtin source "$POWERLEVEL9K_CONFIG_FILE"
+}
 source "$ZSH_CONFIG/shared/prompt.zsh"
+unfunction _suitup_source_p10k_config
 
 # ---------------------------------------------------------------------------
 # Startup timing report

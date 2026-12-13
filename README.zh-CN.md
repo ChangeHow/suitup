@@ -50,7 +50,11 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 
 更新后会恢复已有保护，取消勾选不会解除保护。手动解锁时请指定文件路径：用 `chflags nouchg ~/.zshrc` 解除 `uchg`，或用 `chmod u+w ~/.zshrc` 恢复写权限。
 
-受管 `~/.zshrc` 顶部的 ASCII 警告会提示你使用 `~/.config/zsh/local/`。个人设置和工具初始化放在 `machine.zsh`，别名放在 `aliases.zsh`，`_tool` 这类补全文件放在 `completions/`。Suitup 会自动将补全目录加入 `fpath`，不会重定向安装器的写入，也不会自动加载任意脚本。
+选择 **Powerlevel10k** 后，Suitup 会一并为新的交互式 Zsh 配好 Instant Prompt。加载逻辑位于 `~/.config/zsh/shared/p10k-instant-prompt.zsh`，有可用缓存时会使用它，并尊重 **Off** 设置。如果 `p10k configure` 询问是否修改 `~/.zshrc`，选 **No**。参见[如何更新独立的提示符配置](docs/setup.md#managed-files-and-personal-settings)。
+
+受管 `~/.zshrc` 顶部的 ASCII 警告会提示你使用 `~/.config/zsh/local/`。个人设置和工具初始化放在 `machine.zsh`，别名放在 `aliases.zsh`，`_tool` 这类补全文件放在 `completions/`。Suitup 会自动将补全目录加入 `fpath`，不会重定向安装器的写入，也不会自动加载任意脚本。按 Tab 补全时，如果有多个候选，Zsh 会高亮当前项；再按 Tab 或方向键可以切换。
+
+Zsh 启动或 `reload-zsh` 耗时达到 100 毫秒时，只用一行显示总耗时、最慢阶段和补全缓存状态，例如 `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`。可用 `SUITUP_STARTUP_REPORT_THRESHOLD_MS` 调整阈值。
 
 ## 要求
 
