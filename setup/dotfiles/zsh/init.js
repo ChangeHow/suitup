@@ -46,6 +46,7 @@ const DEFAULT_ZSH_CONFIG_FILES = [
 const MANAGED_FILES = [
   ...DEFAULT_ZSH_CONFIG_FILES.filter(([, target]) => !target.includes("/local/")),
   ["zshrc.template", DISPATCHER],
+  ["AGENTS.md.template", ".config/zsh/AGENTS.md"],
   ["shared/plugins.zsh", ".config/zsh/shared/plugins.zsh"],
   [P10K_INSTANT_PROMPT, `.config/zsh/${P10K_INSTANT_PROMPT}`],
   ["shared/aliases.zsh", ".config/zsh/shared/aliases.zsh"],
@@ -1019,6 +1020,36 @@ const startupProtectionAdapter = {
   },
 };
 
+function agentGuide(entry, context) {
+  return {
+    ...namedResource(entry, context, {
+      targetSuffix: ".config/zsh/AGENTS.md",
+      source: "AGENTS.md.template",
+      defaultTarget: ".config/zsh/AGENTS.md",
+    }),
+    mode: "replace",
+    home: contextHome(context),
+  };
+}
+
+function inspectAgentGuide(entry, context) {
+  const file = agentGuide(entry, context);
+  const { reason, content } = inspectManagedFile(file, context.removedTargets);
+  return {
+    ...fileReview([{ target: file.target, reason }], file.home),
+    configured: content === undefined && reason !== "missing-source",
+  };
+}
+
+const agentGuideAdapter = {
+  lane: ZSH_LANE,
+  review: inspectAgentGuide,
+  inspect: inspectAgentGuide,
+  async apply(entry, context) {
+    return applyManagedFile({ ...agentGuide(entry, context), label: "AGENTS.md", log: applyLog(context) });
+  },
+};
+
 const aliasesAdapter = {
   lane: ZSH_LANE,
   review: inspectAliases,
@@ -1172,6 +1203,7 @@ const zshSyntaxHighlightingAdapter = {
  */
 export const zshAdapters = Object.freeze({
   "zsh-config": zshConfigAdapter,
+  "zsh-agent-context": agentGuideAdapter,
   aliases: aliasesAdapter,
   p10k: p10kAdapter,
   zinit: zinitAdapter,

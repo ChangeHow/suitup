@@ -33,6 +33,7 @@ function isLocalConfig(home, target) {
 function isKnownManagedPath(home, target) {
   const relativeTarget = relative(resolve(home), resolve(target));
   if (ZSH_STARTUP_FILES.includes(relativeTarget)) return true;
+  if (relativeTarget === ".config/zsh/AGENTS.md") return true;
   if (!relativeTarget.endsWith(".zsh")) return false;
   return (
     relativeTarget.startsWith(`${join(".config", "zsh", "core")}${sep}`) ||

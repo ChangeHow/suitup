@@ -13,6 +13,7 @@ import {
 
 const ADAPTER_IDS = [
   "zsh-config",
+  "zsh-agent-context",
   "aliases",
   "p10k",
   "zinit",
@@ -177,6 +178,38 @@ describe("zsh adapter contract", () => {
     );
     expect((await zshAdapters["zsh-config"].inspect(entry(), context)).configured).toBe(true);
     expect(existsSync(join(sandbox.path, ".config", "zsh", "shared", "aliases.zsh"))).toBe(false);
+  });
+
+  test("Zsh setup installs and refreshes the whole agent guide but excludes personal guides from rebuild", async () => {
+    const catalog = loadCatalog({ platform: "darwin" });
+    const engine = createEngine({ context, adapters: zshAdapters });
+    const plan = (enabled) => createPlan(catalog, enabled ? ["zsh-config", "zsh-agent-context"] : ["zsh-config"], {
+      inspect: engine.inspect,
+    });
+    const guide = join(context.home, ".config/zsh/AGENTS.md");
+    const shipped = readFileSync(new URL("../setup/dotfiles/zsh/AGENTS.md.template", import.meta.url));
+    const rebuild = () => selectRebuildFiles(managedZshFiles(context), context);
+
+    await engine.run(await plan(false));
+    expect(existsSync(guide)).toBe(false);
+    await engine.run(await plan(true));
+    expect(readFileSync(guide)).toEqual(shipped);
+    expect(await rebuild()).toContainEqual(expect.objectContaining({ target: guide }));
+
+    const stale = `${shipped}\nObsolete instructions\n`;
+    writeFileSync(guide, stale);
+    await engine.run(await plan(false));
+    expect(readFileSync(guide, "utf8")).toBe(stale);
+    await engine.run(await plan(true));
+    expect(readFileSync(guide)).toEqual(shipped);
+
+    const personal = "# My shell conventions\n";
+    writeFileSync(guide, personal);
+    expect(await rebuild()).not.toContainEqual(expect.objectContaining({ target: guide }));
+    const reviewed = await zshAdapters["zsh-agent-context"].inspect(entry(), context);
+    expect(reviewed.details.flatMap(({ lines }) => lines)).toContain("Keep (not Suitup-managed): ~/.config/zsh/AGENTS.md");
+    await engine.run(await plan(true));
+    expect(readFileSync(guide, "utf8")).toBe(personal);
   });
 
   test("zsh-config replaces a stale Suitup-managed entry point without a personal backup", async () => {

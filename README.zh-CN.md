@@ -54,6 +54,8 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 
 受管 `~/.zshrc` 顶部的 ASCII 警告会提示你使用 `~/.config/zsh/local/`。个人设置和工具初始化放在 `machine.zsh`，别名放在 `aliases.zsh`，`_tool` 这类补全文件放在 `completions/`。Suitup 会自动将补全目录加入 `fpath`，不会重定向安装器的写入，也不会自动加载任意脚本。按 Tab 补全时，如果有多个候选，Zsh 会高亮当前项；再按 Tab 或方向键可以切换。
 
+在 **Zsh configuration** 下勾选 **Zsh Agent Context**（首次运行默认勾选），即可安装 `~/.config/zsh/AGENTS.md`。已有的个人同名文件会保留。普通安装时取消勾选会停止更新并保留文件。将个人工具模块放在 `~/.config/zsh/local/tools/<name>.zsh`，升级时不会被覆盖；在 `local/machine.zsh` 中显式加载，例如：`_load_tool_config yazi "$ZSH_CONFIG/local/tools"`。
+
 Zsh 启动或 `reload-zsh` 耗时达到 100 毫秒时，只用一行显示总耗时、最慢阶段和补全缓存状态，例如 `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`。可用 `SUITUP_STARTUP_REPORT_THRESHOLD_MS` 调整阈值。
 
 ## 要求

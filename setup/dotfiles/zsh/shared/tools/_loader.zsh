@@ -5,7 +5,10 @@
 #
 # This file contains common helpers used by multiple tool modules.
 #
-# Maintenance rules:
+# Personal tools: call _load_tool_config name "$ZSH_CONFIG/local/tools"
+# from local/machine.zsh. See ~/.config/zsh/AGENTS.md if present.
+#
+# Suitup maintainer rules:
 # - Put reusable helper functions here only when at least two tool modules need
 #   them, or when the helper exists purely to support module loading.
 # - Keep tool-specific env vars, aliases, bindings, and wrapper functions in the

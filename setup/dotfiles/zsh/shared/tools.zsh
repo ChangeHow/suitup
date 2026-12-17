@@ -4,7 +4,10 @@
 #
 # This file is the only tool entry point sourced by `~/.zshrc`.
 #
-# Maintenance rules:
+# Personal tools: register local/tools/<name>.zsh in local/machine.zsh.
+# See ~/.config/zsh/AGENTS.md if present. Suitup replaces this file on upgrade.
+#
+# Suitup maintainer rules:
 # - Keep this file orchestration-only. Do not add tool-specific logic here.
 # - Add shared helper functions to `shared/tools/_loader.zsh`.
 # - Add each tool to its own file under `shared/tools/`.

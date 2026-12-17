@@ -9,7 +9,8 @@
 #   #   # #   #    #  ## #   #   #      #     #   #   #     #
 #   ####   ###     #   #  ###    #      ##### ####  #####   #
 #
-# Suitup may overwrite this file. Put your changes in ~/.config/zsh/local/:
+# Agents: If present, read ~/.config/zsh/AGENTS.md before changing Zsh configuration.
+# Suitup may overwrite this file, core/ and shared/. Use ~/.config/zsh/local/:
 #   machine.zsh        Machine settings and tool setup
 #   aliases.zsh        Personal aliases
 #   completions/_tool  Zsh completion for tool (first line: #compdef tool)

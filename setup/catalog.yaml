@@ -99,6 +99,19 @@ entries:
       - from: dotfiles/zsh/local/aliases.zsh
         to: ~/.config/zsh/local/aliases.zsh
 
+  - id: zsh-agent-context
+    label: Zsh Agent Context
+    description: Guide coding agents to extend Zsh without editing managed files.
+    group: shell
+    source: dotfile
+    installer: zsh-agent-context
+    kind: config
+    dependsOn: [zsh-config]
+    defaultOnFresh: true
+    resources:
+      - from: dotfiles/zsh/AGENTS.md.template
+        to: ~/.config/zsh/AGENTS.md
+
   - id: aliases
     label: Shell aliases
     description: Shared git, search, and file aliases.

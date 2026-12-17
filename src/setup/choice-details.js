@@ -22,6 +22,9 @@ const DETAILS = Object.freeze({
     ],
     home: "https://www.zsh.org/",
   },
+  "zsh-agent-context": {
+    about: `Installs ~/.config/zsh/AGENTS.md to show coding agents how to add personal tools in local/ using Suitup's loaders. Requires Zsh configuration. Setup replaces the whole managed guide on update and preserves a personal file at that path. Unchecking it in ordinary Setup leaves the file in place.`,
+  },
   aliases: {
     about: `Writes the shared Git, search, and file aliases used by Suitup's Zsh configuration, including reload and edit helpers, the eza and bat aliases, gcz for git-cz, ss for fzf, and zx for zoxide. Requires Zsh configuration; personal aliases stay in local/aliases.zsh.`,
   },
