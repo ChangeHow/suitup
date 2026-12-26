@@ -38,6 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 - **Shell：**Zsh 配置、[Protect Zsh startup files](docs/setup.md#managed-files-and-personal-settings)（Linux 和 macOS，默认不勾选）、shell 别名、Zinit、Powerlevel10k、zsh-autosuggestions 和 zsh-syntax-highlighting。Zsh 直接加载已安装的自动建议和语法高亮插件，并在补全目录发生变化时刷新补全映射。勾选 Powerlevel10k 后，受管提示符会将 OpenCode worktree 的项目哈希显示为 `01234567...`。
 - **Fonts：**可单独勾选的五款 Monaspace 字体（Argon、Neon、Krypton、Radon、Xenon），以及 Maple Mono NF CN 和 Space Mono。
 - **Ghostty：**勾选 Ghostty 配置会自动选中应用、主字体 Monaspace Argon 和回退字体 Maple Mono NF CN（补充中文和图标）。主题可单独选配。
+  新窗口和新标签页默认打开主目录。要更改启动目录，可在 `~/.config/ghostty/conf.d/local.conf` 中设置 `working-directory`。Suitup 会保留这个文件。
 - **Apps：**OpenChamber Desktop、VS Code、Google Chrome、Obsidian、Alfred、Raycast、IINA、Keka、AltTab、Itsycal、Postman、Pap.er、Snipaste 和 Bitwarden。
 - **Developer tools：**fnm 和 Node.js、Bun、pnpm、bat、eza、fzf、fd、atuin、zoxide、ripgrep、Mole、GitHub CLI、htop、tree、jq、Vim 配置、Commitizen 和 git-cz。
 - **Agents：**OpenCode TUI 和 Codex CLI。

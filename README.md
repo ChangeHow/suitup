@@ -38,6 +38,7 @@ Choices are grouped as in the picker. Some are checked on a first run; review an
 - **Shell:** Zsh configuration, [Protect Zsh startup files](docs/setup.md#managed-files-and-personal-settings) (Linux and macOS, off by default), shell aliases, Zinit, Powerlevel10k, zsh-autosuggestions and zsh-syntax-highlighting. Zsh loads the two editing plugins from their installed copies and refreshes completion bindings when completion directories change. With Powerlevel10k selected, the managed prompt shows OpenCode worktree project hashes as `01234567...`.
 - **Fonts:** Five individually selectable Monaspace families (Argon, Neon, Krypton, Radon, Xenon), Maple Mono NF CN, and Space Mono.
 - **Ghostty:** Selecting Ghostty configuration also selects the app, Monaspace Argon (primary), and Maple Mono NF CN (fallback for Chinese characters and icons). The theme is optional.
+  New windows and tabs open in your home directory. To change it, set `working-directory` in `~/.config/ghostty/conf.d/local.conf`. Suitup preserves this file.
 - **Apps:** OpenChamber Desktop, VS Code, Google Chrome, Obsidian, Alfred, Raycast, IINA, Keka, AltTab, Itsycal, Postman, Pap.er, Snipaste and Bitwarden.
 - **Developer tools:** fnm and Node.js, Bun, pnpm, bat, eza, fzf, fd, atuin, zoxide, ripgrep, Mole, GitHub CLI, htop, tree, jq, Vim configuration, Commitizen and git-cz.
 - **Agents:** OpenCode TUI and Codex CLI.

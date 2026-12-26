@@ -97,7 +97,8 @@ Reload Ghostty with `Cmd+Shift+,`. To use Neon, Krypton, Radon, Xenon, or Space 
 
 Ghostty configuration and theme can be selected separately. In setup, either requires the Ghostty app; Suitup reuses an app already installed in the user's or shared Applications folder. The standalone `suitup ghostty-theme` command does not require or install the app.
 
-- The fresh managed configuration sets `font-size = 16`, [window padding](../setup/dotfiles/ghostty/conf.d/window.conf), `background-blur-radius = 20`, `background-opacity = 0.85`, `unfocused-split-opacity = 0.35`, and `window-inherit-working-directory = false`, and keeps the shipped split, split-navigation, and close keybindings.
+- New windows and tabs start in your home directory. Splits inherit the current directory. To choose another starting directory, create `~/.config/ghostty/conf.d/local.conf` and set `working-directory` to an absolute path or a path beginning with `~/`. Ghostty loads this optional file last. Suitup leaves it untouched on subsequent runs.
+- The fresh managed configuration sets `font-size = 16`, [window padding](../setup/dotfiles/ghostty/conf.d/window.conf), `background-blur-radius = 20`, `background-opacity = 0.85`, and `unfocused-split-opacity = 0.35`, and keeps the shipped split, split-navigation, and close keybindings.
 - `Cmd+Shift+K` sends `Ctrl+L` to the running program, including a nested terminal (`keybind = "super+shift+k=text:\x0c"`).
 - `copy-on-select = false` keeps selecting text from replacing the clipboard. Use Ghostty's copy command to copy the selection.
 - `Ghostty configuration` automatically checks and requires both Monaspace Argon and Maple Mono NF CN. The managed appearance uses [the font order above](#font-presets), even if you install additional families.
