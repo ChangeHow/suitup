@@ -110,6 +110,10 @@ describe("independent zsh process resolution", () => {
       _stage env
       source ~/.config/zsh/shared/aliases.zsh
       precmd() { if [[ $phase == prompt ]]; then zselect -t 20; fi; return 0 }
+      if [[ $phase == theme || $phase == prompt ]]; then
+        _p9k_precmd() { if [[ $phase == theme ]]; then zselect -t 20; fi; return 0 }
+        precmd_functions=(_p9k_precmd)
+      fi
       PROMPT='fixture> '
       _zsh_report
     `);
@@ -117,7 +121,7 @@ describe("independent zsh process resolution", () => {
     writeFileSync(drive, String.raw`
       set timeout 5
       spawn -noecho zsh -di
-      foreach cmd {{true} {phase=prefix; reload-zsh} {phase=prompt; reload-zsh} {SUITUP_STARTUP_REPORT_THRESHOLD_MS=999999; reload-zsh} {exit 0}} {
+      foreach cmd {{true} {phase=prefix; reload-zsh} {phase=prompt; reload-zsh} {phase=theme; reload-zsh} {SUITUP_STARTUP_REPORT_THRESHOLD_MS=999999; reload-zsh} {exit 0}} {
         expect {
           -exact "\033\[?2004h" { send -- "$cmd\r" }
           timeout { exit 2 }
@@ -128,7 +132,9 @@ describe("independent zsh process resolution", () => {
     `);
     const { stdout } = await execFileAsync("expect", ["-f", drive], { env, cwd: home, timeout: 15000 });
     const reports = [...stdout.matchAll(/zsh (\d+)ms \(total\) · (\w+) (\d+)ms \(slowest\)/g)];
-    expect(reports.map((match) => match[2])).toEqual(["bootstrap", "bootstrap", "ready"]);
+    expect(reports.map((match) => match[2])).toEqual(["bootstrap", "bootstrap", "ready", "p10k"]);
+    expect(stdout).toMatch(/ready \d+ms \(slowest\) · p10k \d+ms/);
+    expect(stdout).not.toMatch(/p10k \d+ms \(slowest\) · p10k/);
     expect(Number(reports[0][3])).toBeGreaterThanOrEqual(5000);
     for (const [, total, , slowest] of reports.slice(1)) {
       expect(Number(slowest)).toBeGreaterThanOrEqual(190);

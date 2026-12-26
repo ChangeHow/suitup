@@ -37,6 +37,23 @@ _stage() {
   _zsh_current_stage=$1
 }
 
+_suitup_p10k_begin() {
+  # Zsh runs a snapshot of the hooks. Restore the live order before P10k
+  # checks whether it is last, without wrapping or replacing its function.
+  precmd_functions=(${precmd_functions:#_suitup_p10k_begin})
+  precmd_functions=(${precmd_functions:#_suitup_p10k_end})
+  typeset -gF 6 _suitup_p10k_start=$EPOCHREALTIME
+}
+
+_suitup_p10k_end() {
+  local -F 6 elapsed=$(( EPOCHREALTIME - _suitup_p10k_start ))
+  unset _suitup_p10k_start
+  _zsh_stage_names+=(p10k)
+  _zsh_stage_durations+=("$(( elapsed * 1000.0 ))")
+  # Keep both sides of the hook in one ready stage.
+  _zsh_stage_started_at=$(( _zsh_stage_started_at + elapsed ))
+}
+
 _suitup_report_ready() {
   [[ $_zsh_current_stage == ready ]] || return 0
   _stage ''
@@ -50,7 +67,11 @@ _suitup_report_ready() {
   for (( i=2; i <= $#_zsh_stage_names; ++i )); do
     (( _zsh_stage_durations[i] > _zsh_stage_durations[slowest] )) && slowest=$i
   done
-  local name=$_zsh_stage_names[slowest] ms peak report cache_label=''
+  local name=$_zsh_stage_names[slowest] ms peak report cache_label='' p10k_label=''
+  local -i p10k_index=${_zsh_stage_names[(I)p10k]}
+  if (( p10k_index && p10k_index != slowest )); then
+    printf -v p10k_label ' · p10k %.0fms' "$_zsh_stage_durations[p10k_index]"
+  fi
   case ${_zsh_completion_cache_mode:-} in
     cache-hit) cache_label=' · cache hit' ;;
     refresh)   cache_label=' · cache refresh' ;;
@@ -65,7 +86,7 @@ _suitup_report_ready() {
     gray='%F{8}'
     reset='%f'
   fi
-  report="$title $ms ${gray}(total) · $reset$name $peak ${gray}(slowest)$cache_label$reset"
+  report="$title $ms ${gray}(total) · $reset$name $peak ${gray}(slowest)$p10k_label$cache_label$reset"
   if zle; then
     # ZLE has already drawn the prompt. Redraw just this one with a line above it.
     local PROMPT=$report$'\n'$PROMPT
@@ -84,7 +105,13 @@ _zsh_report() {
   # Include history and precmd hooks. Shells without a line editor stop here.
   if [[ -o zle && -z ${ZSH_EXECUTION_STRING:-} ]]; then
     autoload -Uz add-zle-hook-widget
-    add-zle-hook-widget line-init _suitup_report_ready && return 0
+    if add-zle-hook-widget line-init _suitup_report_ready; then
+      local -i idx=${precmd_functions[(I)_p9k_precmd]:-0}
+      if (( idx && $+functions[_p9k_precmd] && ! ${precmd_functions[(I)_suitup_p10k_begin]} )); then
+        precmd_functions[idx]=(_suitup_p10k_begin _p9k_precmd _suitup_p10k_end)
+      fi
+      return 0
+    fi
   fi
   _suitup_report_ready
 }

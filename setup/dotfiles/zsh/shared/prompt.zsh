@@ -7,17 +7,18 @@
 # reviewed Zinit checkout, with no network fetch from .zshrc.
 () {
   # macOS sets a system default in /etc/zshrc before loading ~/.zshrc.
-  local default_prompt
+  local default_prompt disable_gitstatus=${POWERLEVEL9K_DISABLE_GITSTATUS-}
+  local plugins=${ZINIT[PLUGINS_DIR]:-${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins}
   if [[ ( $PROMPT == '%m%# ' || ( $OSTYPE == darwin* && $PROMPT == '%n@%m %1~ %# ' ) ) && -z $RPROMPT ]]; then
     default_prompt=$PROMPT
   fi
   if (( ! $+functions[p10k] )); then
     [[ -n $default_prompt ]] || return 0
     if (( $+functions[zinit] )) &&
-       [[ -r "${ZINIT[PLUGINS_DIR]:-${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins}/romkatv---powerlevel10k/powerlevel10k.zsh-theme" ]]; then
+       [[ -r "$plugins/romkatv---powerlevel10k/powerlevel10k.zsh-theme" ]]; then
       # A new terminal starts the installed theme without prompting for setup.
       : ${POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD:=true}
-      : ${POWERLEVEL9K_DISABLE_GITSTATUS:=true}
+      : ${GITSTATUS_AUTO_INSTALL:=0}
       if ! \zinit light romkatv/powerlevel10k || (( ! $+functions[p10k] || ! ${__p9k_enabled:-0} )); then
         if (( ${__p9k_enabled:-0} && $+functions[prompt_powerlevel9k_teardown] )); then
           prompt_powerlevel9k_teardown
@@ -48,8 +49,28 @@
     elif [[ ! -f $POWERLEVEL9K_CONFIG_FILE && -n $default_prompt && $PROMPT == "$default_prompt" && -z $RPROMPT ]]; then
       PROMPT='%F{cyan}%n@%m%f:%F{yellow}%~%f %# '
     fi
-    # Continue to show Git information through vcs_info without a daemon
-    # download, unless the user explicitly enabled gitstatus in their config.
-    : ${POWERLEVEL9K_DISABLE_GITSTATUS:=true}
+    # Wizard-generated configs reset POWERLEVEL9K_* before setting overrides.
+    : ${GITSTATUS_AUTO_INSTALL:=0}
+    [[ -z ${POWERLEVEL9K_DISABLE_GITSTATUS:-} ]] || return 0
+    if [[ -n $disable_gitstatus ]]; then
+      typeset -g POWERLEVEL9K_DISABLE_GITSTATUS=$disable_gitstatus
+      return 0
+    fi
+
+    # Avoid a failed daemon startup when only vcs_info is available.
+    [[ $GITSTATUS_AUTO_INSTALL == <1-> ]] && return 0
+    local root=${__p9k_root_dir:-$plugins/romkatv---powerlevel10k}
+    local bin=${POWERLEVEL9K_GITSTATUS_DIR:-$root/gitstatus}/usrbin
+    local cache=${GITSTATUS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/gitstatus}
+    local system=${OSTYPE%%[0-9-]*} arch=$MACHTYPE
+    # Apple's universal Zsh can report MACHTYPE=x86_64 on Apple Silicon.
+    [[ $system == darwin ]] && arch=$CPUTYPE
+    local daemon=gitstatusd-$system-$arch
+    if [[ -n ${GITSTATUS_DAEMON:-} ]]; then
+      [[ -f $GITSTATUS_DAEMON && -x $GITSTATUS_DAEMON ]] && return 0
+    elif [[ -x $bin/gitstatusd || -x $bin/$daemon || -x $cache/$daemon ]]; then
+      return 0
+    fi
+    typeset -g POWERLEVEL9K_DISABLE_GITSTATUS=true
   fi
 } || return 0
