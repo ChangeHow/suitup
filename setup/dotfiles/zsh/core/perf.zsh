@@ -88,8 +88,11 @@ _suitup_report_ready() {
   fi
   report="$title $ms ${gray}(total) · $reset$name $peak ${gray}(slowest)$p10k_label$cache_label$reset"
   if zle; then
-    # ZLE has already drawn the prompt. Redraw just this one with a line above it.
-    local PROMPT=$report$'\n'$PROMPT
+    # The report ends at column zero. Exclude it from ZLE's prompt height
+    # so an asynchronous reset-prompt leaves the line above the prompt intact.
+    local prefix=$report$'\r\n'
+    [[ -o promptpercent ]] && prefix="%{$prefix%}"
+    local PROMPT=$prefix$PROMPT
     zle .reset-prompt
   else
     print -P -- "$report"
