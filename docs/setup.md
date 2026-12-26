@@ -90,7 +90,11 @@ When startup or `reload-zsh` takes at least 100 ms, Zsh shows one line, for exam
 
 For a new shell, timing begins at Zsh launch. For `reload-zsh`, it begins just before sourcing `~/.zshrc` again. Both stop when the interactive line editor (ZLE) is ready, excluding the first keystroke's echo. `bootstrap` includes time before Suitup starts; `local` tracks personal configuration separately.
 
+`prompt` measures loading the theme and its configuration. When Powerlevel10k runs `_p9k_precmd` for the first prompt, the report shows its duration as `p10k` even if another stage is slower. This includes synchronous Git checks. `ready` covers the remaining time until ZLE is ready, including history and other prompt hooks. Later asynchronous updates fall outside the measurement.
+
 Powerlevel10k requires Zinit and is installed during setup, not fetched at shell startup. The prompt loads last; existing `~/.p10k.zsh` takes precedence over `~/.config/zsh/local/p10k.zsh`. Personal prompt or plugin-manager configuration may require manual activation.
+
+Suitup defaults to `GITSTATUS_AUTO_INSTALL=0`. Powerlevel10k uses an existing `gitstatusd` in its bundled or cache directory for asynchronous Git updates, falling back to `vcs_info` when absent. Set `GITSTATUS_DAEMON` to an absolute executable path for a custom installation. Explicit `POWERLEVEL9K_DISABLE_GITSTATUS` and `GITSTATUS_AUTO_INSTALL` settings take precedence.
 
 Selecting Powerlevel10k sets up **Instant Prompt** in `~/.config/zsh/shared/p10k-instant-prompt.zsh`. The managed `.zshrc` calls it at the start of a new interactive shell and loads the available cache. Seeing the cached prompt does not mean Zsh has finished initializing.
 

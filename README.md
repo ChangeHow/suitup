@@ -57,6 +57,7 @@ The ASCII warning atop Suitup's `~/.zshrc` points to `~/.config/zsh/local/`. Use
 Under **Zsh configuration**, select **Zsh Agent Context** (checked on first run) to install `~/.config/zsh/AGENTS.md`. Setup preserves a personal file at that path. Unchecking this option in ordinary Setup stops updates and keeps the file. Put personal tool modules in `~/.config/zsh/local/tools/<name>.zsh` to protect them from upgrades, and load each explicitly from `local/machine.zsh`, for example: `_load_tool_config yazi "$ZSH_CONFIG/local/tools"`.
 
 When Zsh startup or `reload-zsh` takes at least 100 ms, one line shows total time, the slowest stage and completion cache status, e.g. `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`. Set `SUITUP_STARTUP_REPORT_THRESHOLD_MS` to adjust the threshold.
+Powerlevel10k uses an installed `gitstatusd` for asynchronous Git updates or falls back to `vcs_info`. Automatic downloads are off by default. The report shows the first prompt hook as `p10k` and excludes it from `ready`.
 
 ## Requirements
 

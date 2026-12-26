@@ -57,6 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 在 **Zsh configuration** 下勾选 **Zsh Agent Context**（首次运行默认勾选），即可安装 `~/.config/zsh/AGENTS.md`。已有的个人同名文件会保留。普通安装时取消勾选会停止更新并保留文件。将个人工具模块放在 `~/.config/zsh/local/tools/<name>.zsh`，升级时不会被覆盖；在 `local/machine.zsh` 中显式加载，例如：`_load_tool_config yazi "$ZSH_CONFIG/local/tools"`。
 
 Zsh 启动或 `reload-zsh` 耗时达到 100 毫秒时，只用一行显示总耗时、最慢阶段和补全缓存状态，例如 `zsh 920ms (total) · bootstrap 832ms (slowest) · cache hit`。可用 `SUITUP_STARTUP_REPORT_THRESHOLD_MS` 调整阈值。
+Powerlevel10k 使用已安装的 `gitstatusd` 异步更新 Git 状态，未安装时回退到 `vcs_info`。默认关闭自动下载。首次执行提示符钩子的耗时单列为 `p10k`，不计入 `ready`。
 
 ## 要求
 

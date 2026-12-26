@@ -39,6 +39,28 @@ function runZsh(script, args = []) {
   }).trimEnd();
 }
 
+test("P10k uses installed gitstatus offline and preserves explicit settings", async () => {
+  writeFileSync(join(checkout, "powerlevel10k.zsh-theme"), "p10k() { :; }\n__p9k_enabled=1\n");
+  await zshAdapters.p10k.apply({}, context);
+  const inspect = (settings = "") => runZsh(`
+    ${settings}
+    source "$loader"
+    print -r -- "$GITSTATUS_AUTO_INSTALL:\${POWERLEVEL9K_DISABLE_GITSTATUS:-false}"
+  `);
+  expect(inspect()).toBe("0:true");
+  expect(inspect("GITSTATUS_AUTO_INSTALL=1")).toBe("1:false");
+  expect(inspect("POWERLEVEL9K_DISABLE_GITSTATUS=false")).toBe("0:false");
+  const cache = join(context.home, ".cache/gitstatus");
+  mkdirSync(cache, { recursive: true });
+  const platform = execFileSync("uname", ["-sm"], { encoding: "utf8" }).trim().toLowerCase().replace(" ", "-");
+  writeFileSync(join(cache, `gitstatusd-${platform}`), "#!/bin/sh\n", { mode: 0o755 });
+  expect(inspect()).toBe("0:false");
+  writeFileSync(join(context.home, ".p10k.zsh"), "unset POWERLEVEL9K_DISABLE_GITSTATUS\n");
+  expect(inspect("POWERLEVEL9K_DISABLE_GITSTATUS=true")).toBe("0:true");
+  writeFileSync(join(context.home, ".p10k.zsh"), "POWERLEVEL9K_DISABLE_GITSTATUS=true\n");
+  expect(inspect("GITSTATUS_AUTO_INSTALL=1")).toBe("1:true");
+});
+
 test("the selected loader shortens only the project component and survives reload and deselection", async () => {
   // Model the upstream dir component/cache boundary; the opt-in checkout test
   // below exercises the actual styling, dynamic shortening and Git renderer.

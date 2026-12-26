@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -18,6 +18,41 @@ beforeEach(() => {
 });
 
 afterEach(() => sandbox.cleanup());
+
+function seedExpiredCache(version) {
+  const cache = join(sandbox.path, ".cache/zsh");
+  mkdirSync(cache, { recursive: true });
+  for (const [ext, contents] of [
+    ["zsh", "print cached"],
+    ["version", "v1"],
+  ]) {
+    const file = join(cache, `sample.${ext}`);
+    writeFileSync(file, contents);
+    utimesSync(file, 1, 1);
+  }
+  writeFileSync(join(sandbox.path, "sample"), `#!/bin/sh\necho check >> "$HOME/checks"\necho ${version}\n`, { mode: 0o755 });
+}
+
+function loadSample() {
+  const result = run(`PATH="$HOME:$PATH"
+    _source_cached_tool_init sample sample 'print "print updated"'`);
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  return result.stdout.trim();
+}
+
+test("an unchanged tool version starts a new daily check interval", () => {
+  seedExpiredCache("v1");
+  expect(loadSample()).toBe("cached");
+  expect(loadSample()).toBe("cached");
+  expect(readFileSync(join(sandbox.path, "checks"), "utf8")).toBe("check\n");
+});
+
+test("a changed tool version refreshes initialization for the next shell", () => {
+  seedExpiredCache("v2");
+  expect(loadSample()).toBe("cached");
+  expect(loadSample()).toBe("updated");
+});
 
 function run(script) {
   return spawnSync("zsh", ["-f", "-c", `source "$1"\n_zsh_tools_dir="$2"\n${script}`, "zsh", loader, shared, local], {

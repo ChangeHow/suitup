@@ -46,23 +46,27 @@ _source_cached_tool_init() {
   if [[ -s "$cache_file" && -s "$version_file" ]]; then
     source "$cache_file"
 
-    # Background refresh: if the cache is older than 24 hours, verify the
-    # binary version and rebuild when it has changed.
+    # The version file records the last successful check, even on no change.
+    # Avoid forking a background job at all on a fresh cache hit.
+    local -A info
+    if zmodload -F zsh/stat b:zstat && zmodload zsh/datetime &&
+       zstat -H info -- "$version_file" && (( EPOCHSECONDS - info[mtime] < 86400 )); then
+      return 0
+    fi
+
     () {
       emulate -L zsh
-      if [[ -n "$(command find "$cache_file" -mmin +1440 -print 2>/dev/null)" ]]; then
-        local binary_path current_version cached_version
-        binary_path=$(command -v "$binary_name") || return 0
-        current_version=$("$binary_path" --version 2>/dev/null | head -1) || current_version="unknown"
-        cached_version=$(<"$version_file")
-        [[ "$current_version" == "$cached_version" ]] && return 0
-
-        if eval "$init_command" >| "$tmp_file" 2>/dev/null; then
-          mv "$tmp_file" "$cache_file"
-          echo -n "$current_version" > "$version_file"
-        else
-          rm -f "$tmp_file"
-        fi
+      local binary_path current_version
+      binary_path=$(command -v "$binary_name") || return 0
+      current_version=$("$binary_path" --version 2>/dev/null) || return 0
+      current_version=${current_version%%$'\n'*}
+      [[ -n "$current_version" ]] || return 0
+      if [[ "$current_version" == "$(<"$version_file")" ]]; then
+        command touch -c "$version_file"
+      elif eval "$init_command" >| "$tmp_file" 2>/dev/null; then
+        mv "$tmp_file" "$cache_file" && echo -n "$current_version" > "$version_file"
+      else
+        rm -f "$tmp_file"
       fi
     } &!
 
