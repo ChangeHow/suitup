@@ -215,6 +215,34 @@ describe("setup session", () => {
     await expect(session).resolves.toEqual({ status: "cancelled", reason: "selection" });
   });
 
+  test("selecting Diagnose Zsh in re-entry exits the setup viewport cleanly for diagnosis", async () => {
+    const { stdin, stdout, text } = ttyStreams(100, 32);
+    const frame = () => screen(text, 100, 32);
+    const persistSelection = vi.fn(async () => {});
+    const resolvePlan = vi.fn(async () => ({ plan: plan(), rebuild: null }));
+    const session = runSetupSession({
+      catalog: fixtureCatalog(),
+      previous: { selectedIds: ["Alpha"] },
+      hasManagedFiles: {
+        files: ["/sandbox/home/.config/zsh/core/env.zsh"],
+        backupDirectory: "/sandbox/home/.local/state/suitup/backups/run-1",
+      },
+      persistSelection,
+      resolvePlan,
+      run: async () => ({ ok: true }),
+      stdin,
+      stdout,
+    });
+
+    await vi.waitFor(() => expect(frame()).toContain("Diagnose Zsh"));
+    // previous (0) -> reselect (1) -> clean (2) -> diagnose (3)
+    await press(stdin, "\u001b[B\u001b[B\u001b[B");
+    await press(stdin, "\r");
+    await expect(session).resolves.toEqual({ status: "diagnose" });
+    expect(resolvePlan).not.toHaveBeenCalled();
+    expect(persistSelection).not.toHaveBeenCalled();
+  });
+
   test("starts every stage at the top of the alternate screen after earlier output", async () => {
     const { stdin, stdout, text } = ttyStreams(100, 50);
     // The curl installer prints its own messages first and leaves the cursor

@@ -158,5 +158,10 @@ export function reentryChoices({ previous = null, hasManagedFiles: managed = fal
       label: "Clean & Install\u2026",
       description: "Back up and rebuild Suitup-managed files.",
     },
+    {
+      id: "diagnose",
+      label: "Diagnose Zsh",
+      description: "Measure startup and reload speed, then audit Suitup health.",
+    },
   ];
 }

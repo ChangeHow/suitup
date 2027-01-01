@@ -119,13 +119,13 @@ describe("selection state", () => {
     expect(reentryChoices({ previous: { selectedIds: [] } })).toEqual([]);
     expect(
       reentryChoices({ hasManagedFiles: true }).map((choice) => choice.id)
-    ).toEqual(["reselect", "clean"]);
+    ).toEqual(["reselect", "clean", "diagnose"]);
     expect(
       reentryChoices({
         previous: { selectedIds: ["ghostty-app"] },
         hasManagedFiles: true,
       }).map((choice) => choice.id)
-    ).toEqual(["previous", "reselect", "clean"]);
+    ).toEqual(["previous", "reselect", "clean", "diagnose"]);
   });
 
   test("recognized managed files can be a list or a {files} proposal", () => {

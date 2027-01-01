@@ -117,6 +117,10 @@ export function OptionsStep({
         }
         if (choice === "clean") {
           setView({ kind: "clean" });
+          return;
+        }
+        if (choice === "diagnose") {
+          onDone({ action: "diagnose" });
         }
       },
     });
@@ -325,6 +329,10 @@ export function SetupSessionApp({
       onDone: (choice) => {
         if (!choice) {
           finish({ status: "cancelled", reason: "selection" });
+          return;
+        }
+        if (choice.action === "diagnose") {
+          finish({ status: "diagnose" });
           return;
         }
         startPlan(choice);

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkNodeVersion } from "./utils/node-version.js";
-import { getHelpText, parseSetupOptions, resolveCommand } from "./cli-config.js";
+import { getHelpText, parseDiagnoseOptions, parseSetupOptions, resolveCommand } from "./cli-config.js";
 import { runSetupFlow } from "./setup-flow.js";
 import { runGhosttyTheme } from "./setup/theme-command.js";
 
@@ -87,6 +87,9 @@ export function exitCodeForResult(result) {
   if (result?.status === "cancelled") {
     return result.reason === "install" ? 130 : 0;
   }
+  if (result?.status === "diagnosed" || result?.status === "fixed") {
+    return result.exitCode ?? 0;
+  }
   if (result?.status === "blocked") return 2;
   if (result?.status === "failed") return 1;
   return 0;
@@ -95,8 +98,8 @@ export function exitCodeForResult(result) {
 /**
  * Run the public CLI and return its exit code.
  *
- * Only `setup` (also the bare command) and `ghostty-theme` are public. Both
- * require a TTY before any module that writes user state is loaded.
+ * `setup` (also the bare command), `ghostty-theme`, and `diagnose` are public.
+ * All require a TTY before any module that writes user state is loaded.
  */
 export async function main(argv = process.argv, io = {}) {
   const stdin = io.stdin ?? process.stdin;
@@ -106,13 +109,15 @@ export async function main(argv = process.argv, io = {}) {
   const args = argv.slice(3);
 
   if (command === "help" || (
-    command === "setup" && args.length === 1 && ["--help", "-h"].includes(args[0])
+    (command === "setup" || command === "diagnose" || command === "ghostty-theme") &&
+    args.length === 1 &&
+    ["--help", "-h"].includes(args[0])
   )) {
     stdout.write(`${getHelpText()}\n`);
     return 0;
   }
 
-  if (command !== "setup" && command !== "ghostty-theme") {
+  if (command !== "setup" && command !== "ghostty-theme" && command !== "diagnose") {
     stderr.write(`suitup: unknown command: ${argv[2] ?? ""}\n`);
     stderr.write("Run `suitup --help` to see the available commands.\n");
     return 2;
@@ -121,6 +126,7 @@ export async function main(argv = process.argv, io = {}) {
   let options;
   try {
     if (command === "setup") options = parseSetupOptions(args);
+    else if (command === "diagnose") options = parseDiagnoseOptions(args);
     else if (args.length > 0) throw new Error("ghostty-theme does not take options.");
   } catch (error) {
     stderr.write(`suitup: ${error.message}\n`);
@@ -144,6 +150,24 @@ export async function main(argv = process.argv, io = {}) {
       return 0;
     }
 
+    if (command === "diagnose") {
+      const [{ confirmAction }, { runDiagnose }] = await Promise.all([
+        import("./setup/stages/session.js"),
+        import("./setup/diagnose-command.js"),
+      ]);
+      const result = await runDiagnose({
+        context,
+        fix: options.fix,
+        runs: options.runs,
+        confirmAction,
+        stdin,
+        stdout,
+        stderr,
+        signal: io.signal,
+      });
+      return result.exitCode ?? 0;
+    }
+
     let extension = null;
     if (options.extensionUrl) {
       const { fetchExtension } = await import("./setup/extension.js");
@@ -161,6 +185,7 @@ export async function main(argv = process.argv, io = {}) {
       restoreZshStartup: runtime.restoreZshStartup,
       stdin,
       stdout,
+      stderr,
       signal: io.signal,
     });
 

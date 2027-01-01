@@ -310,9 +310,11 @@ export async function runSetupFlow({
   restoreZshStartup,
   catalog = loadCatalog({ platform: context.platform, arch: context.arch }),
   accounts: accountsOverride,
+  diagnose: diagnoseOverride,
   dryRun = false,
   stdin = process.stdin,
   stdout = process.stdout,
+  stderr = process.stderr,
   signal,
 }) {
   const saved = await readState(context);
@@ -451,6 +453,36 @@ export async function runSetupFlow({
       accounts: accountsOverride ?? createAccountsService({ context }),
     }),
   });
+
+  if (session?.status === "diagnose") {
+    let result;
+    if (typeof diagnoseOverride === "function") {
+      result = await diagnoseOverride({
+        context,
+        dryRun,
+        stdin,
+        stdout,
+        stderr,
+        signal,
+      });
+    } else {
+      const [{ confirmAction }, { runDiagnose }] = await Promise.all([
+        import("./setup/stages/session.js"),
+        import("./setup/diagnose-command.js"),
+      ]);
+      result = await runDiagnose({
+        context,
+        fix: false,
+        confirmAction,
+        stdin,
+        stdout,
+        stderr,
+        signal,
+        interactive: !dryRun,
+      });
+    }
+    return { status: result?.status ?? "diagnosed", exitCode: result?.exitCode ?? 0 };
+  }
 
   if (dryRun) {
     const outcomes = {

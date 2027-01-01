@@ -3,8 +3,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { getHelpText, resolveCommand } from "../src/cli-config.js";
+import { getHelpText, parseDiagnoseOptions, resolveCommand } from "../src/cli-config.js";
 import { exitCodeForResult, hasInteractiveTty } from "../src/cli.js";
+import { hasFixableWarnings, runDiagnose } from "../src/setup/diagnose-command.js";
 import { visibleScreen } from "./helpers.js";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.js");
@@ -129,14 +130,16 @@ describe("cli command surface", () => {
     expect(resolveCommand()).toBe("setup");
     expect(resolveCommand("setup")).toBe("setup");
     expect(resolveCommand("ghostty-theme")).toBe("ghostty-theme");
+    expect(resolveCommand("diagnose")).toBe("diagnose");
     expect(resolveCommand("--help")).toBe("help");
     expect(resolveCommand("help")).toBe("help");
   });
 
-  test("help lists only setup and ghostty-theme", () => {
+  test("help lists setup, ghostty-theme, and diagnose", () => {
     const help = getHelpText();
     expect(help).toContain("setup");
     expect(help).toContain("ghostty-theme");
+    expect(help).toContain("diagnose");
     expect(help).toContain("font-family");
     expect(help).toContain("~/Library/Fonts");
     expect(help).not.toContain("init");
@@ -146,9 +149,20 @@ describe("cli command surface", () => {
   });
 
   test("help exits 0 without needing a TTY", () => {
-    const result = runCli(["--help"]);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("ghostty-theme");
+    for (const args of [["--help"], ["diagnose", "--help"]]) {
+      const result = runCli(args);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("ghostty-theme");
+      expect(result.stdout).toContain("diagnose");
+    }
+  });
+
+  test("parseDiagnoseOptions accepts --fix and --runs and rejects bad flags", () => {
+    expect(parseDiagnoseOptions([])).toEqual({ fix: false, runs: 3 });
+    expect(parseDiagnoseOptions(["--fix", "--runs", "5"])).toEqual({ fix: true, runs: 5 });
+    expect(() => parseDiagnoseOptions(["--runs", "0"])).toThrow(/positive integer/);
+    expect(() => parseDiagnoseOptions(["--fix", "--fix"])).toThrow(/Invalid or repeated/);
+    expect(() => parseDiagnoseOptions(["--bogus"])).toThrow(/Invalid or repeated/);
   });
 
   test("rejects removed and unknown commands with status 2", () => {
@@ -159,14 +173,61 @@ describe("cli command surface", () => {
     }
   });
 
-  test("setup without a TTY exits 2 before writing state", () => {
+  test("public commands without a TTY exit 2 before writing state", () => {
     const home = sandbox();
-    for (const command of [[], ["setup"], ["ghostty-theme"]]) {
+    for (const command of [[], ["setup"], ["ghostty-theme"], ["diagnose"], ["diagnose", "--fix"]]) {
       const result = runCli(command, { home });
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("interactive terminal");
       expect(readdirSync(home)).toEqual([]);
     }
+  });
+
+  test("runDiagnose offers safe maintenance only when fixable warnings are present", async () => {
+    expect(hasFixableWarnings("  [WARN] Uncompiled .zwc (run with --fix)\n")).toBe(true);
+    expect(hasFixableWarnings("  [WARN] Slow file-open scan (endpoint security)\n")).toBe(false);
+
+    const calls = [];
+    const runner = async ({ fix, runs }) => {
+      calls.push({ fix, runs });
+      return {
+        exitCode: 0,
+        output: fix ? "  [OK] fixed\n" : "  [WARN] Atuin WAL bloated (run with --fix)\n",
+      };
+    };
+
+    let prompted = false;
+    const confirmed = await runDiagnose({
+      fix: false,
+      runs: 2,
+      runner,
+      confirmAction: async (opts) => {
+        prompted = true;
+        expect(opts.title).toBe("Zsh maintenance");
+        return true;
+      },
+    });
+    expect(prompted).toBe(true);
+    expect(confirmed).toEqual({ status: "fixed", exitCode: 0 });
+    expect(calls).toEqual([
+      { fix: false, runs: 2 },
+      { fix: true, runs: 2 },
+    ]);
+
+    const skippedCalls = [];
+    const skipped = await runDiagnose({
+      fix: false,
+      runs: 3,
+      runner: async ({ fix }) => {
+        skippedCalls.push(fix);
+        return { exitCode: 0, output: "  [OK] all healthy\n" };
+      },
+      confirmAction: async () => {
+        throw new Error("should not prompt without fixable warnings");
+      },
+    });
+    expect(skipped).toEqual({ status: "diagnosed", exitCode: 0 });
+    expect(skippedCalls).toEqual([false]);
   });
 
   test("hasInteractiveTty rejects non-TTY streams", () => {

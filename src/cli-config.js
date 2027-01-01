@@ -9,12 +9,16 @@ Commands:
   setup [--dry-run] [--extension <HTTPS URL>]
                  Choose, review, and apply setup choices (default)
   ghostty-theme  Write the Suitup Ghostty theme preset only
+  diagnose [--fix] [--runs <N>]
+                 Measure Zsh startup/reload speed and audit Suitup health
   help           Show this help
 
   --dry-run      Review the real plan without saving or applying it
   --extension    Fetch one trusted setup extension for this run
+  --fix          With diagnose, run safe local maintenance (.zwc, WAL, fnm)
+  --runs <N>     With diagnose, number of PTY benchmark runs (default: 3)
 
-Run with no command for setup. Setup and ghostty-theme both require an
+Run with no command for setup. Setup, ghostty-theme, and diagnose require an
 interactive terminal; they exit with status 2 when no TTY is available.
 
 Optional font presets are macOS-only: they install into ~/Library/Fonts
@@ -56,4 +60,26 @@ export function parseSetupOptions(args) {
   }
 
   return { dryRun, extensionUrl };
+}
+
+export function parseDiagnoseOptions(args) {
+  let fix = false;
+  let runs = null;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--fix" && !fix) {
+      fix = true;
+    } else if (arg === "--runs" && runs === null) {
+      const raw = args[++index];
+      if (!/^[1-9]\d*$/.test(raw ?? "")) {
+        throw new Error("--runs requires a positive integer.");
+      }
+      runs = Number(raw);
+    } else {
+      throw new Error("Invalid or repeated diagnose option. Run `suitup diagnose --help`.");
+    }
+  }
+
+  return { fix, runs: runs ?? 3 };
 }

@@ -10,6 +10,7 @@
     "start": "node src/cli.js",
     "setup": "node src/cli.js setup",
     "ghostty-theme": "node src/cli.js ghostty-theme",
+    "diagnose": "node src/cli.js diagnose",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -26,6 +26,7 @@ After installation, run `suitup` again to reuse or change your selections. If th
 | `suitup setup --dry-run` | Review without saving or installing |
 | `suitup setup --extension <HTTPS URL>` | Add one trusted extension; can be combined with `--dry-run` |
 | `suitup ghostty-theme` | Review and write only the Ghostty palette |
+| `suitup diagnose [--fix] [--runs <N>]` | Measure Zsh startup/reload speed, audit Suitup health, and optionally run safe local maintenance (also in the re-entry menu) |
 | `suitup help` | Show command help |
 
 Use `↑`/`↓` to focus, `space` to select, and `enter` to continue. Prerequisites are checked automatically. Review shows what will change before applying. See the [setup guide](docs/setup.md) for navigation, dry-run, extensions, backups and recovery.
@@ -62,7 +63,7 @@ Powerlevel10k uses an installed `gitstatusd` for asynchronous Git updates or fal
 
 ## Requirements
 
-- An interactive terminal with a usable controlling TTY for setup and `ghostty-theme`.
+- An interactive terminal with a usable controlling TTY for setup, `ghostty-theme`, and `diagnose`.
 - macOS on Apple Silicon is the primary tested platform; Intel macOS follows the same code path but is not claimed as tested. Linux has a limited picker and its installers are not all supported or tested.
 - The curl bootstrap supports macOS and Linux on arm64 and x64. Local checkout use needs Node.js 22+ and npm; generated shell configuration needs zsh. The bootstrap does not install zsh.
 

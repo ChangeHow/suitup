@@ -26,6 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/ChangeHow/suitup/main/install.sh | 
 | `suitup setup --dry-run` | 只审阅，不保存或安装 |
 | `suitup setup --extension <HTTPS URL>` | 添加一个可信扩展，可与 `--dry-run` 一起使用 |
 | `suitup ghostty-theme` | 审阅并只写入 Ghostty 配色 |
+| `suitup diagnose [--fix] [--runs <N>]` | 实测 Zsh 启动与 `reload-zsh` 耗时、体检 Suitup 优化项，并可选执行安全维护（重入菜单里也有入口） |
 | `suitup help` | 显示命令帮助 |
 
 用 `↑`/`↓` 移动焦点，`space` 勾选，`enter` 继续。前置项会自动勾选；执行前可在 Review 核对改动。导航、预览、扩展、备份和恢复见 [Setup 指南](docs/setup.md)（英文）。
@@ -62,7 +63,7 @@ Powerlevel10k 使用已安装的 `gitstatusd` 异步更新 Git 状态，未安�
 
 ## 要求
 
-- Setup 和 `ghostty-theme` 需要可用的交互式终端及控制 TTY。
+- Setup、`ghostty-theme` 和 `diagnose` 需要可用的交互式终端及控制 TTY。
 - 主要测试平台为 Apple Silicon macOS；Intel macOS 使用同一代码路径，但未声称经过测试。Linux 的可选项较少，且并非所有安装器都受支持或经过测试。
 - curl 引导脚本支持 arm64 和 x64 的 macOS、Linux。本地仓库运行需要 Node.js 22+ 和 npm；生成的 shell 配置需要 zsh。引导脚本不会安装 zsh。
 
