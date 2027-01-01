@@ -143,13 +143,13 @@ describe("zsh plugin selection at startup", () => {
     expect(existsSync(join(sandbox.path, ".local", "share", "suitup", "zsh-plugins"))).toBe(false);
 
     await install("zsh-syntax-highlighting");
-    const bothPlugins = await runZsh(env, 'echo FIRST_COMMAND; source "$HOME/.zshrc"');
-    expect(bothPlugins.split("\n").filter((line) => /_LOADED|FIRST_COMMAND|ZINIT_PLUGIN/.test(line))).toEqual([
+    const bothPlugins = await runZsh(env, 'echo FIRST_COMMAND; source "$HOME/.zshrc"; print -r -- "ZINIT_FN=$+functions[zinit]"');
+    expect(bothPlugins.split("\n").filter((line) => /_LOADED|FIRST_COMMAND|ZINIT_PLUGIN|ZINIT_FN/.test(line))).toEqual([
       "ZINIT_LOADED",
       "AUTOSUGGESTIONS_LOADED",
       "HIGHLIGHTING_LOADED compdef=1",
       "FIRST_COMMAND",
-      "ZINIT_LOADED",
+      "ZINIT_FN=1",
     ]);
   }, 30000);
 

@@ -11,7 +11,8 @@
 #   of the synchronous startup path.
 # - Only source the completion file when it exists on the current machine.
 
-{
-  sleep 0.5
-  [[ -s "$HOME/.bun/_bun" ]] && source "$HOME/.bun/_bun"
-} &!
+# Register Bun's completion directory on fpath before compinit runs instead of
+# spawning a background subshell (sourcing inside `&!` cannot affect the parent).
+if [[ -s "$HOME/.bun/_bun" && ${fpath[(Ie)$HOME/.bun]} -eq 0 ]]; then
+  fpath=("$HOME/.bun" "${fpath[@]}")
+fi

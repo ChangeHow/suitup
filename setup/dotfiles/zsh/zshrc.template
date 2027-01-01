@@ -29,6 +29,10 @@ fi
 # Shared config loader
 # ---------------------------------------------------------------------------
 source_if_exists() { [[ -f "$1" ]] && source "$1"; }
+_suitup_zcompile_bg() {
+  [[ -r "$1" && -w "${1:h}" && ( ! -s "$1.zwc" || "$1" -nt "$1.zwc" ) ]] || return 0
+  { zcompile -U "$1" 2>/dev/null; } &!
+}
 
 # ---------------------------------------------------------------------------
 # Core shell settings: timing, environment, PATH, and history
@@ -70,7 +74,10 @@ if [[ -z "${SUITUP_PLUGIN_MANAGER:-}" ]]; then
 fi
 
 if [[ "${SUITUP_PLUGIN_MANAGER}" == "zinit" && -f "${ZINIT_HOME}/zinit.zsh" ]]; then
-  source_if_exists "${ZINIT_HOME}/zinit.zsh"
+  if (( ! $+functions[zinit] )); then
+    source "${ZINIT_HOME}/zinit.zsh"
+    _suitup_zcompile_bg "${ZINIT_HOME}/zinit.zsh"
+  fi
   source_if_exists "$ZSH_CONFIG/shared/plugins.zsh"
 elif [[ "${SUITUP_PLUGIN_MANAGER}" == "oh-my-zsh" && -f "${OMZ_DIR}/oh-my-zsh.sh" ]]; then
   source_if_exists "$ZSH_CONFIG/shared/omz.zsh"

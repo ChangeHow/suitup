@@ -12,4 +12,25 @@
 #   binding winner in `shared/tools.zsh`.
 
 # Atuin - load after fzf to override ctrl-r binding.
-_source_cached_tool_init atuin-init atuin 'atuin init zsh'
+# Pre-populate a pure-Zsh UUIDv7 session ID on new shells so atuin-init.zsh
+# does not fork `atuin uuid`, and skip re-sourcing on reload-zsh so hooks,
+# background indexing, and ZSH_AUTOSUGGEST_STRATEGY are not duplicated.
+if (( $+commands[atuin] )) && [[ -z "${ATUIN_SESSION:-}" || "${ATUIN_SHLVL:-}" != "$SHLVL" ]] && (( ${+EPOCHREALTIME} )); then
+  () {
+    local now=$EPOCHREALTIME
+    local -i ms=$(( ${now%%.*} * 1000 + 10#${${now#*.}[1,3]} ))
+    printf -v ATUIN_SESSION '%012x7%x%02x%02x%04x%04x%04x%02x' \
+      $ms $(( RANDOM & 0xf )) $(( RANDOM & 0xff )) $(( (RANDOM & 0x3f) | 0x80 )) \
+      $(( RANDOM & 0xffff )) $(( RANDOM & 0xffff )) $(( RANDOM & 0xffff )) $(( RANDOM & 0xff ))
+    export ATUIN_SESSION
+    export ATUIN_SHLVL="$SHLVL"
+  }
+fi
+
+if (( ! $+functions[_atuin_preexec] )); then
+  _source_cached_tool_init atuin-init atuin 'atuin init zsh'
+fi
+
+if (( ${+ZSH_AUTOSUGGEST_STRATEGY} )); then
+  ZSH_AUTOSUGGEST_STRATEGY=("${(@u)ZSH_AUTOSUGGEST_STRATEGY}")
+fi

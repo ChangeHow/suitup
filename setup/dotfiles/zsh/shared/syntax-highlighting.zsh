@@ -22,5 +22,8 @@ elif [[ ! -f "${ZSH:-$HOME/.oh-my-zsh}/oh-my-zsh.sh" ]]; then
 fi
 if [[ -r "$_suitup_plugin_file" ]]; then
   source "$_suitup_plugin_file"
+  if [[ -w "${_suitup_plugin_file:h}" && ( ! -s "${_suitup_plugin_file}.zwc" || "$_suitup_plugin_file" -nt "${_suitup_plugin_file}.zwc" ) ]]; then
+    { zcompile -U "$_suitup_plugin_file" 2>/dev/null; } &!
+  fi
 fi
 unset _suitup_plugin_file

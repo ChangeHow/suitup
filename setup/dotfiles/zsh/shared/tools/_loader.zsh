@@ -45,6 +45,9 @@ _source_cached_tool_init() {
   # The version check is deferred to a background refresh so startup stays fast.
   if [[ -s "$cache_file" && -s "$version_file" ]]; then
     source "$cache_file"
+    if [[ -w "$_zsh_tools_cache_dir" && ( ! -s "${cache_file}.zwc" || "$cache_file" -nt "${cache_file}.zwc" ) ]]; then
+      { zcompile -U "$cache_file" 2>/dev/null; } &!
+    fi
 
     # The version file records the last successful check, even on no change.
     # Avoid forking a background job at all on a fresh cache hit.
@@ -65,6 +68,7 @@ _source_cached_tool_init() {
         command touch -c "$version_file"
       elif eval "$init_command" >| "$tmp_file" 2>/dev/null; then
         mv "$tmp_file" "$cache_file" && echo -n "$current_version" > "$version_file"
+        zcompile -U "$cache_file" 2>/dev/null
       else
         rm -f "$tmp_file"
       fi
@@ -81,6 +85,7 @@ _source_cached_tool_init() {
   if eval "$init_command" >| "$tmp_file" 2>/dev/null; then
     mv "$tmp_file" "$cache_file"
     echo -n "$current_version" > "$version_file"
+    zcompile -U "$cache_file" 2>/dev/null
   else
     rm -f "$tmp_file"
     eval "$init_command"

@@ -32,8 +32,7 @@ typeset -g _zsh_completion_cache_mode='refresh'
   fi
 
   autoload -Uz compinit
-  if [[ -n $inputs && -s $dump && -r $dump.inputs && "$(<"$dump.inputs")" == "$inputs" ]] &&
-     zstat -H info -- "$dump" && (( EPOCHSECONDS - info[mtime] < 7 * 86400 )); then
+  if [[ -n $inputs && -s $dump && -r $dump.inputs && "$(<"$dump.inputs")" == "$inputs" ]]; then
     _zsh_completion_cache_mode='cache-hit'
     # Re-registering all widgets on reload is expensive and drops custom compdefs.
     if [[ ${_suitup_completion_inputs:-} == "$inputs" && ${_comp_dumpfile:-} == "$dump" ]] &&
@@ -41,6 +40,26 @@ typeset -g _zsh_completion_cache_mode='refresh'
       return 0
     fi
     compinit -C -d "$dump" || return 1
+    # Periodic 7-day audited refresh runs in the background when fpath directories
+    # are unchanged so startup and reload-zsh never stall for seconds.
+    if zstat -H info -- "$dump" && (( EPOCHSECONDS - info[mtime] >= 7 * 86400 )); then
+      () {
+        emulate -L zsh
+        local tmp="$dump.$$.tmp"
+        unset _comps _services _patcomps _postpatcomps _compautos
+        autoload -Uz compinit
+        if compinit -d "$tmp" -D 2>/dev/null && compdump "$tmp" 2>/dev/null; then
+          zcompile -U "$tmp" 2>/dev/null
+          mv -f "$tmp" "$dump" 2>/dev/null
+          [[ -f "$tmp.zwc" ]] && mv -f "$tmp.zwc" "$dump.zwc" 2>/dev/null
+          print -r -- "$inputs" >| "$dump.inputs" 2>/dev/null
+        else
+          rm -f "$tmp" "$tmp.zwc" 2>/dev/null
+        fi
+      } &!
+    elif [[ -w "${dump:h}" && ( ! -s "$dump.zwc" || "$dump" -nt "$dump.zwc" ) ]]; then
+      { zcompile -U "$dump" 2>/dev/null; } &!
+    fi
   else
     # compinit keeps existing mappings and normally checks only the file count.
     # Discard the previous scan on reload, then force a fresh, audited scan.

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -155,6 +155,114 @@ describe("independent zsh process resolution", () => {
     expect(second).toContain(join(sandbox.path, ".fnm-multishells"));
     expect(first).not.toBe(second);
     expect(existsSync(join(sandbox.path, ".cache", "zsh", "fnm-init.zsh"))).toBe(false);
+  }, 30000);
+
+  test("reload-zsh reuses the current shell fnm multishell and avoids duplicating atuin strategy", async () => {
+    const bin = join(sandbox.path, "bin");
+    writeExecutable(
+      join(bin, "fnm"),
+      `#!/bin/sh
+if [ "$1" = "env" ]; then
+  count_file="$HOME/.fnm-calls"
+  n=$(( $(cat "$count_file" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$count_file"
+  shell_dir="$HOME/.fnm-multishells/$$-$n"
+  mkdir -p "$shell_dir"
+  printf 'export FNM_MULTISHELL_PATH=%s\\n' "$shell_dir"
+  printf 'export PATH=%s:$PATH\\n' "$shell_dir"
+fi
+`
+    );
+    writeExecutable(
+      join(bin, "atuin"),
+      `#!/bin/sh
+if [ "$1" = "uuid" ]; then
+  echo "should-not-fork-atuin-uuid" >> "$HOME/.atuin-uuid-calls"
+  echo "01900000000070008000000000000000"
+elif [ "$1" = "--version" ]; then
+  echo "atuin 18.0.0"
+elif [ "$1" = "init" ]; then
+  cat <<'EOF'
+if [ -n "\${ZSH_AUTOSUGGEST_STRATEGY:-}" ]; then
+  ZSH_AUTOSUGGEST_STRATEGY=("atuin" "\${ZSH_AUTOSUGGEST_STRATEGY[@]}")
+else
+  ZSH_AUTOSUGGEST_STRATEGY=("atuin")
+fi
+if [[ -z "\${ATUIN_SESSION:-}" || "\${ATUIN_SHLVL:-}" != "$SHLVL" ]]; then
+  export ATUIN_SESSION=\$(atuin uuid)
+  export ATUIN_SHLVL=$SHLVL
+fi
+_atuin_preexec() { :; }
+EOF
+fi
+`
+    );
+    const env = processEnv(sandbox.path, bin);
+    await setupHome(sandbox.path, env);
+
+    const output = await runZsh(env, [
+      "-d",
+      "-i",
+      "-c",
+      `first=$FNM_MULTISHELL_PATH
+       source "$HOME/.zshrc"
+       source "$HOME/.zshrc"
+       print -r -- "$first|$FNM_MULTISHELL_PATH|\${#ZSH_AUTOSUGGEST_STRATEGY}|$ATUIN_SESSION"`,
+    ]);
+    const [first, afterReload, strategyCount, session] = output.split("|");
+    expect(first).toBeTruthy();
+    expect(afterReload).toBe(first);
+    expect(readFileSync(join(sandbox.path, ".fnm-calls"), "utf8").trim()).toBe("1");
+    expect(strategyCount).toBe("1");
+    expect(session).toMatch(/^[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$/);
+    expect(existsSync(join(sandbox.path, ".atuin-uuid-calls"))).toBe(false);
+  }, 30000);
+
+  test("stale 7-day completion cache still hits fast path when fpath directories are unchanged", async () => {
+    const home = sandbox.path;
+    const env = processEnv(home, join(home, "bin"));
+    delete env.FPATH;
+    await setupHome(home, env);
+    const dump = join(env.XDG_CACHE_HOME, "zsh", ".zcompdump");
+    mkdirSync(join(env.XDG_CACHE_HOME, "zsh"), { recursive: true });
+
+    const runComp = () =>
+      runZsh(env, [
+        "-dfc",
+        'source "$HOME/.config/zsh/shared/completion.zsh"; print -r -- "$_zsh_completion_cache_mode"',
+      ]);
+
+    expect(await runComp()).toBe("refresh");
+    expect(await runComp()).toBe("cache-hit");
+    // Backdate dump mtime by 10 days without changing fpath directory mtimes.
+    const oldTime = Math.floor(Date.now() / 1000) - 10 * 86400;
+    utimesSync(dump, oldTime, oldTime);
+    expect(await runComp()).toBe("cache-hit");
+  }, 30000);
+
+  test("standard Homebrew prefix sets shellenv in pure Zsh without spawning brew", async () => {
+    const home = sandbox.path;
+    const fakeBrew = join(home, "fakebrew");
+    mkdirSync(join(fakeBrew, "Cellar"), { recursive: true });
+    mkdirSync(join(fakeBrew, "share", "zsh", "site-functions"), { recursive: true });
+    writeExecutable(
+      join(fakeBrew, "bin", "brew"),
+      `#!/bin/sh
+echo spawned >> "$HOME/.brew-spawned"
+exit 1
+`
+    );
+    const env = processEnv(home, join(home, "bin"), { HOMEBREW_PREFIX: fakeBrew });
+    delete env._SUITUP_BREW_ENV_CHECKED;
+    await setupHome(home, env);
+
+    const output = await runZsh(env, [
+      "-d",
+      "-c",
+      'print -r -- "$HOMEBREW_PREFIX|$HOMEBREW_CELLAR|$HOMEBREW_REPOSITORY|${fpath[(Ie)$HOMEBREW_PREFIX/share/zsh/site-functions]}"',
+    ]);
+    expect(output).toBe(`${fakeBrew}|${fakeBrew}/Cellar|${fakeBrew}|1`);
+    expect(existsSync(join(home, ".brew-spawned"))).toBe(false);
   }, 30000);
 
   test("selecting P10k enables its cached prompt before local settings on startup only", async () => {

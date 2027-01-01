@@ -3,21 +3,43 @@
 # ============================================================================
 
 # Homebrew can live outside the default PATH on fresh macOS/Linux installs.
-# Load its shellenv early so later tool detection works after suitup rewrites ~/.zshrc.
+# Load its environment early so later tool detection works after suitup rewrites ~/.zshrc.
+# Standard prefixes are configured directly in Zsh to avoid spawning `brew shellenv`
+# on every new shell; non-standard layouts fall back to `brew shellenv zsh`.
 if [[ -z "${_SUITUP_BREW_ENV_CHECKED:-}" ]]; then
   typeset -g _SUITUP_BREW_ENV_CHECKED=1
   if (( ! $+commands[brew] )); then
-    for _suitup_brew_bin in \
-      "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin/brew}" \
-      /opt/homebrew/bin/brew \
-      /home/linuxbrew/.linuxbrew/bin/brew \
-      /usr/local/bin/brew
+    for _suitup_brew_prefix in \
+      "${HOMEBREW_PREFIX:-}" \
+      /opt/homebrew \
+      /home/linuxbrew/.linuxbrew \
+      /usr/local
     do
-      [[ -n "$_suitup_brew_bin" && -x "$_suitup_brew_bin" ]] || continue
-      eval "$("$_suitup_brew_bin" shellenv zsh)"
+      [[ -n "$_suitup_brew_prefix" && -x "$_suitup_brew_prefix/bin/brew" ]] || continue
+      if [[ -d "$_suitup_brew_prefix/Cellar" ]]; then
+        export HOMEBREW_PREFIX="$_suitup_brew_prefix"
+        export HOMEBREW_CELLAR="$_suitup_brew_prefix/Cellar"
+        if [[ -d "$_suitup_brew_prefix/Homebrew" ]]; then
+          export HOMEBREW_REPOSITORY="$_suitup_brew_prefix/Homebrew"
+        else
+          export HOMEBREW_REPOSITORY="$_suitup_brew_prefix"
+        fi
+        if [[ -d "$_suitup_brew_prefix/share/zsh/site-functions" && ${fpath[(Ie)$_suitup_brew_prefix/share/zsh/site-functions]} -eq 0 ]]; then
+          fpath[1,0]="$_suitup_brew_prefix/share/zsh/site-functions"
+          export FPATH
+        fi
+        export PATH="$_suitup_brew_prefix/bin:$_suitup_brew_prefix/sbin${PATH+:$PATH}"
+        if [[ -n "${MANPATH-}" ]]; then
+          export MANPATH="${MANPATH%"${MANPATH##*[!:]}"}"
+          export MANPATH=":${MANPATH#"${MANPATH%%[!:]*}"}"
+        fi
+        export INFOPATH="$_suitup_brew_prefix/share/info:${INFOPATH:-}"
+      else
+        eval "$("$_suitup_brew_prefix/bin/brew" shellenv zsh)"
+      fi
       break
     done
-    unset _suitup_brew_bin
+    unset _suitup_brew_prefix
   fi
 fi
 
@@ -41,13 +63,16 @@ if [[ -d "$PNPM_HOME" && ":${PATH}:" != *":${PNPM_HOME}:"* ]]; then
 fi
 
 # fnm per-shell directories must not leak from a parent shell into children.
-# Interactive shells create a fresh multishell in shared/tools/runtime.zsh;
-# non-interactive shells use the stable default bin below.
-if [[ -n "${FNM_MULTISHELL_PATH:-}" ]]; then
-  unset FNM_MULTISHELL_PATH
+# Interactive shells create a fresh multishell in shared/tools/runtime.zsh and
+# tag it with _SUITUP_FNM_OWNER_PID=$$ (unexported) so reload-zsh in the same
+# shell can reuse it while child shells still drop inherited paths.
+if [[ "${_SUITUP_FNM_OWNER_PID:-}" != "$$" ]]; then
+  if [[ -n "${FNM_MULTISHELL_PATH:-}" ]]; then
+    unset FNM_MULTISHELL_PATH
+  fi
+  path=("${(@)path:#*/fnm_multishells/*}")
+  export PATH
 fi
-path=("${(@)path:#*/fnm_multishells/*}")
-export PATH
 
 # fnm (Fast Node Manager) — keep the fnm binary itself on PATH after suitup
 # rewrites ~/.zshrc, then expose the default Node installation to all shells

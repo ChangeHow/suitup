@@ -15,7 +15,11 @@ _source_cached_tool_init zoxide-init zoxide 'zoxide init zsh'
 
 # fnm env is shell-local: it creates a per-shell multishell directory and puts
 # it on PATH through FNM_MULTISHELL_PATH. Caching that output would make every
-# new shell reuse the first shell's directory, so run it directly each time.
+# new shell reuse the first shell's directory, so run it once per shell PID and
+# reuse it on reload-zsh instead of spawning a new multishell directory.
 if (( $+commands[fnm] )); then
-  eval "$(fnm env --use-on-cd --version-file-strategy=recursive --shell zsh)"
+  if [[ "${_SUITUP_FNM_OWNER_PID:-}" != "$$" || -z "${FNM_MULTISHELL_PATH:-}" || ! -d "${FNM_MULTISHELL_PATH}" ]]; then
+    eval "$(fnm env --use-on-cd --version-file-strategy=recursive --shell zsh)"
+    typeset -g _SUITUP_FNM_OWNER_PID="$$"
+  fi
 fi
